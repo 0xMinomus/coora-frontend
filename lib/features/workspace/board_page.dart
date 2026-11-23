@@ -254,34 +254,15 @@ class _BoardPageState extends State<BoardPage> {
 
     final filters = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      child: Container(
-        padding: const EdgeInsets.all(S.s1),
-        decoration: BoxDecoration(
-          color: C.subtle,
-          borderRadius: BorderRadius.circular(S.rMd),
-        ),
-        child: Row(
-          children: [
-            _FilterTab(
-              'Semua',
-              _tasks.length,
-              _filter == _Filter.all,
-              () => setState(() => _filter = _Filter.all),
-            ),
-            _FilterTab(
-              'Tugasku',
-              _tasks.where((t) => t.assigneeId == me).length,
-              _filter == _Filter.mine,
-              () => setState(() => _filter = _Filter.mine),
-            ),
-            _FilterTab(
-              'Ada hambatan',
-              _tasks.where((t) => _blocked.contains(t.id)).length,
-              _filter == _Filter.blocked,
-              () => setState(() => _filter = _Filter.blocked),
-            ),
-          ],
-        ),
+      child: SegmentedTabs(
+        labels: const ['Semua', 'Tugasku', 'Ada hambatan'],
+        counts: [
+          _tasks.length,
+          _tasks.where((t) => t.assigneeId == me).length,
+          _tasks.where((t) => _blocked.contains(t.id)).length,
+        ],
+        selected: _filter.index,
+        onSelect: (i) => setState(() => _filter = _Filter.values[i]),
       ),
     );
 
@@ -376,7 +357,7 @@ class _BoardPageState extends State<BoardPage> {
     // Di HP seluruh halaman ikut scroll agar kolom tidak terjepit header.
     if (compact) {
       return ListView(
-        padding: const EdgeInsets.all(S.s4),
+        padding: pagePadding(context),
         children: [
           ...head,
           _loading ? content : PageEnter(child: content),
@@ -384,7 +365,7 @@ class _BoardPageState extends State<BoardPage> {
       );
     }
     return Padding(
-      padding: const EdgeInsets.all(S.s7),
+      padding: pagePadding(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -402,46 +383,6 @@ class _BoardSnapshot {
   final Set<String> blocked;
   final Map<String, String> blockerText;
   final Map<String, int?> progress;
-}
-
-class _FilterTab extends StatelessWidget {
-  const _FilterTab(this.label, this.count, this.active, this.onTap);
-  final String label;
-  final int count;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    selected: active,
-    child: TextButton(
-      onPressed: onTap,
-      style: ButtonStyle(
-        minimumSize: WidgetStatePropertyAll(
-          Size(0, isCompact(context) ? 44 : 34),
-        ),
-        padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 14),
-        ),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: WidgetStatePropertyAll(active ? C.surface : C.clear),
-        foregroundColor: WidgetStatePropertyAll(
-          active ? C.text : C.textSecondary,
-        ),
-        overlayColor: hoverOverlay(C.selected),
-        textStyle: WidgetStatePropertyAll(T.smallStrong.copyWith(fontSize: 14)),
-        shape: WidgetStateProperty.resolveWith(
-          (s) => RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(S.rSm),
-            side: showFocusRing(s)
-                ? const BorderSide(color: C.text, width: 2)
-                : BorderSide.none,
-          ),
-        ),
-      ),
-      child: Text('$label $count'),
-    ),
-  );
 }
 
 class _Column extends StatelessWidget {
@@ -535,7 +476,7 @@ class _Column extends StatelessWidget {
                       style: T.smallStrong.copyWith(fontSize: 14),
                     ),
                     const SizedBox(width: S.s2),
-                    Text('${tasks.length}', style: T.small),
+                    CountPill(tasks.length),
                   ],
                 ),
               ),
@@ -584,7 +525,7 @@ class _DraggableCard extends StatelessWidget {
         feedback: Material(
           color: Colors.transparent,
           child: Transform.rotate(
-            angle: 0,
+            angle: .02,
             child: SizedBox(
               width: box.maxWidth,
               child: DecoratedBox(
@@ -686,13 +627,11 @@ class _CardState extends State<_Card> {
             decoration: BoxDecoration(
               color: C.surface,
               borderRadius: BorderRadius.circular(S.rMd),
-              border: Border.all(
-                color: _focus ? C.text : (_hover ? C.borderStrong : C.border),
-              ),
+              border: Border.all(color: _focus ? C.text : C.border),
               // Ring fokus memakai shadow agar isi kartu tidak bergeser 1px.
               boxShadow: _focus
                   ? const [BoxShadow(color: C.text, spreadRadius: 1)]
-                  : null,
+                  : (_hover ? E.raised : const <BoxShadow>[]),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

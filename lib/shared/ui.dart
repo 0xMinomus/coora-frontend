@@ -12,6 +12,19 @@ import '../core/page_cache.dart';
 
 bool isCompact(BuildContext c) => MediaQuery.sizeOf(c).width < 900;
 
+/// Padding halaman; di layar lebar isi berhenti di 1240px dan tetap di tengah.
+EdgeInsets pagePadding(BuildContext c) {
+  if (isCompact(c)) return const EdgeInsets.all(S.s4);
+  final area = MediaQuery.sizeOf(c).width - 286;
+  final side = math.max(S.s6, (area - 1240) / 2);
+  return EdgeInsets.fromLTRB(side, S.s6, side, S.s6);
+}
+
+SchedulePalette _tintFor(String name) {
+  final hash = name.codeUnits.fold<int>(7, (h, c) => (h * 31 + c) & 0xFFFFFF);
+  return ScheduleColors.list[hash % 4];
+}
+
 /// Membedakan fokus dari keyboard dan dari klik, agar ring hanya muncul
 /// untuk pengguna keyboard dan tidak tertinggal setelah tombol diklik.
 abstract final class InputMode {
@@ -285,7 +298,9 @@ class Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     width: double.infinity,
-    padding: EdgeInsets.all(padding),
+    padding: EdgeInsets.all(
+      isCompact(context) ? math.min(padding, S.s4) : padding,
+    ),
     decoration: BoxDecoration(
       color: color ?? C.surface,
       borderRadius: BorderRadius.circular(S.rLg),
@@ -315,21 +330,25 @@ class Avatar extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: C.selected,
-        shape: BoxShape.circle,
+  Widget build(BuildContext context) {
+    final tint = _tintFor(name);
+    return ExcludeSemantics(
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: tint.bg, shape: BoxShape.circle),
+        child: Text(
+          initials(name),
+          style: T.smallStrong.copyWith(
+            fontSize: size * .4,
+            height: 1,
+            color: tint.title,
+          ),
+        ),
       ),
-      child: Text(
-        initials(name),
-        style: T.smallStrong.copyWith(fontSize: size * .4, height: 1),
-      ),
-    ),
-  );
+    );
+  }
 }
 
 class WorkspaceMark extends StatelessWidget {
@@ -338,21 +357,28 @@ class WorkspaceMark extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: size < 32 ? C.selected : C.accentDefault,
-        borderRadius: BorderRadius.circular(size < 32 ? 6 : S.rMd),
+  Widget build(BuildContext context) {
+    final tint = _tintFor(name);
+    return ExcludeSemantics(
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: tint.bg,
+          borderRadius: BorderRadius.circular(size < 32 ? 6 : S.rMd),
+        ),
+        child: Text(
+          name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+          style: T.bodyStrong.copyWith(
+            fontSize: size * .45,
+            height: 1,
+            color: tint.title,
+          ),
+        ),
       ),
-      child: Text(
-        name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-        style: T.bodyStrong.copyWith(fontSize: size * .45, height: 1),
-      ),
-    ),
-  );
+    );
+  }
 }
 
 enum Tone { neutral, warning, danger, success }
@@ -403,7 +429,27 @@ class StatusRing extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     label: status.label,
-    child: CustomPaint(size: Size.square(size), painter: _RingPainter(status)),
+    child: SizedBox.square(
+      dimension: size,
+      child: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        switchInCurve: kEaseOut,
+        transitionBuilder: (child, a) => FadeTransition(
+          opacity: a,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: .8, end: 1).animate(a),
+            child: child,
+          ),
+        ),
+        child: CustomPaint(
+          key: ValueKey(status),
+          size: Size.square(size),
+          painter: _RingPainter(status),
+        ),
+      ),
+    ),
   );
 }
 
@@ -806,6 +852,329 @@ class ProgressLine extends StatelessWidget {
   );
 }
 
+/// Masuk berurutan sekali saat halaman dibuka. Reduced motion: langsung tampil.
+class Reveal extends StatefulWidget {
+  const Reveal({super.key, this.order = 0, required this.child});
+  final int order;
+  final Widget child;
+
+  @override
+  State<Reveal> createState() => _RevealState();
+}
+
+class _RevealState extends State<Reveal> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  );
+  late final _curve = CurvedAnimation(parent: _c, curve: kEaseOut);
+  Timer? _timer;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_c.isAnimating || _c.isCompleted || _timer != null) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.value = 1;
+      return;
+    }
+    _timer = Timer(Duration(milliseconds: math.min(widget.order, 6) * 40), () {
+      if (mounted) _c.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _curve.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _curve,
+    child: widget.child,
+    builder: (context, child) => Opacity(
+      opacity: _curve.value,
+      child: Transform.translate(
+        offset: Offset(0, 6 * (1 - _curve.value)),
+        child: child,
+      ),
+    ),
+  );
+}
+
+/// Judul panel dengan aksi opsional di kanan.
+class PanelHead extends StatelessWidget {
+  const PanelHead(this.title, {super.key, this.count, this.action});
+  final String title;
+  final int? count;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Semantics(header: true, child: Text(title, style: T.heading)),
+      if (count != null) ...[const SizedBox(width: S.s2), CountPill(count!)],
+      const Spacer(),
+      ?action,
+    ],
+  );
+}
+
+class CountPill extends StatelessWidget {
+  const CountPill(this.count, {super.key});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(minWidth: 22),
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: C.selected,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      '$count',
+      style: T.smallStrong.copyWith(
+        fontSize: 12,
+        color: C.textSecondary,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    ),
+  );
+}
+
+/// Tab dengan penanda yang bergeser ke pilihan aktif.
+class SegmentedTabs extends StatefulWidget {
+  const SegmentedTabs({
+    super.key,
+    required this.labels,
+    required this.counts,
+    required this.selected,
+    required this.onSelect,
+  });
+  final List<String> labels;
+  final List<int> counts;
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  State<SegmentedTabs> createState() => _SegmentedTabsState();
+}
+
+class _SegmentedTabsState extends State<SegmentedTabs> {
+  final _stack = GlobalKey();
+  late final _keys = [for (final _ in widget.labels) GlobalKey()];
+  Rect? _thumb;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  @override
+  void didUpdateWidget(SegmentedTabs old) {
+    super.didUpdateWidget(old);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  void _measure() {
+    if (!mounted) return;
+    final host = _stack.currentContext?.findRenderObject() as RenderBox?;
+    final tab =
+        _keys[widget.selected].currentContext?.findRenderObject() as RenderBox?;
+    if (host == null || tab == null) return;
+    final next = tab.localToGlobal(Offset.zero, ancestor: host) & tab.size;
+    if (next != _thumb) setState(() => _thumb = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final thumb = _thumb;
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: C.subtle,
+        borderRadius: BorderRadius.circular(S.rSm + 2),
+      ),
+      child: Stack(
+        key: _stack,
+        children: [
+          if (thumb != null)
+            AnimatedPositioned(
+              left: thumb.left,
+              top: 0,
+              bottom: 0,
+              width: thumb.width,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              curve: kEaseOut,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: C.surface,
+                  borderRadius: BorderRadius.circular(S.rSm),
+                  boxShadow: E.thumb,
+                ),
+              ),
+            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (i, label) in widget.labels.indexed)
+                Semantics(
+                  selected: i == widget.selected,
+                  child: TextButton(
+                    key: _keys[i],
+                    onPressed: () => widget.onSelect(i),
+                    style: ButtonStyle(
+                      minimumSize: WidgetStatePropertyAll(
+                        Size(0, isCompact(context) ? 44 : 34),
+                      ),
+                      padding: const WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      overlayColor: const WidgetStatePropertyAll(C.clear),
+                      foregroundColor: WidgetStateProperty.resolveWith(
+                        (s) =>
+                            i == widget.selected ||
+                                s.contains(WidgetState.hovered)
+                            ? C.text
+                            : C.textSecondary,
+                      ),
+                      textStyle: WidgetStatePropertyAll(
+                        T.smallStrong.copyWith(fontSize: 14),
+                      ),
+                      shape: WidgetStateProperty.resolveWith(
+                        (s) => RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(S.rSm),
+                          side: showFocusRing(s)
+                              ? const BorderSide(color: C.text, width: 2)
+                              : BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(label),
+                        const SizedBox(width: 6),
+                        Text(
+                          '${widget.counts[i]}',
+                          style: T.small.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Komposisi status tugas dalam satu bar, dengan legenda angka.
+class StatusSplit extends StatelessWidget {
+  const StatusSplit({
+    super.key,
+    required this.done,
+    required this.doing,
+    required this.todo,
+  });
+  final int done, doing, todo;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = done + doing + todo;
+    final parts = [
+      (TaskStatus.completed.label, done, C.success),
+      (TaskStatus.inProgress.label, doing, C.primary),
+      (TaskStatus.notStarted.label, todo, C.borderStrong),
+    ];
+    return Semantics(
+      label: parts.map((p) => '${p.$1} ${p.$2}').join(', '),
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: SizedBox(
+              height: 8,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 280),
+                curve: kEaseOut,
+                builder: (context, v, child) => Transform(
+                  alignment: Alignment.centerLeft,
+                  transform: Matrix4.diagonal3Values(v, 1, 1),
+                  child: child,
+                ),
+                child: total == 0
+                    ? const ColoredBox(
+                        color: C.selected,
+                        child: SizedBox.expand(),
+                      )
+                    : Row(
+                        children: [
+                          for (final (i, p)
+                              in parts.where((p) => p.$2 > 0).indexed) ...[
+                            if (i > 0) const SizedBox(width: 2),
+                            Expanded(
+                              flex: p.$2,
+                              child: ColoredBox(
+                                color: p.$3,
+                                child: const SizedBox.expand(),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(height: S.s3),
+          Wrap(
+            spacing: S.s4,
+            runSpacing: S.s1,
+            children: [
+              for (final p in parts)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: p.$3,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(p.$1, style: T.small),
+                    const SizedBox(width: S.s1),
+                    Text('${p.$2}', style: T.smallStrong),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class SkeletonBar extends StatelessWidget {
   const SkeletonBar({super.key, this.width, this.height = 14});
   final double? width;
@@ -897,10 +1266,25 @@ Future<R?> showCooraDialog<R>(
   required String title,
   required Widget Function(BuildContext) builder,
   double width = 480,
-}) => showDialog<R>(
+}) => showGeneralDialog<R>(
   context: context,
+  barrierDismissible: true,
+  barrierLabel: 'Tutup dialog',
   barrierColor: C.inverse.withValues(alpha: .4),
-  builder: (ctx) => Dialog(
+  transitionDuration: MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : const Duration(milliseconds: 180),
+  transitionBuilder: (ctx, a, _, child) {
+    final curved = CurvedAnimation(parent: a, curve: kEaseOut);
+    return FadeTransition(
+      opacity: curved,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: .97, end: 1).animate(curved),
+        child: child,
+      ),
+    );
+  },
+  pageBuilder: (ctx, _, _) => Dialog(
     insetPadding: const EdgeInsets.all(S.s4),
     child: ConstrainedBox(
       constraints: BoxConstraints(maxWidth: width),

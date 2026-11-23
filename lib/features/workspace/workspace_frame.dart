@@ -26,7 +26,7 @@ class WorkspaceLoading extends StatelessWidget {
       return const DelayedReveal(child: SkeletonPage());
     }
     return Padding(
-      padding: EdgeInsets.all(isCompact(context) ? S.s4 : S.s7),
+      padding: pagePadding(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -65,13 +65,13 @@ class WorkspaceFrame extends StatelessWidget {
       },
       builder: (context, d, reload) {
         final compact = isCompact(context);
-        final pad = compact ? S.s4 : S.s7;
+        final pad = pagePadding(context);
         // Header sengaja tidak dianimasikan agar terasa tetap saat pindah menu.
         final head = WorkspaceHeader(w: d.$1, members: d.$2);
         final body = builder(context, d.$1, d.$2, reload);
         if (scroll) {
           return SingleChildScrollView(
-            padding: EdgeInsets.all(pad),
+            padding: pad,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -83,7 +83,7 @@ class WorkspaceFrame extends StatelessWidget {
           );
         }
         return Padding(
-          padding: EdgeInsets.all(pad),
+          padding: pad,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

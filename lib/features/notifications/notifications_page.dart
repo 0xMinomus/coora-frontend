@@ -91,7 +91,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
       );
     }
     return SingleChildScrollView(
-      padding: EdgeInsets.all(compact ? S.s4 : S.s7),
+      padding: pagePadding(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

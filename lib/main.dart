@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/semantics.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,10 +17,12 @@ Future<void> main() async {
   // undangan serta callback Google bergantung padanya.
   usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
-  // Flutter web menggambar ke canvas; aktifkan pohon semantik setelah frame
-  // pertama agar pembaca layar dan keyboard aktif tanpa menahan boot awal.
+  // Flutter web menggambar ke canvas; pohon semantik dibangun terpisah dari
+  // frame pertama supaya keduanya tidak menjadi satu tugas panjang di HP.
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    SemanticsBinding.instance.ensureSemantics();
+    Timer(const Duration(milliseconds: 600), () {
+      SemanticsBinding.instance.ensureSemantics();
+    });
   });
   InputMode.install();
   final session = await Session.load();

@@ -17,7 +17,6 @@ class HomePage extends StatelessWidget {
     final scope = AppScope.of(context);
     return Loader<HomeData>(
       cacheKey: 'home',
-      enter: true,
       load: scope.home.refresh,
       builder: (context, _, _) => ListenableBuilder(
         listenable: scope.home,
@@ -27,24 +26,41 @@ class HomePage extends StatelessWidget {
           if (d == null) return const SkeletonPage();
           final name = scope.session.user?.displayName.split(' ').first ?? '';
           return SingleChildScrollView(
-            padding: EdgeInsets.all(isCompact(context) ? S.s4 : S.s7),
+            padding: pagePadding(context),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    'Halo, $name',
-                    style: isCompact(context) ? T.title : T.display,
+                Reveal(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          'Halo, $name',
+                          style: isCompact(context) ? T.title : T.display,
+                        ),
+                      ),
+                      const SizedBox(height: S.s2),
+                      Text(
+                        _summary(d),
+                        style: T.body.copyWith(
+                          color: C.textSecondary,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: S.s2),
-                Text(
-                  _summary(d),
-                  style: T.body.copyWith(color: C.textSecondary, fontSize: 16),
+                const SizedBox(height: S.s5),
+                if (d.hasWorkspace) ...[
+                  Reveal(order: 1, child: _Pulse(d: d)),
+                  const SizedBox(height: S.s5),
+                ],
+                Reveal(
+                  order: 2,
+                  child: d.hasWorkspace ? _Running(d: d) : _Fresh(d: d),
                 ),
-                const SizedBox(height: S.s6),
-                d.hasWorkspace ? _Running(d: d) : _Fresh(d: d),
               ],
             ),
           );
@@ -90,6 +106,72 @@ Widget _twoCol(BuildContext context, Widget main, Widget side) {
       Expanded(flex: 9, child: side),
     ],
   );
+}
+
+/// Keadaan kerja hari ini dalam satu baris, dihitung dari tugas dan hambatan.
+class _Pulse extends StatelessWidget {
+  const _Pulse({required this.d});
+  final HomeData d;
+
+  @override
+  Widget build(BuildContext context) {
+    final late = d.myTasks.where((t) => t.urgency == 'overdue').length;
+    final soon = d.myTasks.where((t) => t.urgency == 'due_soon').length;
+    final items = [
+      ('Tugas aktif', d.myTasks.length, C.text),
+      ('Terlambat', late, late > 0 ? C.danger : C.text),
+      ('Segera jatuh tempo', soon, soon > 0 ? C.warning : C.text),
+      (
+        'Butuh perhatian',
+        d.attention.length,
+        d.attention.isNotEmpty ? C.warning : C.text,
+      ),
+    ];
+    Widget cell((String, int, Color) i) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: S.s4, vertical: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${i.$2}', style: T.stat.copyWith(color: i.$3)),
+          const SizedBox(height: 2),
+          Text(i.$1, style: T.small, overflow: TextOverflow.ellipsis),
+        ],
+      ),
+    );
+    const line = VerticalDivider(width: 1, color: C.border);
+    Widget row(List<(String, int, Color)> list) => IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (n, i) in list.indexed) ...[
+            if (n > 0) line,
+            Expanded(child: cell(i)),
+          ],
+        ],
+      ),
+    );
+    return Semantics(
+      container: true,
+      label: items.map((i) => '${i.$1} ${i.$2}').join(', '),
+      excludeSemantics: true,
+      child: Container(
+        decoration: BoxDecoration(
+          color: C.surface,
+          borderRadius: BorderRadius.circular(S.rLg),
+          border: Border.all(color: C.border),
+        ),
+        child: isCompact(context)
+            ? Column(
+                children: [
+                  row(items.sublist(0, 2)),
+                  const Divider(height: 1),
+                  row(items.sublist(2)),
+                ],
+              )
+            : row(items),
+      ),
+    );
+  }
 }
 
 class _Fresh extends StatelessWidget {
@@ -417,15 +499,15 @@ class _Running extends StatelessWidget {
           ),
         ),
         const SizedBox(height: S.s5),
-        Text(
-          'Workspace-mu',
-          style: T.smallStrong.copyWith(color: C.textSecondary),
-        ),
-        const SizedBox(height: S.s3),
-        Wrap(
-          spacing: S.s3,
-          runSpacing: S.s3,
-          children: [for (final w in d.workspaces) _WorkspaceCard(w)],
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              PanelHead('Workspace-mu', count: d.workspaces.length),
+              const SizedBox(height: S.s2),
+              for (final w in d.workspaces) _WorkspaceCard(w),
+            ],
+          ),
         ),
       ],
     ),
@@ -538,25 +620,19 @@ class _WorkspaceCard extends StatelessWidget {
   final WorkspaceSummary w;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: isCompact(context) ? double.infinity : 240,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border.all(color: C.border),
-        borderRadius: BorderRadius.circular(S.rMd),
-      ),
-      child: _Row(
-        label: '${w.name}, ${w.completedTasks} dari ${w.totalTasks} selesai',
-        onTap: () => context.go('/w/${w.id}'),
-        child: Padding(
-          padding: const EdgeInsets.all(S.s1),
+  Widget build(BuildContext context) => _Row(
+    label: '${w.name}, ${w.completedTasks} dari ${w.totalTasks} selesai',
+    onTap: () => context.go('/w/${w.id}'),
+    child: Row(
+      children: [
+        WorkspaceMark(w.name, size: 36),
+        const SizedBox(width: S.s3),
+        Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  WorkspaceMark(w.name, size: 22),
-                  const SizedBox(width: S.s2),
                   Expanded(
                     child: Text(
                       w.name,
@@ -564,34 +640,29 @@ class _WorkspaceCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: S.s3),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(3),
-                child: LinearProgressIndicator(
-                  value: w.progress / 100,
-                  minHeight: 6,
-                  backgroundColor: C.selected,
-                  color: C.primary,
-                ),
-              ),
-              const SizedBox(height: S.s2),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
+                  if (!isCompact(context)) ...[
+                    Text(
                       '${w.completedTasks} dari ${w.totalTasks} selesai',
                       style: T.small,
                     ),
-                  ),
+                    const SizedBox(width: S.s3),
+                  ],
                   Text('${w.progress}%', style: T.smallStrong),
                 ],
               ),
+              const SizedBox(height: 6),
+              ProgressLine(value: w.progress),
+              if (isCompact(context)) ...[
+                const SizedBox(height: 6),
+                Text(
+                  '${w.completedTasks} dari ${w.totalTasks} selesai',
+                  style: T.small,
+                ),
+              ],
             ],
           ),
         ),
-      ),
+      ],
     ),
   );
 }
@@ -644,10 +715,7 @@ class _CalendarCard extends StatelessWidget {
           Row(
             children: [
               Expanded(child: Text('Kalender saya', style: T.heading)),
-              TextLink(
-                'Buka kalender',
-                onTap: () => context.go('/kalender'),
-              ),
+              TextLink('Buka kalender', onTap: () => context.go('/kalender')),
             ],
           ),
           const SizedBox(height: S.s3),
@@ -699,10 +767,7 @@ class WeekStrip extends StatelessWidget {
                 final hasEvent = markedDays.any((m) => _sameDay(m, d));
                 return Column(
                   children: [
-                    Text(
-                      _names[i],
-                      style: T.small.copyWith(fontSize: 11),
-                    ),
+                    Text(_names[i], style: T.small.copyWith(fontSize: 11)),
                     const SizedBox(height: 4),
                     Container(
                       width: 28,

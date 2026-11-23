@@ -1671,7 +1671,7 @@ class _MyCalendarPageState extends State<MyCalendarPage> {
             ? data.items
             : data.items.where((e) => e.$1.workspaceId == _wsId).toList();
         return SingleChildScrollView(
-          padding: EdgeInsets.all(isCompact(context) ? S.s4 : S.s7),
+          padding: pagePadding(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

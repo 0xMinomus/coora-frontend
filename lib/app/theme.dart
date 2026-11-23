@@ -93,10 +93,8 @@ abstract final class ScheduleColors {
     ),
   ];
 
-  static SchedulePalette of(String? key) => list.firstWhere(
-    (p) => p.key == key,
-    orElse: () => list.first,
-  );
+  static SchedulePalette of(String? key) =>
+      list.firstWhere((p) => p.key == key, orElse: () => list.first);
 }
 
 abstract final class S {
@@ -109,7 +107,18 @@ abstract final class S {
   static const s7 = 48.0;
   static const rSm = 8.0;
   static const rMd = 12.0;
-  static const rLg = 20.0;
+  static const rLg = 16.0;
+}
+
+/// Kedalaman: permukaan diam memakai garis, yang terangkat memakai bayangan.
+abstract final class E {
+  static const raised = [
+    BoxShadow(color: Color(0x0F1B1B1A), blurRadius: 2, offset: Offset(0, 1)),
+    BoxShadow(color: Color(0x141B1B1A), blurRadius: 14, offset: Offset(0, 6)),
+  ];
+  static const thumb = [
+    BoxShadow(color: Color(0x1F1B1B1A), blurRadius: 3, offset: Offset(0, 1)),
+  ];
 }
 
 abstract final class T {
@@ -134,6 +143,12 @@ abstract final class T {
     1.4,
   ).copyWith(color: C.textSecondary);
   static final smallStrong = _b(13, FontWeight.w500, 1.4);
+  static final stat = _b(
+    26,
+    FontWeight.w500,
+    1.15,
+    -.6,
+  ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 }
 
 ThemeData buildTheme() {
@@ -159,6 +174,16 @@ ThemeData buildTheme() {
       displayColor: C.text,
     ),
     dividerColor: C.border,
+    scrollbarTheme: ScrollbarThemeData(
+      thickness: const WidgetStatePropertyAll(6),
+      radius: const Radius.circular(3),
+      thumbColor: WidgetStateProperty.resolveWith(
+        (s) =>
+            s.contains(WidgetState.hovered) || s.contains(WidgetState.dragged)
+            ? C.borderStrong
+            : C.border,
+      ),
+    ),
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: C.text,
       selectionColor: C.accentDefault.withValues(alpha: .6),

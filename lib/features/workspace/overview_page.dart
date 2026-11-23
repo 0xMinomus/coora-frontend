@@ -77,7 +77,6 @@ class OverviewPage extends StatelessWidget {
         return d;
       },
       builder: (context, d, reload) {
-        final compact = isCompact(context);
         final wide = MediaQuery.sizeOf(context).width >= 1180;
         final names = {for (final m in d.members) m.userId: m.displayName};
         final now = DateTime.now();
@@ -92,9 +91,37 @@ class OverviewPage extends StatelessWidget {
             .where((s) => s.endsAt.isAfter(now))
             .toList();
 
+        final done = d.tasks
+            .where((t) => t.status == TaskStatus.completed)
+            .length;
+        final doing = d.tasks
+            .where((t) => t.status == TaskStatus.inProgress)
+            .length;
+
         final main = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PanelHead(
+                    'Progres kelompok',
+                    action: Text(
+                      '$done dari ${d.tasks.length} selesai',
+                      style: T.smallStrong.copyWith(color: C.textSecondary),
+                    ),
+                  ),
+                  const SizedBox(height: S.s4),
+                  StatusSplit(
+                    done: done,
+                    doing: doing,
+                    todo: d.tasks.length - done - doing,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: S.s5),
             Panel(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -151,7 +178,12 @@ class OverviewPage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: S.s5),
-            _FilesCard(id: id, files: d.files, google: d.google, reload: reload),
+            _FilesCard(
+              id: id,
+              files: d.files,
+              google: d.google,
+              reload: reload,
+            ),
           ],
         );
 
@@ -240,50 +272,50 @@ class OverviewPage extends StatelessWidget {
                       ),
                     ),
                   for (final b in d.blockers.take(4))
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: S.s2),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.flag_outlined,
-                              size: 18,
-                              color: C.warning,
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: S.s2),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.flag_outlined,
+                            size: 18,
+                            color: C.warning,
+                          ),
+                          const SizedBox(width: S.s3),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${b.authorName}: ${b.blockerText}',
+                                  style: T.bodyStrong,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  '${b.taskTitle} · ${relativeTime(b.createdAt)}',
+                                  style: T.small,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: S.s3),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '${b.authorName}: ${b.blockerText}',
-                                    style: T.bodyStrong,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  Text(
-                                    '${b.taskTitle} · ${relativeTime(b.createdAt)}',
-                                    style: T.small,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            TextLink(
-                              'Bantu',
-                              onTap: () =>
-                                  context.go('/w/$id/tugas?t=${b.taskId}'),
-                            ),
-                          ],
-                        ),
+                          ),
+                          TextLink(
+                            'Bantu',
+                            onTap: () =>
+                                context.go('/w/$id/tugas?t=${b.taskId}'),
+                          ),
+                        ],
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
+            ),
           ],
         );
 
         return SingleChildScrollView(
-          padding: EdgeInsets.all(compact ? S.s4 : S.s7),
+          padding: pagePadding(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -444,10 +476,7 @@ class _FilesCard extends StatelessWidget {
         Row(
           children: [
             Expanded(child: Text('File kelompok', style: T.heading)),
-            TextLink(
-              'Kelola file',
-              onTap: () => context.go('/w/$id/file'),
-            ),
+            TextLink('Kelola file', onTap: () => context.go('/w/$id/file')),
           ],
         ),
         const SizedBox(height: S.s3),
@@ -467,10 +496,7 @@ class _FilesCard extends StatelessWidget {
                   style: T.body.copyWith(color: C.textSecondary),
                 ),
                 const SizedBox(height: S.s3),
-                Btn(
-                  'Tambah file',
-                  onPressed: () => context.go('/w/$id/file'),
-                ),
+                Btn('Tambah file', onPressed: () => context.go('/w/$id/file')),
               ],
             ),
           ),

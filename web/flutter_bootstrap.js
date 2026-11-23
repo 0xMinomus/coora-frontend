@@ -55,14 +55,25 @@
 
   function removeShell() {
     var el = document.getElementById('coora-shell');
-    if (el) el.remove();
+    if (!el) return;
+    el.classList.add('is-leaving');
+    setTimeout(function () {
+      el.remove();
+    }, 200);
   }
 
   window.addEventListener('flutter-first-frame', removeShell, { once: true });
 
   _flutter.loader.load({
+    // Tanpa ini engine diambil dari CDN padahal file lokal sudah di-preload,
+    // sehingga skwasm terunduh dua kali.
+    config: { canvasKitBaseUrl: 'canvaskit/' },
     onEntrypointLoaded: async function (engineInitializer) {
       const appRunner = await engineInitializer.initializeEngine();
+      // Beri browser giliran di antara inisialisasi engine dan frame pertama.
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 0);
+      });
       await appRunner.runApp();
     },
   });

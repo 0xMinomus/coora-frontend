@@ -32,9 +32,40 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
-  void _openSearch() {
+  bool _searchOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  // Dipasang di level keyboard agar tetap jalan saat tidak ada elemen fokus,
+  // misalnya setelah halaman dimuat atau dialog ditutup.
+  bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.keyK) {
+      return false;
+    }
+    final keys = HardwareKeyboard.instance;
+    if (!keys.isControlPressed && !keys.isMetaPressed) return false;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+    _openSearch();
+    return true;
+  }
+
+  Future<void> _openSearch() async {
+    if (_searchOpen) return;
+    _searchOpen = true;
     if (isCompact(context)) _scaffold.currentState?.closeDrawer();
-    showSearchModal(context);
+    await showSearchModal(context);
+    _searchOpen = false;
   }
 
   @override
@@ -114,14 +145,7 @@ class _AppShellState extends State<AppShell> {
             ),
           );
 
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true):
-            _openSearch,
-        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): _openSearch,
-      },
-      child: shell,
-    );
+    return shell;
   }
 }
 
@@ -229,6 +253,7 @@ class _Sidebar extends StatelessWidget {
                               const <WorkspaceSummary>[]) ...[
                         _WorkspaceItem(
                           w: w,
+                          open: w.id == openId,
                           onTap: () => _go(context, '/w/${w.id}'),
                         ),
                         _SubMenu(
@@ -326,9 +351,16 @@ class _SubMenu extends StatelessWidget {
       curve: kEaseOut,
       alignment: Alignment.topCenter,
       child: open
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
+          ? Container(
+              margin: const EdgeInsets.only(left: 18, top: 2, bottom: 6),
+              padding: const EdgeInsets.only(left: 6),
+              decoration: const BoxDecoration(
+                border: Border(left: BorderSide(color: C.border)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
             )
           : const SizedBox(width: double.infinity),
     ),
@@ -355,7 +387,7 @@ class _NavItem extends StatelessWidget {
     final soon = onTap == null;
     final fg = soon ? C.textPlaceholder : (active ? C.accentText : C.text);
     return Padding(
-      padding: EdgeInsets.only(left: indent ? S.s4 : 0, bottom: 2),
+      padding: const EdgeInsets.only(bottom: 2),
       child: Semantics(
         button: !soon,
         selected: active,
@@ -421,8 +453,13 @@ class _NavItem extends StatelessWidget {
 }
 
 class _WorkspaceItem extends StatelessWidget {
-  const _WorkspaceItem({required this.w, required this.onTap});
+  const _WorkspaceItem({
+    required this.w,
+    required this.open,
+    required this.onTap,
+  });
   final WorkspaceSummary w;
+  final bool open;
   final VoidCallback onTap;
 
   @override
@@ -456,7 +493,16 @@ class _WorkspaceItem extends StatelessWidget {
                   '${w.openBlockers}',
                   style: T.smallStrong.copyWith(color: C.warning),
                 ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 6),
+              AnimatedRotation(
+                turns: open ? .25 : 0,
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                curve: kEaseOut,
+                child: const Icon(Icons.chevron_right, size: 16, color: C.icon),
+              ),
+              const SizedBox(width: 6),
             ],
           ),
         ),
@@ -818,7 +864,8 @@ class _SearchModalState extends State<_SearchModal> {
           (
             icon: Icons.event_outlined,
             title: s.title,
-            meta: '${dayMonth(s.startsAt)} ${hhmm(s.startsAt)} · ${s.workspaceName}',
+            meta:
+                '${dayMonth(s.startsAt)} ${hhmm(s.startsAt)} · ${s.workspaceName}',
             path: '/w/${s.workspaceId}/kalender',
           ),
       ],
