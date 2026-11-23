@@ -1,11 +1,11 @@
 {
-    "name": "coora",
-    "short_name": "coora",
+    "name": "Coora",
+    "short_name": "Coora",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F7F7F5",
+    "theme_color": "#3D63DD",
+    "description": "Workspace kerja kelompok mahasiswa: tugas, jadwal, chat, voice, dan file Google di satu tempat.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

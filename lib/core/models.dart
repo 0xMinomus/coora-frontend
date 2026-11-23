@@ -197,8 +197,9 @@ class Schedule {
     required this.startsAt,
     required this.endsAt,
     this.location = '',
+    this.color = 'biru',
   });
-  final String id, workspaceId, workspaceName, title, location;
+  final String id, workspaceId, workspaceName, title, location, color;
   final DateTime startsAt, endsAt;
 
   factory Schedule.fromJson(Map<String, dynamic> j) => Schedule(
@@ -209,6 +210,7 @@ class Schedule {
     startsAt: _date(j['starts_at'])!,
     endsAt: _date(j['ends_at'])!,
     location: j['location_or_link'] as String? ?? '',
+    color: j['color'] as String? ?? 'biru',
   );
 }
 

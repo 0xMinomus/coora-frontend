@@ -54,11 +54,12 @@ class HomePage extends StatelessWidget {
   }
 
   String _summary(HomeData d) {
+    final today = longDate(DateTime.now()).split(' ').take(3).join(' ');
     if (!d.hasWorkspace) {
-      return 'Akunmu sudah siap. Mulai dari kelompok pertamamu, atau gabung lewat link dari temanmu.';
+      return '$today. Akunmu sudah siap. Mulai dari kelompok pertamamu, atau gabung lewat link dari temanmu.';
     }
     final n = d.myTasks.length;
-    if (n == 0) return 'Tidak ada tugas aktif atas namamu.';
+    if (n == 0) return '$today. Tidak ada tugas aktif atas namamu.';
     final late = d.myTasks.where((t) => t.urgency == 'overdue').length;
     final soon = d.myTasks.where((t) => t.urgency == 'due_soon').length;
     final parts = [
@@ -66,8 +67,8 @@ class HomePage extends StatelessWidget {
       if (soon > 0) '$soon segera jatuh tempo',
     ];
     return parts.isEmpty
-        ? 'Ada $n tugas aktif atas namamu.'
-        : 'Ada $n tugasmu: ${parts.join(' dan ')}.';
+        ? '$today. Ada $n tugas aktif atas namamu.'
+        : '$today. Ada $n tugasmu: ${parts.join(' dan ')}.';
   }
 }
 
@@ -96,8 +97,63 @@ class _Fresh extends StatelessWidget {
   final HomeData d;
 
   @override
-  Widget build(BuildContext context) =>
-      _twoCol(context, _Checklist(d: d), const _JoinCard());
+  Widget build(BuildContext context) => _twoCol(
+    context,
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Checklist(d: d),
+        const SizedBox(height: S.s5),
+        Panel(
+          color: C.subtle,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Nanti beranda ini berisi', style: T.heading),
+              const SizedBox(height: S.s3),
+              for (final (icon, title, body) in const [
+                (
+                  Icons.check_circle_outline,
+                  'Tugasmu',
+                  'Dari semua kelompok, urut deadline terdekat.',
+                ),
+                (
+                  Icons.calendar_today_outlined,
+                  'Jadwal terdekat',
+                  'Rapat, deadline, dan voice yang sedang aktif.',
+                ),
+                (
+                  Icons.flag_outlined,
+                  'Butuh perhatian',
+                  'Hambatan dan tugas yang lewat deadline.',
+                ),
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(bottom: S.s3),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(icon, size: 18, color: C.icon),
+                      const SizedBox(width: S.s3),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title, style: T.bodyStrong),
+                            Text(body, style: T.small),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    ),
+    const _JoinCard(),
+  );
 }
 
 /// Langkah awal F-02 dan F-11. Anggota undangan tidak punya langkah undang.
@@ -302,7 +358,7 @@ class _Running extends StatelessWidget {
       children: [
         if (!d.googleConnected ||
             !d.hasTask ||
-            (!d.hasInvited && d.workspaces.first.myRole == 'owner')) ...[
+            (!d.hasInvited && d.workspaces.firstOrNull?.myRole == 'owner')) ...[
           _Checklist(d: d),
           const SizedBox(height: S.s5),
         ],
@@ -310,14 +366,50 @@ class _Running extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Tugasmu', style: T.heading),
+              Row(
+                children: [
+                  Expanded(child: Text('Tugasmu', style: T.heading)),
+                  if (d.workspaces.isNotEmpty)
+                    TextLink(
+                      'Lihat semua',
+                      onTap: () =>
+                          context.go('/w/${d.workspaces.first.id}/tugas'),
+                    ),
+                ],
+              ),
               const SizedBox(height: S.s3),
               if (d.myTasks.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: S.s3),
-                  child: Text(
-                    'Belum ada tugas atas namamu. Ambil satu dari papan tugas kelompok.',
-                    style: T.body.copyWith(color: C.textSecondary),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(S.s4),
+                  decoration: BoxDecoration(
+                    color: C.canvas,
+                    borderRadius: BorderRadius.circular(S.rMd),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.check_circle_outline,
+                        size: 20,
+                        color: C.icon,
+                      ),
+                      const SizedBox(height: S.s2),
+                      Text('Belum ada tugas atas namamu', style: T.bodyStrong),
+                      const SizedBox(height: S.s1),
+                      Text(
+                        'Ambil satu atau buat tugas baru di papan tugas kelompok.',
+                        style: T.small,
+                      ),
+                      if (d.workspaces.isNotEmpty) ...[
+                        const SizedBox(height: S.s3),
+                        Btn(
+                          'Buka papan tugas',
+                          onPressed: () =>
+                              context.go('/w/${d.workspaces.first.id}/tugas'),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               for (final t in d.myTasks.take(6)) _TaskRow(t),
@@ -343,11 +435,9 @@ class _Running extends StatelessWidget {
           _VoiceNow(d.voice.first),
           const SizedBox(height: S.s4),
         ],
-        _Schedules(d.schedules),
-        if (d.attention.isNotEmpty) ...[
-          const SizedBox(height: S.s4),
-          _Attention(d.attention),
-        ],
+        _CalendarCard(schedules: d.schedules, tasks: d.myTasks),
+        const SizedBox(height: S.s4),
+        _Attention(d.attention),
       ],
     ),
   );
@@ -535,26 +625,118 @@ class _VoiceNow extends StatelessWidget {
   );
 }
 
-class _Schedules extends StatelessWidget {
-  const _Schedules(this.items);
-  final List<Schedule> items;
+class _CalendarCard extends StatelessWidget {
+  const _CalendarCard({required this.schedules, required this.tasks});
+  final List<Schedule> schedules;
+  final List<HomeTask> tasks;
 
   @override
-  Widget build(BuildContext context) => Panel(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Jadwal terdekat', style: T.heading),
-        const SizedBox(height: S.s3),
-        if (items.isEmpty)
-          Text(
-            'Belum ada jadwal kelompok.',
-            style: T.body.copyWith(color: C.textSecondary),
+  Widget build(BuildContext context) {
+    final busy = <DateTime>[
+      for (final s in schedules) s.startsAt,
+      for (final t in tasks)
+        if (t.dueAt != null) t.dueAt!,
+    ];
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text('Kalender saya', style: T.heading)),
+              TextLink(
+                'Buka kalender',
+                onTap: () => context.go('/kalender'),
+              ),
+            ],
           ),
-        for (final s in items.take(3)) ScheduleRow(s),
+          const SizedBox(height: S.s3),
+          WeekStrip(markedDays: busy),
+          const SizedBox(height: S.s3),
+          if (schedules.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(S.s3),
+              decoration: BoxDecoration(
+                color: C.canvas,
+                borderRadius: BorderRadius.circular(S.rSm),
+              ),
+              child: Text(
+                'Belum ada jadwal kelompok terdekat.',
+                style: T.small,
+              ),
+            ),
+          for (final s in schedules.take(3)) ScheduleRow(s),
+        ],
+      ),
+    );
+  }
+}
+
+/// Strip 7 hari (Sen–Min) dipakai di Beranda dan Ringkasan workspace.
+class WeekStrip extends StatelessWidget {
+  const WeekStrip({super.key, required this.markedDays});
+  final List<DateTime> markedDays;
+
+  static const _names = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+
+  bool _sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final mon = today.subtract(Duration(days: today.weekday - 1));
+    return Row(
+      children: [
+        for (var i = 0; i < 7; i++)
+          Expanded(
+            child: Builder(
+              builder: (_) {
+                final d = DateTime(mon.year, mon.month, mon.day + i);
+                final isToday = _sameDay(d, today);
+                final hasEvent = markedDays.any((m) => _sameDay(m, d));
+                return Column(
+                  children: [
+                    Text(
+                      _names[i],
+                      style: T.small.copyWith(fontSize: 11),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      width: 28,
+                      height: 28,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: isToday ? C.primary : C.subtle,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        '${d.day}',
+                        style: T.smallStrong.copyWith(
+                          fontSize: 12,
+                          color: isToday ? Colors.white : C.text,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      width: 5,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: hasEvent ? C.primary : Colors.transparent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
       ],
-    ),
-  );
+    );
+  }
 }
 
 class ScheduleRow extends StatelessWidget {
@@ -628,6 +810,32 @@ class _Attention extends StatelessWidget {
       children: [
         Text('Butuh perhatian', style: T.heading),
         const SizedBox(height: S.s2),
+        if (items.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(S.s3),
+            decoration: BoxDecoration(
+              color: C.successBg,
+              borderRadius: BorderRadius.circular(S.rSm),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.check_circle_outline,
+                  size: 18,
+                  color: C.success,
+                ),
+                const SizedBox(width: S.s2),
+                Expanded(
+                  child: Text(
+                    'Belum ada hambatan di kelompokmu. Kalau terhambat, tandai lewat check-in tugas.',
+                    style: T.small.copyWith(color: C.success),
+                  ),
+                ),
+              ],
+            ),
+          ),
         for (final a in items.take(4))
           _Row(
             label: '${a.taskTitle}. ${a.detail}',

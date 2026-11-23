@@ -15,9 +15,11 @@ Future<void> main() async {
   // undangan serta callback Google bergantung padanya.
   usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
-  // Flutter web menggambar ke canvas; pohon semantik wajib aktif untuk
-  // pembaca layar dan navigasi keyboard.
-  SemanticsBinding.instance.ensureSemantics();
+  // Flutter web menggambar ke canvas; aktifkan pohon semantik setelah frame
+  // pertama agar pembaca layar dan keyboard aktif tanpa menahan boot awal.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    SemanticsBinding.instance.ensureSemantics();
+  });
   InputMode.install();
   final session = await Session.load();
   runApp(CooraApp(session: session));

@@ -127,6 +127,14 @@ class _Invite extends StatefulWidget {
 }
 
 class _InviteState extends State<_Invite> {
+  static const _durations = [
+    (24, '1 hari'),
+    (72, '3 hari'),
+    (168, '7 hari'),
+    (720, '30 hari'),
+  ];
+
+  int _hours = 72;
   String? _link;
   String? _error;
   bool _copied = false;
@@ -137,10 +145,14 @@ class _InviteState extends State<_Invite> {
     final scope = AppScope.of(context);
     setState(() {
       _error = null;
+      _copied = false;
       _busy = true;
     });
     try {
-      final token = await scope.session.api.createInvite(widget.w.id);
+      final token = await scope.session.api.createInvite(
+        widget.w.id,
+        hours: _hours,
+      );
       final q = Uri(queryParameters: {'token': token}).query;
       if (mounted) {
         setState(() {
@@ -164,6 +176,13 @@ class _InviteState extends State<_Invite> {
     if (mounted) setState(() => _copied = true);
   }
 
+  void _shareWhatsApp() {
+    final text = Uri.encodeComponent(
+      'Gabung ke workspace "${widget.w.name}" di Coora: $_link',
+    );
+    web.window.open('https://wa.me/?text=$text', '_blank');
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_error != null) {
@@ -181,8 +200,34 @@ class _InviteState extends State<_Invite> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Siapa pun yang punya link ini bisa bergabung selama 3 hari. Bagikan ke grup kelompokmu saja.',
+          'Siapa pun yang punya link ini bisa bergabung selama link masih berlaku. Bagikan ke grup kelompokmu saja.',
           style: T.body.copyWith(color: C.textSecondary),
+        ),
+        const SizedBox(height: S.s4),
+        const FieldLabel('Berlaku selama'),
+        Wrap(
+          spacing: S.s2,
+          runSpacing: S.s2,
+          children: [
+            for (final (h, label) in _durations)
+              ChoiceChip(
+                label: Text(label),
+                selected: _hours == h,
+                selectedColor: C.accentSubtle,
+                backgroundColor: C.subtle,
+                labelStyle: T.smallStrong.copyWith(
+                  color: _hours == h ? C.accentText : C.text,
+                ),
+                side: BorderSide(
+                  color: _hours == h ? C.primary : C.border,
+                ),
+                showCheckmark: false,
+                onSelected: (_) => setState(() {
+                  _hours = h;
+                  _link = null;
+                }),
+              ),
+          ],
         ),
         const SizedBox(height: S.s4),
         if (link == null)
@@ -211,6 +256,24 @@ class _InviteState extends State<_Invite> {
                 kind: BtnKind.primary,
                 icon: _copied ? Icons.check : null,
                 onPressed: _copy,
+              ),
+            ],
+          ),
+          const SizedBox(height: S.s3),
+          Wrap(
+            spacing: S.s2,
+            runSpacing: S.s2,
+            children: [
+              Btn(
+                'Bagikan ke WhatsApp',
+                icon: Icons.share_outlined,
+                onPressed: _shareWhatsApp,
+              ),
+              Btn(
+                'Buat link baru',
+                kind: BtnKind.ghost,
+                busy: _busy,
+                onPressed: _create,
               ),
             ],
           ),
@@ -299,7 +362,39 @@ class _TaskFormState extends State<_TaskForm> {
       confirmText: 'Pilih',
     );
     if (d != null) {
-      setState(() => _due = DateTime(d.year, d.month, d.day, 23, 59));
+      final prev = _due;
+      setState(
+        () => _due = DateTime(
+          d.year,
+          d.month,
+          d.day,
+          prev?.hour ?? 23,
+          prev?.minute ?? 59,
+        ),
+      );
+    }
+  }
+
+  Future<void> _pickTime() async {
+    final base = _due ?? DateTime.now();
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: _due?.hour ?? 23,
+        minute: _due?.minute ?? 59,
+      ),
+      helpText: 'Jam deadline',
+      cancelText: 'Batal',
+      confirmText: 'Pilih',
+      builder: (c, child) => MediaQuery(
+        data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (t != null) {
+      setState(
+        () => _due = DateTime(base.year, base.month, base.day, t.hour, t.minute),
+      );
     }
   }
 
@@ -374,7 +469,27 @@ class _TaskFormState extends State<_TaskForm> {
               child: Text('Belum ada pemilik'),
             ),
             for (final m in widget.members)
-              DropdownMenuItem(value: m.userId, child: Text(m.displayName)),
+              DropdownMenuItem(
+                value: m.userId,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Avatar(m.displayName, size: 22),
+                    const SizedBox(width: S.s2),
+                    Flexible(
+                      child: Text(
+                        m.displayName,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: S.s2),
+                    Text(
+                      m.role == 'owner' ? '· Koordinator' : '· Anggota',
+                      style: T.small,
+                    ),
+                  ],
+                ),
+              ),
           ],
           onChanged: (v) => setState(() => _assignee = v),
         ),
@@ -392,6 +507,12 @@ class _TaskFormState extends State<_TaskForm> {
             ),
             if (_due != null) ...[
               const SizedBox(width: S.s2),
+              Btn(
+                'Pukul ${hhmm(_due!)}',
+                icon: Icons.schedule,
+                onPressed: _pickTime,
+              ),
+              const SizedBox(width: S.s1),
               IconBtn(
                 Icons.close,
                 label: 'Hapus deadline',

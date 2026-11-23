@@ -344,9 +344,16 @@ class _TaskPanelState extends State<_TaskPanel> {
                 else if (checkins == null)
                   const SkeletonBar(height: 44)
                 else if (checkins.isEmpty)
-                  Text(
-                    'Belum ada check-in.',
-                    style: T.body.copyWith(color: C.textSecondary),
+                  Container(
+                    padding: const EdgeInsets.all(S.s4),
+                    decoration: BoxDecoration(
+                      color: C.canvas,
+                      borderRadius: BorderRadius.circular(S.rMd),
+                    ),
+                    child: Text(
+                      'Belum ada riwayat check-in. Pemilik tugas bisa mengirim update progres dari sini.',
+                      style: T.small,
+                    ),
                   )
                 else
                   for (final c in checkins)
@@ -630,6 +637,28 @@ class _CheckinFormState extends State<_CheckinForm> {
           semanticFormatterCallback: (v) => 'Progres ${v.round()} persen',
           onChanged: (v) => setState(() => _progress = v),
         ),
+        Wrap(
+          spacing: S.s2,
+          runSpacing: S.s1,
+          children: [
+            for (final pct in const [0, 25, 50, 75, 100])
+              ChoiceChip(
+                label: Text('$pct%'),
+                selected: _progress.round() == pct,
+                selectedColor: C.accentSubtle,
+                backgroundColor: C.surface,
+                labelStyle: T.smallStrong.copyWith(
+                  color: _progress.round() == pct ? C.accentText : C.text,
+                ),
+                side: BorderSide(
+                  color: _progress.round() == pct ? C.primary : C.border,
+                ),
+                showCheckmark: false,
+                onSelected: (_) => setState(() => _progress = pct.toDouble()),
+              ),
+          ],
+        ),
+        const SizedBox(height: S.s3),
         const FieldLabel('Catatan progres'),
         TextField(
           controller: _note,

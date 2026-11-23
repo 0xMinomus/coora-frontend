@@ -190,16 +190,27 @@ class _SettingsState extends State<_Settings> {
               style: T.body,
               onChanged: (_) => set(() {}),
             ),
-            const SizedBox(height: S.s5),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Btn(
-                'Hapus permanen',
-                kind: BtnKind.danger,
-                onPressed: typed.text.trim() == widget.w.name
-                    ? () => Navigator.of(ctx).pop(true)
-                    : null,
+            if (typed.text.trim() == widget.w.name) ...[
+              const SizedBox(height: S.s2),
+              Text(
+                'Nama cocok. Tombol hapus sekarang aktif.',
+                style: T.smallStrong.copyWith(color: C.success),
               ),
+            ],
+            const SizedBox(height: S.s5),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Btn('Batal', onPressed: () => Navigator.of(ctx).pop(false)),
+                const SizedBox(width: S.s2),
+                Btn(
+                  'Hapus permanen',
+                  kind: BtnKind.danger,
+                  onPressed: typed.text.trim() == widget.w.name
+                      ? () => Navigator.of(ctx).pop(true)
+                      : null,
+                ),
+              ],
             ),
           ],
         ),
@@ -291,7 +302,7 @@ class _SettingsState extends State<_Settings> {
           Align(
             alignment: Alignment.centerRight,
             child: Btn(
-              'Buat link baru',
+              'Atur link',
               onPressed: () async {
                 await showInvite(context, widget.w);
                 await _loadInvites();
@@ -366,6 +377,29 @@ class _SettingsState extends State<_Settings> {
                 ],
               ),
             ),
+          const SizedBox(height: S.s3),
+          Container(
+            padding: const EdgeInsets.all(S.s3),
+            decoration: BoxDecoration(
+              color: C.canvas,
+              borderRadius: BorderRadius.circular(S.rSm),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Apa beda perannya?', style: T.smallStrong),
+                const SizedBox(height: S.s1),
+                Text(
+                  'Koordinator: ubah info workspace, atur link undangan, ubah peran, hapus workspace.',
+                  style: T.small,
+                ),
+                Text(
+                  'Anggota: buat dan perbarui tugas, check-in, chat, voice, jadwal, dan file.',
+                  style: T.small,
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

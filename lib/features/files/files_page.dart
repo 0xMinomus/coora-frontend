@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 
@@ -181,18 +182,12 @@ class _FilesState extends State<_Files> {
       spacing: S.s2,
       runSpacing: S.s2,
       children: [
+        Btn('Tautkan file', kind: BtnKind.secondary, onPressed: _link),
         Btn(
-          'Tautkan file',
-          kind: demoMode ? BtnKind.primary : BtnKind.secondary,
-          onPressed: _link,
+          _google || demoMode ? 'Buat file baru' : 'Hubungkan Google',
+          kind: BtnKind.primary,
+          onPressed: _create,
         ),
-        // Membuat file butuh Google Drive lewat backend.
-        if (!demoMode)
-          Btn(
-            _google ? 'Buat file baru' : 'Hubungkan Google',
-            kind: BtnKind.primary,
-            onPressed: _create,
-          ),
       ],
     );
     final head = Wrap(
@@ -213,11 +208,20 @@ class _FilesState extends State<_Files> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           head,
-          const Expanded(
+          Expanded(
             child: StateView(
               icon: Icons.insert_drive_file_outlined,
               title: 'Belum ada file kelompok',
-              body: 'Buat Docs, Sheets, atau Slides baru, atau tautkan file yang sudah ada.',
+              body: 'Buat Docs, Sheets, atau Slides baru, atau tautkan file yang sudah ada di Google Drive.',
+              action: Wrap(
+                spacing: S.s2,
+                runSpacing: S.s2,
+                alignment: WrapAlignment.center,
+                children: [
+                  Btn('Buat file baru', kind: BtnKind.primary, onPressed: _create),
+                  Btn('Tautkan file', onPressed: _link),
+                ],
+              ),
             ),
           ),
         ],
@@ -313,7 +317,12 @@ class _FilesState extends State<_Files> {
                               style: T.bodyStrong,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            Text(f.typeLabel, style: T.small),
+                            Text(
+                              _full
+                                  ? '${f.typeLabel} · Esc untuk keluar dari layar penuh'
+                                  : f.typeLabel,
+                              style: T.small,
+                            ),
                           ],
                         ),
                       ),
@@ -322,12 +331,14 @@ class _FilesState extends State<_Files> {
                           _preview ? 'Mode edit' : 'Baca saja',
                           onTap: () => setState(() => _preview = !_preview),
                         ),
-                      const SizedBox(width: S.s2),
-                      Btn(
-                        'Buka di Google',
-                        onPressed: () =>
-                            web.window.open(f.webViewUrl, '_blank'),
-                      ),
+                      if (f.webViewUrl.isNotEmpty) ...[
+                        const SizedBox(width: S.s2),
+                        Btn(
+                          'Buka di Google',
+                          onPressed: () =>
+                              web.window.open(f.webViewUrl, '_blank'),
+                        ),
+                      ],
                       IconBtn(
                         _full ? Icons.fullscreen_exit : Icons.fullscreen,
                         label: _full ? 'Kecilkan' : 'Layar penuh',
@@ -340,6 +351,7 @@ class _FilesState extends State<_Files> {
                 Expanded(
                   child: _Embed(
                     key: ValueKey('${f.id}-$_preview'),
+                    file: f,
                     url: _preview || f.embedUrl.isEmpty
                         ? f.previewUrl
                         : f.embedUrl,
@@ -360,7 +372,15 @@ class _FilesState extends State<_Files> {
             ),
           );
 
-    if (_full) return viewer;
+    if (_full) {
+      return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              setState(() => _full = false),
+        },
+        child: Focus(autofocus: true, child: viewer),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -370,7 +390,7 @@ class _FilesState extends State<_Files> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: 280, child: list),
+              SizedBox(width: 240, child: list),
               const SizedBox(width: S.s3),
               Expanded(child: viewer),
             ],
@@ -382,16 +402,25 @@ class _FilesState extends State<_Files> {
 }
 
 class _Embed extends StatelessWidget {
-  const _Embed({super.key, required this.url});
+  const _Embed({super.key, required this.file, required this.url});
+  final GoogleFile file;
   final String url;
 
   @override
   Widget build(BuildContext context) {
     if (url.isEmpty) {
-      return const StateView(
-        icon: Icons.visibility_off_outlined,
-        title: 'Pratinjau tidak tersedia',
-        body: 'Buka file ini langsung di Google.',
+      return StateView(
+        icon: Icons.description_outlined,
+        title: demoMode ? file.title : 'Pratinjau tidak tersedia',
+        body: demoMode
+            ? '${file.typeLabel} (mode simulasi). Saat terhubung ke Google Workspace, editor Docs/Sheets/Slides tampil langsung di sini.'
+            : 'Buka file ini langsung di Google.',
+        action: file.webViewUrl.isNotEmpty
+            ? Btn(
+                'Buka di Google',
+                onPressed: () => web.window.open(file.webViewUrl, '_blank'),
+              )
+            : null,
       );
     }
     return HtmlElementView.fromTagName(

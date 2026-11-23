@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/scope.dart';
@@ -142,11 +143,15 @@ class _Lobby extends StatelessWidget {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2));
     }
     if (!s.configured) {
-      return const StateView(
+      return StateView(
         icon: Icons.mic_off_outlined,
         title: 'Voice belum tersedia',
         body:
-            'Server voice belum dikonfigurasi. Fitur lain tetap bisa dipakai.',
+            'Server voice belum dikonfigurasi pada mode ini. Chat, papan tugas, dan kalender tetap bisa dipakai.',
+        action: Btn(
+          'Buka chat kelompok',
+          onPressed: () => context.go('/w/${w.id}/chat'),
+        ),
       );
     }
     final names = s.participants.map((p) => p.displayName).join(', ');
@@ -256,15 +261,32 @@ class _Controls extends StatelessWidget {
   final VoiceController voice;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisAlignment: MainAxisAlignment.center,
+  Widget build(BuildContext context) => Wrap(
+    alignment: WrapAlignment.center,
+    spacing: S.s2,
+    runSpacing: S.s2,
     children: [
       Btn(
         voice.micOn ? 'Matikan mikrofon' : 'Nyalakan mikrofon',
         icon: voice.micOn ? Icons.mic_none : Icons.mic_off_outlined,
         onPressed: voice.toggleMic,
       ),
-      const SizedBox(width: S.s2),
+      const Tooltip(
+        message: 'Kamera hadir di paket Final Day',
+        child: Btn(
+          'Kamera',
+          icon: Icons.videocam_off_outlined,
+          onPressed: null,
+        ),
+      ),
+      const Tooltip(
+        message: 'Berbagi layar hadir di paket Final Day',
+        child: Btn(
+          'Bagikan layar',
+          icon: Icons.screen_share_outlined,
+          onPressed: null,
+        ),
+      ),
       Btn(
         'Keluar voice',
         kind: BtnKind.danger,

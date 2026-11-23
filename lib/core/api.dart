@@ -51,6 +51,7 @@ abstract class CooraApi {
     required DateTime startsAt,
     required DateTime endsAt,
     String location,
+    String color,
   });
   Future<Schedule> updateSchedule(
     String id,
@@ -59,6 +60,7 @@ abstract class CooraApi {
     required DateTime startsAt,
     required DateTime endsAt,
     String location,
+    String color,
   });
   Future<void> deleteSchedule(String id, String scheduleId);
 
@@ -351,6 +353,7 @@ class HttpApi implements CooraApi {
     required DateTime startsAt,
     required DateTime endsAt,
     String location = '',
+    String color = 'biru',
   }) async => Schedule.fromJson(
     _m(
       await _send(
@@ -369,6 +372,7 @@ class HttpApi implements CooraApi {
     required DateTime startsAt,
     required DateTime endsAt,
     String location = '',
+    String color = 'biru',
   }) async => Schedule.fromJson(
     _m(
       await _send(

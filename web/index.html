@@ -1,58 +1,242 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#3D63DD">
   <meta name="description" content="Workspace kerja kelompok mahasiswa: tugas, jadwal, chat, voice, dan file Google di satu tempat.">
-
-  <!--
-    Uncomment the tag below to lay the app out underneath the parts of the
-    screen that the device obstructs, such as a display cutout, the rounded
-    corners of the screen, or a home indicator.
-
-    Without it, the browser keeps the app clear of them, and `SafeArea` and
-    `MediaQuery.paddingOf` report no padding. With it, the app covers the whole
-    screen, and it is up to the app to keep its own content out of the way,
-    which is what `SafeArea` is for.
-  -->
-  <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="coora">
+  <meta name="apple-mobile-web-app-title" content="Coora">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="icon" type="image/png" href="favicon.png">
 
-  <title>Coora</title>
+  <title>Coora — Workspace Kerja Kelompok Mahasiswa</title>
   <link rel="manifest" href="manifest.json">
+  <link rel="preload" href="canvaskit/skwasm.wasm" as="fetch" crossorigin>
+  <link rel="preload" href="main.dart.wasm" as="fetch" crossorigin>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: #F7F7F5;
+      color: #1B1B1A;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    #coora-shell {
+      height: 100%;
+      width: 100%;
+      background: #FFFFFF;
+      display: flex;
+      padding: 24px;
+    }
+    .coora-left {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .coora-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .coora-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: #1B1B1A;
+      color: #FFFFFF;
+      font-weight: 600;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .coora-name {
+      font-size: 20px;
+      font-weight: 500;
+      letter-spacing: -0.3px;
+      color: #1B1B1A;
+    }
+    .coora-center {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .coora-form-box {
+      width: 100%;
+      max-width: 400px;
+    }
+    .coora-title {
+      margin: 0 0 12px 0;
+      font-size: 40px;
+      line-height: 1.1;
+      font-weight: 500;
+      letter-spacing: -1.2px;
+      color: #1B1B1A;
+    }
+    .coora-desc {
+      margin: 0 0 24px 0;
+      font-size: 16px;
+      line-height: 1.45;
+      color: #5E5E59;
+    }
+    .coora-field-label {
+      font-size: 13px;
+      font-weight: 500;
+      color: #1B1B1A;
+      margin-bottom: 6px;
+    }
+    .coora-field-box {
+      height: 44px;
+      border: 1px solid #92928C;
+      border-radius: 8px;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      font-size: 15px;
+      color: #6B6B65;
+      margin-bottom: 16px;
+      background: #FFFFFF;
+    }
+    .coora-btn-box {
+      height: 40px;
+      border-radius: 8px;
+      background: #3D63DD;
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      font-weight: 500;
+      margin-top: 8px;
+      margin-bottom: 12px;
+    }
+    .coora-status {
+      text-align: center;
+      font-size: 13px;
+      color: #5E5E59;
+    }
+    .coora-right { display: none; }
+    @media (min-width: 1000px) {
+      #coora-shell {
+        background: #F7F7F5;
+        padding: 12px;
+        gap: 12px;
+      }
+      .coora-left {
+        background: #FFFFFF;
+        border: 1px solid #DCDCD7;
+        border-radius: 20px;
+        padding: 24px;
+      }
+      .coora-right {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        background: #BACAF7;
+        border-radius: 20px;
+        padding: 48px;
+      }
+      .coora-right h2 {
+        margin: 0 0 12px 0;
+        font-size: 40px;
+        line-height: 1.1;
+        font-weight: 500;
+        letter-spacing: -1.2px;
+        color: #1B1B1A;
+      }
+      .coora-right p {
+        margin: 0 0 28px 0;
+        font-size: 16px;
+        line-height: 1.45;
+        color: #182A63;
+      }
+      .coora-preview {
+        background: #FFFFFF;
+        border-radius: 12px;
+        padding: 14px 16px;
+        margin-bottom: 14px;
+      }
+      .coora-preview-label {
+        font-size: 13px;
+        font-weight: 500;
+        color: #2A47A8;
+        margin-bottom: 4px;
+      }
+      .coora-preview-title {
+        font-size: 15px;
+        font-weight: 500;
+        color: #1B1B1A;
+      }
+      .coora-preview-meta {
+        font-size: 13px;
+        color: #5E5E59;
+      }
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <main id="coora-shell" aria-label="Memuat aplikasi Coora">
+    <section class="coora-left">
+      <div class="coora-brand">
+        <div class="coora-mark" aria-hidden="true">c</div>
+        <span class="coora-name">Coora</span>
+      </div>
+      <div class="coora-center">
+        <div class="coora-form-box">
+          <h1 class="coora-title">Masuk ke Coora</h1>
+          <p class="coora-desc">
+            Pakai username dan sandi akun Coora-mu.
+          </p>
+          <div aria-hidden="true">
+            <div class="coora-field-label">Username</div>
+            <div class="coora-field-box">contoh: dewi.a</div>
+            <div class="coora-field-label">Sandi</div>
+            <div class="coora-field-box">Masukkan sandi</div>
+            <div class="coora-btn-box">Masuk</div>
+          </div>
+          <div class="coora-status" role="status">Menyiapkan workspace Coora...</div>
+        </div>
+      </div>
+    </section>
+    <aside class="coora-right" aria-hidden="true">
+      <h2>Nggak perlu tanya ulang di grup chat.</h2>
+      <p>Tugas, jadwal, dan file kelompok jelas di satu workspace.</p>
+      <div class="coora-preview">
+        <div class="coora-preview-label">Papan tugas</div>
+        <div class="coora-preview-title">Query agregasi penjualan</div>
+        <div class="coora-preview-meta">Raka · sedang dikerjakan · besok</div>
+      </div>
+      <div class="coora-preview">
+        <div class="coora-preview-label">Kalender bersama</div>
+        <div class="coora-preview-title">Rapat progres mingguan</div>
+        <div class="coora-preview-meta">Sabtu, 19.00–20.00 · voice room kelompok</div>
+      </div>
+      <div class="coora-preview">
+        <div class="coora-preview-label">File Google</div>
+        <div class="coora-preview-title">Laporan akhir Basis Data</div>
+        <div class="coora-preview-meta">Google Docs · diedit Sinta 5 menit lalu</div>
+      </div>
+    </aside>
+  </main>
+  <noscript>
+    <p style="padding:24px;text-align:center;color:#1B1B1A;">
+      Coora memerlukan JavaScript untuk dijalankan. Aktifkan JavaScript di browser-mu lalu muat ulang halaman.
+    </p>
+  </noscript>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
