@@ -1,0 +1,666 @@
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/scope.dart';
+import '../../app/theme.dart';
+import '../../core/models.dart';
+import '../../core/session.dart';
+import '../../shared/ui.dart';
+import '../workspace/dialogs.dart';
+
+/// F-02 (baru daftar) dan F-03 (sudah berjalan).
+class HomePage extends StatelessWidget {
+  const HomePage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    return Loader<HomeData>(
+      cacheKey: 'home',
+      enter: true,
+      load: scope.home.refresh,
+      builder: (context, _, _) => ListenableBuilder(
+        listenable: scope.home,
+        builder: (context, _) {
+          // Data dikosongkan saat keluar, sebelum router pindah ke halaman masuk.
+          final d = scope.home.data;
+          if (d == null) return const SkeletonPage();
+          final name = scope.session.user?.displayName.split(' ').first ?? '';
+          return SingleChildScrollView(
+            padding: EdgeInsets.all(isCompact(context) ? S.s4 : S.s7),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    'Halo, $name',
+                    style: isCompact(context) ? T.title : T.display,
+                  ),
+                ),
+                const SizedBox(height: S.s2),
+                Text(
+                  _summary(d),
+                  style: T.body.copyWith(color: C.textSecondary, fontSize: 16),
+                ),
+                const SizedBox(height: S.s6),
+                d.hasWorkspace ? _Running(d: d) : _Fresh(d: d),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  String _summary(HomeData d) {
+    if (!d.hasWorkspace) {
+      return 'Akunmu sudah siap. Mulai dari kelompok pertamamu, atau gabung lewat link dari temanmu.';
+    }
+    final n = d.myTasks.length;
+    if (n == 0) return 'Tidak ada tugas aktif atas namamu.';
+    final late = d.myTasks.where((t) => t.urgency == 'overdue').length;
+    final soon = d.myTasks.where((t) => t.urgency == 'due_soon').length;
+    final parts = [
+      if (late > 0) '$late terlambat',
+      if (soon > 0) '$soon segera jatuh tempo',
+    ];
+    return parts.isEmpty
+        ? 'Ada $n tugas aktif atas namamu.'
+        : 'Ada $n tugasmu: ${parts.join(' dan ')}.';
+  }
+}
+
+Widget _twoCol(BuildContext context, Widget main, Widget side) {
+  if (MediaQuery.sizeOf(context).width < 1180) {
+    return Column(
+      children: [
+        main,
+        const SizedBox(height: S.s5),
+        side,
+      ],
+    );
+  }
+  return Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(flex: 16, child: main),
+      const SizedBox(width: S.s5),
+      Expanded(flex: 9, child: side),
+    ],
+  );
+}
+
+class _Fresh extends StatelessWidget {
+  const _Fresh({required this.d});
+  final HomeData d;
+
+  @override
+  Widget build(BuildContext context) =>
+      _twoCol(context, _Checklist(d: d), const _JoinCard());
+}
+
+/// Langkah awal F-02 dan F-11. Anggota undangan tidak punya langkah undang.
+class _Checklist extends StatelessWidget {
+  const _Checklist({required this.d});
+  final HomeData d;
+
+  @override
+  Widget build(BuildContext context) {
+    final first = d.workspaces.firstOrNull;
+    final canInvite = first == null || first.myRole == 'owner';
+    final steps =
+        <({String title, String body, bool done, String cta, VoidCallback go})>[
+          (
+            title: 'Buat workspace kelompok',
+            body: 'Beri nama sesuai mata kuliah atau proyek.',
+            done: d.hasWorkspace,
+            cta: 'Buat workspace',
+            go: () async {
+              final id = await showCreateWorkspace(context);
+              if (id != null && context.mounted) context.go('/w/$id');
+            },
+          ),
+          if (canInvite)
+            (
+              title: 'Undang anggota',
+              body: 'Bagikan link ke grup WhatsApp kelompokmu.',
+              done: d.hasInvited,
+              cta: 'Buka workspace',
+              go: () => context.go('/w/${first?.id}'),
+            ),
+          if (!demoMode)
+            (
+              title: 'Hubungkan file Google',
+              body: 'Docs, Sheets, dan Slides yang sudah kelompok pakai.',
+              done: d.googleConnected,
+              cta: 'Hubungkan Google',
+              go: () => connectGoogle(context),
+            ),
+          (
+            title: 'Buat tugas pertama',
+            body: 'Isi pemilik dan deadline supaya mudah dilacak.',
+            done: d.hasTask,
+            cta: 'Buka papan tugas',
+            go: () => context.go('/w/${first?.id}/tugas'),
+          ),
+        ];
+    final next = steps.indexWhere((s) => !s.done);
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text('Langkah awal', style: T.heading)),
+              Text(
+                '${steps.where((s) => s.done).length} dari ${steps.length}',
+                style: T.small,
+              ),
+            ],
+          ),
+          const SizedBox(height: S.s3),
+          for (final (i, s) in steps.indexed)
+            _Step(
+              title: s.title,
+              body: s.body,
+              done: s.done,
+              active: i == next,
+              action: i == next
+                  ? Btn(s.cta, kind: BtnKind.primary, onPressed: s.go)
+                  : null,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Step extends StatelessWidget {
+  const _Step({
+    required this.title,
+    required this.body,
+    this.active = false,
+    this.done = false,
+    this.action,
+  });
+  final String title, body;
+  final bool active, done;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: T.bodyStrong.copyWith(
+            color: active ? C.text : C.textSecondary,
+          ),
+        ),
+        Text(body, style: T.small),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: S.s3),
+      child: Row(
+        children: [
+          StatusRing(
+            done
+                ? TaskStatus.completed
+                : active
+                ? TaskStatus.inProgress
+                : TaskStatus.notStarted,
+            size: 20,
+          ),
+          const SizedBox(width: S.s3),
+          Expanded(child: text),
+          if (action != null && !isCompact(context)) action!,
+        ],
+      ),
+    ).withCompactAction(context, action);
+  }
+}
+
+extension on Widget {
+  Widget withCompactAction(BuildContext c, Widget? action) {
+    if (action == null || !isCompact(c)) return this;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        this,
+        action,
+        const SizedBox(height: S.s2),
+      ],
+    );
+  }
+}
+
+class _JoinCard extends StatefulWidget {
+  const _JoinCard();
+  @override
+  State<_JoinCard> createState() => _JoinCardState();
+}
+
+class _JoinCardState extends State<_JoinCard> {
+  final _link = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _link.dispose();
+    super.dispose();
+  }
+
+  void _join() {
+    final raw = _link.text.trim();
+    final token = Uri.tryParse(raw)?.queryParameters['token'] ?? '';
+    if (token.isEmpty) {
+      setState(() => _error = 'Tempel link undangan yang lengkap.');
+      return;
+    }
+    context.go(
+      Uri(path: '/undangan', queryParameters: {'token': token}).toString(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    color: C.accentSubtle,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Diundang ke kelompok?', style: T.heading),
+        const SizedBox(height: S.s4),
+        const FieldLabel('Link undangan'),
+        TextField(
+          controller: _link,
+          style: T.body,
+          onSubmitted: (_) => _join(),
+          decoration: InputDecoration(
+            hintText: 'Tempel link dari grup kelompokmu',
+            errorText: _error,
+          ),
+        ),
+        const SizedBox(height: S.s2),
+        Btn('Gabung', onPressed: _join),
+      ],
+    ),
+  );
+}
+
+class _Running extends StatelessWidget {
+  const _Running({required this.d});
+  final HomeData d;
+
+  @override
+  Widget build(BuildContext context) => _twoCol(
+    context,
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!d.googleConnected ||
+            !d.hasTask ||
+            (!d.hasInvited && d.workspaces.first.myRole == 'owner')) ...[
+          _Checklist(d: d),
+          const SizedBox(height: S.s5),
+        ],
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Tugasmu', style: T.heading),
+              const SizedBox(height: S.s3),
+              if (d.myTasks.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: S.s3),
+                  child: Text(
+                    'Belum ada tugas atas namamu. Ambil satu dari papan tugas kelompok.',
+                    style: T.body.copyWith(color: C.textSecondary),
+                  ),
+                ),
+              for (final t in d.myTasks.take(6)) _TaskRow(t),
+            ],
+          ),
+        ),
+        const SizedBox(height: S.s5),
+        Text(
+          'Workspace-mu',
+          style: T.smallStrong.copyWith(color: C.textSecondary),
+        ),
+        const SizedBox(height: S.s3),
+        Wrap(
+          spacing: S.s3,
+          runSpacing: S.s3,
+          children: [for (final w in d.workspaces) _WorkspaceCard(w)],
+        ),
+      ],
+    ),
+    Column(
+      children: [
+        if (d.voice.isNotEmpty) ...[
+          _VoiceNow(d.voice.first),
+          const SizedBox(height: S.s4),
+        ],
+        _Schedules(d.schedules),
+        if (d.attention.isNotEmpty) ...[
+          const SizedBox(height: S.s4),
+          _Attention(d.attention),
+        ],
+      ],
+    ),
+  );
+}
+
+class _Row extends StatefulWidget {
+  const _Row({required this.onTap, required this.label, required this.child});
+  final VoidCallback onTap;
+  final String label;
+  final Widget child;
+  @override
+  State<_Row> createState() => _RowState();
+}
+
+class _RowState extends State<_Row> {
+  bool _hover = false, _focus = false;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: widget.label,
+    excludeSemantics: true,
+    onTap: widget.onTap,
+    child: FocusableActionDetector(
+      mouseCursor: SystemMouseCursors.click,
+      onShowHoverHighlight: (v) => setState(() => _hover = v),
+      onShowFocusHighlight: (v) => setState(() => _focus = v),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap();
+            return null;
+          },
+        ),
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 100),
+          padding: const EdgeInsets.symmetric(horizontal: S.s2, vertical: 10),
+          decoration: BoxDecoration(
+            color: _hover ? C.canvas : C.clear,
+            borderRadius: BorderRadius.circular(S.rSm),
+            border: Border.all(
+              color: _focus ? C.text : Colors.transparent,
+              width: 2,
+            ),
+          ),
+          child: widget.child,
+        ),
+      ),
+    ),
+  );
+}
+
+class _TaskRow extends StatelessWidget {
+  const _TaskRow(this.t);
+  final HomeTask t;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, tone) = dueChip(t.dueAt);
+    return _Row(
+      label: '${t.title}, ${t.workspaceName}, ${t.status.label}, $label',
+      onTap: () => context.go('/w/${t.workspaceId}/tugas?t=${t.id}'),
+      child: Row(
+        children: [
+          StatusRing(t.status),
+          const SizedBox(width: S.s3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  t.title,
+                  style: T.bodyStrong,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  '${t.workspaceName} · ${t.status.label}',
+                  style: T.small,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: S.s2),
+          Chip2(label, tone: tone),
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkspaceCard extends StatelessWidget {
+  const _WorkspaceCard(this.w);
+  final WorkspaceSummary w;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: isCompact(context) ? double.infinity : 240,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(color: C.border),
+        borderRadius: BorderRadius.circular(S.rMd),
+      ),
+      child: _Row(
+        label: '${w.name}, ${w.completedTasks} dari ${w.totalTasks} selesai',
+        onTap: () => context.go('/w/${w.id}'),
+        child: Padding(
+          padding: const EdgeInsets.all(S.s1),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  WorkspaceMark(w.name, size: 22),
+                  const SizedBox(width: S.s2),
+                  Expanded(
+                    child: Text(
+                      w.name,
+                      style: T.bodyStrong,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: S.s3),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(
+                  value: w.progress / 100,
+                  minHeight: 6,
+                  backgroundColor: C.selected,
+                  color: C.primary,
+                ),
+              ),
+              const SizedBox(height: S.s2),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${w.completedTasks} dari ${w.totalTasks} selesai',
+                      style: T.small,
+                    ),
+                  ),
+                  Text('${w.progress}%', style: T.smallStrong),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _VoiceNow extends StatelessWidget {
+  const _VoiceNow(this.v);
+  final VoiceNow v;
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    color: C.accentSubtle,
+    padding: S.s4,
+    child: Row(
+      children: [
+        const Icon(Icons.mic_none, size: 20, color: C.accentText),
+        const SizedBox(width: S.s3),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${v.count} orang di voice', style: T.bodyStrong),
+              Text(
+                v.workspaceName,
+                style: T.small.copyWith(color: C.accentText),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _Schedules extends StatelessWidget {
+  const _Schedules(this.items);
+  final List<Schedule> items;
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Jadwal terdekat', style: T.heading),
+        const SizedBox(height: S.s3),
+        if (items.isEmpty)
+          Text(
+            'Belum ada jadwal kelompok.',
+            style: T.body.copyWith(color: C.textSecondary),
+          ),
+        for (final s in items.take(3)) ScheduleRow(s),
+      ],
+    ),
+  );
+}
+
+class ScheduleRow extends StatelessWidget {
+  const ScheduleRow(this.s, {super.key});
+  final Schedule s;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: S.s2),
+    child: Row(
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: C.subtle,
+            borderRadius: BorderRadius.circular(S.rSm),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${s.startsAt.day}',
+                style: T.bodyStrong.copyWith(height: 1.1),
+              ),
+              Text(
+                monthShort(s.startsAt),
+                style: T.small.copyWith(fontSize: 11, height: 1.1),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: S.s3),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.title,
+                style: T.bodyStrong,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                [
+                  hhmm(s.startsAt),
+                  if (s.workspaceName.isNotEmpty)
+                    s.workspaceName
+                  else if (s.location.isNotEmpty)
+                    s.location,
+                ].join(' · '),
+                style: T.small,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _Attention extends StatelessWidget {
+  const _Attention(this.items);
+  final List<AttentionItem> items;
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Butuh perhatian', style: T.heading),
+        const SizedBox(height: S.s2),
+        for (final a in items.take(4))
+          _Row(
+            label: '${a.taskTitle}. ${a.detail}',
+            onTap: () => context.go('/w/${a.workspaceId}/tugas?t=${a.taskId}'),
+            child: Row(
+              children: [
+                const Icon(Icons.flag_outlined, size: 18, color: C.warning),
+                const SizedBox(width: S.s3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        a.detail.isEmpty ? a.taskTitle : a.detail,
+                        style: T.bodyStrong,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        '${a.taskTitle} · ${a.workspaceName}',
+                        style: T.small,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+/// Dipakai juga di Ringkasan workspace.
+Future<void> openConnectGoogle(BuildContext c) => connectGoogle(c);

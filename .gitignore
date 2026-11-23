@@ -8,5 +8,7 @@ __pycache__/
 build/
 coverage/
 .idea/
+*.iml
+.flutter-plugins-dependencies
 bin/
 vendor/

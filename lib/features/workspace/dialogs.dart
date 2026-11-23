@@ -1,0 +1,431 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:web/web.dart' as web;
+
+import '../../app/scope.dart';
+import '../../app/theme.dart';
+import '../../core/models.dart';
+import '../../core/session.dart';
+import '../../shared/ui.dart';
+
+/// F-04. Mengembalikan id workspace baru.
+Future<String?> showCreateWorkspace(BuildContext context) =>
+    showCooraDialog<String>(
+      context,
+      title: 'Buat workspace',
+      builder: (_) => const _CreateWorkspace(),
+    );
+
+class _CreateWorkspace extends StatefulWidget {
+  const _CreateWorkspace();
+  @override
+  State<_CreateWorkspace> createState() => _CreateWorkspaceState();
+}
+
+class _CreateWorkspaceState extends State<_CreateWorkspace> {
+  final _form = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _desc = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _desc.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return;
+    final scope = AppScope.of(context);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final w = await scope.session.api.createWorkspace(
+        _name.text.trim(),
+        _desc.text.trim(),
+      );
+      await scope.home.refresh();
+      if (mounted) Navigator.of(context).pop(w.id);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = errorText(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Form(
+    key: _form,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FieldLabel('Nama workspace'),
+        TextFormField(
+          controller: _name,
+          autofocus: true,
+          maxLength: 80,
+          style: T.body,
+          decoration: const InputDecoration(
+            hintText: 'Contoh: RPL · Kelompok 3',
+            counterText: '',
+          ),
+          validator: (v) =>
+              (v ?? '').trim().isEmpty ? 'Nama workspace wajib diisi.' : null,
+          onFieldSubmitted: (_) => _submit(),
+        ),
+        const SizedBox(height: S.s4),
+        const FieldLabel('Deskripsi (opsional)'),
+        TextFormField(
+          controller: _desc,
+          maxLength: 200,
+          style: T.body,
+          decoration: const InputDecoration(
+            hintText: 'Mata kuliah atau proyeknya',
+            counterText: '',
+          ),
+          onFieldSubmitted: (_) => _submit(),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: S.s3),
+          Text(_error!, style: T.small.copyWith(color: C.danger)),
+        ],
+        const SizedBox(height: S.s5),
+        Align(
+          alignment: Alignment.centerRight,
+          child: Btn(
+            'Buat workspace',
+            kind: BtnKind.primary,
+            busy: _busy,
+            onPressed: _submit,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// F-05. Token hanya dikembalikan sekali, jadi link dibuat saat dialog dibuka.
+Future<void> showInvite(BuildContext context, Workspace w) =>
+    showCooraDialog<void>(
+      context,
+      title: 'Undang anggota',
+      builder: (_) => _Invite(w: w),
+    );
+
+class _Invite extends StatefulWidget {
+  const _Invite({required this.w});
+  final Workspace w;
+  @override
+  State<_Invite> createState() => _InviteState();
+}
+
+class _InviteState extends State<_Invite> {
+  String? _link;
+  String? _error;
+  bool _copied = false;
+  bool _busy = false;
+
+  // Dibuat atas tindakan pengguna: tiap panggilan menambah undangan aktif di server.
+  Future<void> _create() async {
+    final scope = AppScope.of(context);
+    setState(() {
+      _error = null;
+      _busy = true;
+    });
+    try {
+      final token = await scope.session.api.createInvite(widget.w.id);
+      final q = Uri(queryParameters: {'token': token}).query;
+      if (mounted) {
+        setState(() {
+          _link = '${web.window.location.origin}/undangan?$q';
+          _busy = false;
+        });
+      }
+      await scope.home.refresh();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = errorText(e);
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: _link!));
+    if (mounted) setState(() => _copied = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_error != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_error!, style: T.body.copyWith(color: C.danger)),
+          const SizedBox(height: S.s4),
+          Btn('Coba lagi', onPressed: _create),
+        ],
+      );
+    }
+    final link = _link;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Siapa pun yang punya link ini bisa bergabung selama 3 hari. Bagikan ke grup kelompokmu saja.',
+          style: T.body.copyWith(color: C.textSecondary),
+        ),
+        const SizedBox(height: S.s4),
+        if (link == null)
+          Btn(
+            'Buat link undangan',
+            kind: BtnKind.primary,
+            expand: true,
+            busy: _busy,
+            onPressed: _create,
+          )
+        else ...[
+          const FieldLabel('Link undangan'),
+          Row(
+            children: [
+              Expanded(
+                child: TextFormField(
+                  key: ValueKey(link),
+                  initialValue: link,
+                  readOnly: true,
+                  style: T.small.copyWith(color: C.text),
+                ),
+              ),
+              const SizedBox(width: S.s2),
+              Btn(
+                _copied ? 'Tersalin' : 'Salin link',
+                kind: BtnKind.primary,
+                icon: _copied ? Icons.check : null,
+                onPressed: _copy,
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// F-06. Halaman izin Google dibuka di tab baru, tidak boleh di iframe.
+Future<void> connectGoogle(BuildContext context) async {
+  final scope = AppScope.of(context);
+  // Tab dibuka sebelum await: setelahnya browser bisa menganggapnya popup.
+  final tab = demoMode ? null : web.window.open('', '_blank');
+  try {
+    final url = await scope.session.api.googleAuthUrl();
+    if (tab != null) tab.location.href = url;
+    await scope.home.refresh();
+    if (context.mounted && demoMode) {
+      toast(context, 'Google terhubung (simulasi).');
+    }
+  } catch (e) {
+    tab?.close();
+    if (context.mounted) toast(context, errorText(e));
+  }
+}
+
+/// F-07 dan tombol "Tugas baru".
+Future<Task?> showTaskForm(
+  BuildContext context, {
+  required String workspaceId,
+  required List<Member> members,
+  Task? task,
+  TaskStatus status = TaskStatus.notStarted,
+}) => showCooraDialog<Task>(
+  context,
+  title: task == null ? 'Tugas baru' : 'Edit tugas',
+  builder: (_) => _TaskForm(
+    workspaceId: workspaceId,
+    members: members,
+    task: task,
+    status: status,
+  ),
+);
+
+class _TaskForm extends StatefulWidget {
+  const _TaskForm({
+    required this.workspaceId,
+    required this.members,
+    this.task,
+    required this.status,
+  });
+  final String workspaceId;
+  final List<Member> members;
+  final Task? task;
+  final TaskStatus status;
+  @override
+  State<_TaskForm> createState() => _TaskFormState();
+}
+
+class _TaskFormState extends State<_TaskForm> {
+  final _form = GlobalKey<FormState>();
+  late final _title = TextEditingController(text: widget.task?.title);
+  late final _desc = TextEditingController(text: widget.task?.description);
+  late String? _assignee = widget.task?.assigneeId;
+  late DateTime? _due = widget.task?.dueAt;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _desc.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _due ?? now,
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 3),
+      helpText: 'Pilih deadline',
+      cancelText: 'Batal',
+      confirmText: 'Pilih',
+    );
+    if (d != null) {
+      setState(() => _due = DateTime(d.year, d.month, d.day, 23, 59));
+    }
+  }
+
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return;
+    final scope = AppScope.of(context);
+    final api = scope.session.api;
+    final t = widget.task;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final saved = t == null
+          ? await api.createTask(
+              widget.workspaceId,
+              title: _title.text.trim(),
+              description: _desc.text.trim(),
+              assigneeId: _assignee,
+              dueAt: _due,
+              status: widget.status,
+            )
+          : await api.updateTask(
+              widget.workspaceId,
+              t,
+              title: _title.text.trim(),
+              description: _desc.text.trim(),
+              assigneeId: _assignee,
+              clearAssignee: _assignee == null && t.assigneeId != null,
+              dueAt: _due,
+              clearDueAt: _due == null && t.dueAt != null,
+            );
+      scope.home.refresh().ignore();
+      if (mounted) Navigator.of(context).pop(saved);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = errorText(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Form(
+    key: _form,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FieldLabel('Judul tugas'),
+        TextFormField(
+          controller: _title,
+          autofocus: true,
+          maxLength: 160,
+          style: T.body,
+          decoration: const InputDecoration(
+            hintText: 'Contoh: Susun ERD awal',
+            counterText: '',
+          ),
+          validator: (v) =>
+              (v ?? '').trim().isEmpty ? 'Judul tugas wajib diisi.' : null,
+        ),
+        const SizedBox(height: S.s4),
+        const FieldLabel('Pemilik'),
+        DropdownButtonFormField<String?>(
+          initialValue: _assignee,
+          style: T.body,
+          items: [
+            const DropdownMenuItem(
+              value: null,
+              child: Text('Belum ada pemilik'),
+            ),
+            for (final m in widget.members)
+              DropdownMenuItem(value: m.userId, child: Text(m.displayName)),
+          ],
+          onChanged: (v) => setState(() => _assignee = v),
+        ),
+        const SizedBox(height: S.s4),
+        const FieldLabel('Deadline'),
+        Row(
+          children: [
+            Expanded(
+              child: Btn(
+                _due == null ? 'Pilih tanggal' : longDate(_due!),
+                icon: Icons.calendar_today_outlined,
+                expand: true,
+                onPressed: _pick,
+              ),
+            ),
+            if (_due != null) ...[
+              const SizedBox(width: S.s2),
+              IconBtn(
+                Icons.close,
+                label: 'Hapus deadline',
+                onTap: () => setState(() => _due = null),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: S.s4),
+        const FieldLabel('Catatan (opsional)'),
+        TextFormField(
+          controller: _desc,
+          minLines: 2,
+          maxLines: 4,
+          style: T.body,
+          decoration: const InputDecoration(
+            hintText: 'Hal yang perlu diketahui pemilik tugas',
+          ),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: S.s3),
+          Text(_error!, style: T.small.copyWith(color: C.danger)),
+        ],
+        const SizedBox(height: S.s5),
+        Align(
+          alignment: Alignment.centerRight,
+          child: Btn(
+            widget.task == null ? 'Buat tugas' : 'Simpan perubahan',
+            kind: BtnKind.primary,
+            busy: _busy,
+            onPressed: _submit,
+          ),
+        ),
+      ],
+    ),
+  );
+}
