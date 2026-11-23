@@ -7,6 +7,7 @@ import '../../app/scope.dart';
 import '../../app/theme.dart';
 import '../../core/api.dart';
 import '../../core/models.dart';
+import '../../core/page_cache.dart';
 import '../../core/realtime.dart';
 import '../../shared/ui.dart';
 import 'dialogs.dart';
@@ -37,11 +38,28 @@ class _BoardPageState extends State<BoardPage> {
   String? _openedFromLink;
   StreamSubscription<RealtimeEvent>? _sub;
 
+  /// Check-in terbaru per tugas. Tanpa kunci berarti belum termuat.
+  Map<String, int?> _progress = const {};
+  int _progressRun = 0;
+
   CooraApi get _api => AppScope.of(context).session.api;
 
   @override
   void initState() {
     super.initState();
+    final frame = pageCache['frame-${widget.id}'];
+    if (frame is (Workspace, List<Member>)) {
+      _w = frame.$1;
+      _members = frame.$2;
+    }
+    final board = pageCache['board-${widget.id}'];
+    if (board is _BoardSnapshot) {
+      _tasks = board.tasks;
+      _blocked = board.blocked;
+      _blockerText = board.blockerText;
+      _progress = board.progress;
+      _loading = false;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _load();
@@ -84,8 +102,16 @@ class _BoardPageState extends State<BoardPage> {
         _error = null;
         _loading = false;
       });
+      pageCache['frame-${widget.id}'] = (w, _members);
+      _remember();
       _maybeOpen();
+      await _loadProgress();
     } catch (e) {
+      if (e is ApiError && (e.isForbidden || e.isNotFound)) {
+        pageCache.remove('frame-${widget.id}');
+        pageCache.remove('board-${widget.id}');
+        _w = null;
+      }
       if (mounted) {
         setState(() {
           _error = e;
@@ -93,6 +119,43 @@ class _BoardPageState extends State<BoardPage> {
         });
       }
     }
+  }
+
+  void _remember() {
+    pageCache['board-${widget.id}'] = _BoardSnapshot(
+      _tasks,
+      _blocked,
+      _blockerText,
+      _progress,
+    );
+  }
+
+  // Backend belum punya ringkasan progres, jadi diambil per tugas.
+  // Satu tugas gagal tidak boleh menjatuhkan papan.
+  Future<void> _loadProgress() async {
+    final run = ++_progressRun;
+    final tasks = _tasks;
+    final next = <String, int?>{};
+    await Future.wait(
+      tasks.map((t) async {
+        try {
+          final list = await _api.checkins(widget.id, t.id);
+          if (list.isEmpty) {
+            next[t.id] = null;
+          } else {
+            final latest = list.reduce(
+              (a, b) => a.createdAt.isAfter(b.createdAt) ? a : b,
+            );
+            next[t.id] = latest.progress;
+          }
+        } on ApiError {
+          if (_progress.containsKey(t.id)) next[t.id] = _progress[t.id];
+        }
+      }),
+    );
+    if (!mounted || run != _progressRun) return;
+    setState(() => _progress = next);
+    _remember();
   }
 
   void _maybeOpen() {
@@ -168,7 +231,9 @@ class _BoardPageState extends State<BoardPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const SkeletonPage();
+    if (_loading && _w == null) {
+      return const DelayedReveal(child: SkeletonPage());
+    }
     final e = _error;
     if (e != null && _w == null) {
       return StateView(
@@ -220,15 +285,19 @@ class _BoardPageState extends State<BoardPage> {
       ),
     );
 
+    // Filter hambatan hanya untuk meninjau dan menindaklanjuti tugas.
+    final canAdd = _filter != _Filter.blocked;
+
     Widget column(TaskStatus s) => _Column(
       status: s,
       tasks: vis.where((t) => t.status == s).toList()
         ..sort((a, b) => a.position - b.position),
       names: names,
       blockers: _blockerText,
+      progress: _progress,
       onOpen: _open,
       onDrop: (t) => _move(t, s),
-      onAdd: () => _newTask(s),
+      onAdd: canAdd ? () => _newTask(s) : null,
     );
 
     final emptyBoard = _tasks.isEmpty;
@@ -243,21 +312,21 @@ class _BoardPageState extends State<BoardPage> {
       const SizedBox(height: S.s5),
       if (compact) ...[
         filters,
-        const SizedBox(height: S.s2),
-        newTask,
+        if (canAdd) ...[const SizedBox(height: S.s2), newTask],
       ] else
         Row(
           children: [
             Expanded(
               child: Align(alignment: Alignment.centerLeft, child: filters),
             ),
-            const SizedBox(width: S.s3),
-            newTask,
+            if (canAdd) ...[const SizedBox(width: S.s3), newTask],
           ],
         ),
       const SizedBox(height: S.s4),
     ];
-    final Widget content = emptyBoard
+    final Widget content = _loading
+        ? const SizedBox(height: 240, child: DelayedSpinner())
+        : emptyBoard
         ? StateView(
             icon: Icons.check,
             title: 'Papan tugas masih kosong',
@@ -308,7 +377,10 @@ class _BoardPageState extends State<BoardPage> {
     if (compact) {
       return ListView(
         padding: const EdgeInsets.all(S.s4),
-        children: [...head, content],
+        children: [
+          ...head,
+          _loading ? content : PageEnter(child: content),
+        ],
       );
     }
     return Padding(
@@ -317,11 +389,19 @@ class _BoardPageState extends State<BoardPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ...head,
-          Expanded(child: content),
+          Expanded(child: _loading ? content : PageEnter(child: content)),
         ],
       ),
     );
   }
+}
+
+class _BoardSnapshot {
+  _BoardSnapshot(this.tasks, this.blocked, this.blockerText, this.progress);
+  final List<Task> tasks;
+  final Set<String> blocked;
+  final Map<String, String> blockerText;
+  final Map<String, int?> progress;
 }
 
 class _FilterTab extends StatelessWidget {
@@ -344,18 +424,16 @@ class _FilterTab extends StatelessWidget {
           EdgeInsets.symmetric(horizontal: 14),
         ),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: WidgetStatePropertyAll(
-          active ? C.surface : Colors.transparent,
-        ),
+        backgroundColor: WidgetStatePropertyAll(active ? C.surface : C.clear),
         foregroundColor: WidgetStatePropertyAll(
           active ? C.text : C.textSecondary,
         ),
-        overlayColor: const WidgetStatePropertyAll(C.selected),
+        overlayColor: hoverOverlay(C.selected),
         textStyle: WidgetStatePropertyAll(T.smallStrong.copyWith(fontSize: 14)),
         shape: WidgetStateProperty.resolveWith(
           (s) => RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(S.rSm),
-            side: s.contains(WidgetState.focused)
+            side: showFocusRing(s)
                 ? const BorderSide(color: C.text, width: 2)
                 : BorderSide.none,
           ),
@@ -372,6 +450,7 @@ class _Column extends StatelessWidget {
     required this.tasks,
     required this.names,
     required this.blockers,
+    required this.progress,
     required this.onOpen,
     required this.onDrop,
     required this.onAdd,
@@ -379,8 +458,9 @@ class _Column extends StatelessWidget {
   final TaskStatus status;
   final List<Task> tasks;
   final Map<String, String> names, blockers;
+  final Map<String, int?> progress;
   final void Function(Task) onOpen, onDrop;
-  final VoidCallback onAdd;
+  final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -393,10 +473,12 @@ class _Column extends StatelessWidget {
             task: t,
             owner: names[t.assigneeId],
             blocker: blockers[t.id],
+            progressLoaded: progress.containsKey(t.id),
+            progress: progress[t.id],
             onOpen: () => onOpen(t),
           ),
         ),
-      if (status != TaskStatus.completed)
+      if (status != TaskStatus.completed && onAdd != null)
         Align(
           alignment: Alignment.centerLeft,
           child: Btn(
@@ -417,7 +499,7 @@ class _Column extends StatelessWidget {
           color: candidates.isNotEmpty ? C.accentSubtle : C.subtle,
           borderRadius: BorderRadius.circular(S.rMd + 4),
           border: Border.all(
-            color: candidates.isNotEmpty ? C.primary : Colors.transparent,
+            color: candidates.isNotEmpty ? C.primary : C.clear,
             width: 1.5,
           ),
         ),
@@ -459,10 +541,14 @@ class _DraggableCard extends StatelessWidget {
     required this.task,
     this.owner,
     this.blocker,
+    required this.progressLoaded,
+    this.progress,
     required this.onOpen,
   });
   final Task task;
   final String? owner, blocker;
+  final bool progressLoaded;
+  final int? progress;
   final VoidCallback onOpen;
 
   @override
@@ -471,6 +557,8 @@ class _DraggableCard extends StatelessWidget {
       task: task,
       owner: owner,
       blocker: blocker,
+      progressLoaded: progressLoaded,
+      progress: progress,
       onOpen: onOpen,
     );
     // Di layar sempit drag bentrok dengan scroll; pindah status lewat panel detail.
@@ -499,6 +587,8 @@ class _DraggableCard extends StatelessWidget {
                   task: task,
                   owner: owner,
                   blocker: blocker,
+                  progressLoaded: progressLoaded,
+                  progress: progress,
                   onOpen: () {},
                 ),
               ),
@@ -517,10 +607,14 @@ class _Card extends StatefulWidget {
     required this.task,
     this.owner,
     this.blocker,
+    required this.progressLoaded,
+    this.progress,
     required this.onOpen,
   });
   final Task task;
   final String? owner, blocker;
+  final bool progressLoaded;
+  final int? progress;
   final VoidCallback onOpen;
 
   @override
@@ -531,15 +625,30 @@ class _CardState extends State<_Card> {
   bool _hover = false, _focus = false;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      HoverLift(lifted: _hover, child: _content(context));
+
+  Widget _content(BuildContext context) {
     final t = widget.task;
     final done = t.status == TaskStatus.completed;
     final (label, tone) = dueChip(t.dueAt, done: done);
     final owner = widget.owner;
+    // Tugas selesai selalu 100%, walau check-in terakhirnya lebih rendah.
+    final percent = done ? 100 : (widget.progress ?? 0);
+    final known = done || widget.progressLoaded;
+    final noCheckin = !done && known && widget.progress == null;
+    final progressText = !known
+        ? 'Memuat progres'
+        : noCheckin
+        ? 'Belum ada check-in'
+        : 'Progres';
+    final barColor = done
+        ? C.success
+        : (widget.blocker != null ? C.warning : C.primary);
     return Semantics(
       button: true,
       label:
-          '${t.title}. ${owner ?? 'Belum ada pemilik'}. $label.${widget.blocker != null ? ' Hambatan: ${widget.blocker}.' : ''}',
+          '${t.title}. ${owner ?? 'Belum ada pemilik'}. $label. ${noCheckin ? progressText : (known ? 'Progres $percent persen' : progressText)}.${widget.blocker != null ? ' Hambatan: ${widget.blocker}.' : ''}',
       excludeSemantics: true,
       onTap: widget.onOpen,
       child: FocusableActionDetector(
@@ -558,19 +667,17 @@ class _CardState extends State<_Card> {
           onTap: widget.onOpen,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
-            transform: Matrix4.translationValues(
-              0,
-              _hover && !MediaQuery.disableAnimationsOf(context) ? -1 : 0,
-              0,
-            ),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: C.surface,
               borderRadius: BorderRadius.circular(S.rMd),
               border: Border.all(
                 color: _focus ? C.text : (_hover ? C.borderStrong : C.border),
-                width: _focus ? 2 : 1,
               ),
+              // Ring fokus memakai shadow agar isi kartu tidak bergeser 1px.
+              boxShadow: _focus
+                  ? const [BoxShadow(color: C.text, spreadRadius: 1)]
+                  : null,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -613,6 +720,28 @@ class _CardState extends State<_Card> {
                     ),
                   ),
                 ],
+                const SizedBox(height: S.s3),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        progressText,
+                        style: T.small.copyWith(fontSize: 12),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (known)
+                      Text(
+                        '$percent%',
+                        style: T.smallStrong.copyWith(
+                          fontSize: 12,
+                          color: noCheckin ? C.textSecondary : C.text,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: S.s1),
+                ProgressLine(value: known ? percent : 0, color: barColor),
                 const SizedBox(height: S.s3),
                 Row(
                   children: [

@@ -64,6 +64,24 @@ class DemoApi implements CooraApi {
         createdAt: now.subtract(const Duration(hours: 2)),
       ),
     );
+    for (final (index, author, id, percent, note) in const [
+      (5, 'Sinta', 'sinta', 60, 'Slide pembuka dan latar belakang selesai.'),
+      (6, 'Raka', 'raka', 35, 'Kebutuhan performa sudah dirangkum.'),
+    ]) {
+      final task = _tasks[index];
+      _checkins.add(
+        Checkin(
+          id: 'c-seed-$index',
+          taskId: task.id,
+          taskTitle: task.title,
+          authorId: id,
+          authorName: author,
+          progress: percent,
+          note: note,
+          createdAt: now.subtract(const Duration(hours: 5)),
+        ),
+      );
+    }
     _schedules.add(
       Schedule(
         id: 's1',

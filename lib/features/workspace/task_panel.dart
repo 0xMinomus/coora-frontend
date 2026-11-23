@@ -275,6 +275,37 @@ class _TaskPanelState extends State<_TaskPanel> {
                         ),
                 ),
                 _Prop('Deadline', Text(_dueText(t.dueAt), style: T.body)),
+                _Prop(
+                  'Progres',
+                  Builder(
+                    builder: (context) {
+                      final done = t.status == TaskStatus.completed;
+                      final last = checkins?.firstOrNull?.progress;
+                      final value = done ? 100 : (last ?? 0);
+                      return Semantics(
+                        label: checkins == null && !done
+                            ? 'Memuat progres'
+                            : 'Progres $value persen',
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: ProgressLine(
+                                value: value,
+                                color: done
+                                    ? C.success
+                                    : (open != null ? C.warning : C.primary),
+                              ),
+                            ),
+                            const SizedBox(width: S.s3),
+                            ExcludeSemantics(
+                              child: Text('$value%', style: T.bodyStrong),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
                 if (t.description.isNotEmpty)
                   _Prop('Catatan', Text(t.description, style: T.body)),
                 const SizedBox(height: S.s3),

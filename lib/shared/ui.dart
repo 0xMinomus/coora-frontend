@@ -1,12 +1,67 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
 import '../core/api.dart';
 import '../core/models.dart';
+import '../core/page_cache.dart';
 
 bool isCompact(BuildContext c) => MediaQuery.sizeOf(c).width < 900;
+
+/// Membedakan fokus dari keyboard dan dari klik, agar ring hanya muncul
+/// untuk pengguna keyboard dan tidak tertinggal setelah tombol diklik.
+abstract final class InputMode {
+  static bool keyboard = false;
+
+  static void install() {
+    HardwareKeyboard.instance.addHandler((event) {
+      if (event is KeyDownEvent) keyboard = true;
+      return false;
+    });
+    GestureBinding.instance.pointerRouter.addGlobalRoute((event) {
+      if (event is PointerDownEvent) keyboard = false;
+    });
+  }
+}
+
+bool showFocusRing(Set<WidgetState> states) =>
+    InputMode.keyboard && states.contains(WidgetState.focused);
+
+/// Lapisan hover dan tekan saja, tidak menempel setelah tombol difokuskan.
+WidgetStateProperty<Color?> hoverOverlay(Color color) =>
+    WidgetStateProperty.resolveWith(
+      (s) => s.contains(WidgetState.hovered) || s.contains(WidgetState.pressed)
+          ? color
+          : C.clear,
+    );
+
+/// Naik 1px saat hover. Area hover tidak ikut bergeser agar tidak berkedip
+/// ketika pointer berada di tepi elemen.
+class HoverLift extends StatelessWidget {
+  const HoverLift({super.key, required this.lifted, required this.child});
+  final bool lifted;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: lifted && !reduce ? -1 : 0),
+      duration: const Duration(milliseconds: 140),
+      curve: kEaseOut,
+      child: child,
+      builder: (context, y, child) => Transform.translate(
+        offset: Offset(0, y),
+        transformHitTests: false,
+        child: child,
+      ),
+    );
+  }
+}
 
 enum BtnKind { primary, secondary, ghost, danger }
 
@@ -86,12 +141,11 @@ class _BtnState extends State<Btn> {
             off
                 ? C.subtle
                 : (press ? C.selected : (hover ? C.subtle : C.surface)),
-          BtnKind.ghost =>
-            press ? C.selected : (hover ? C.subtle : Colors.transparent),
+          BtnKind.ghost => press ? C.selected : (hover ? C.subtle : C.clear),
         };
       }),
       side: WidgetStateProperty.resolveWith((s) {
-        if (s.contains(WidgetState.focused)) {
+        if (showFocusRing(s)) {
           return const BorderSide(color: C.text, width: 2);
         }
         return switch (k) {
@@ -128,13 +182,20 @@ class _BtnState extends State<Btn> {
       onPointerDown: enabled ? (_) => setState(() => _down = true) : null,
       onPointerUp: (_) => setState(() => _down = false),
       onPointerCancel: (_) => setState(() => _down = false),
-      child: AnimatedScale(
-        scale: _down && !reduce ? .98 : 1,
-        duration: const Duration(milliseconds: 90),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: _down && enabled && !reduce ? .98 : 1),
+        duration: const Duration(milliseconds: 100),
+        curve: kEaseOut,
         child: TextButton(
           style: style,
           onPressed: enabled ? widget.onPressed : null,
           child: child,
+        ),
+        // Area klik tetap ukuran penuh saat tombol mengecil.
+        builder: (context, scale, button) => Transform.scale(
+          scale: scale,
+          transformHitTests: false,
+          child: button,
         ),
       ),
     );
@@ -159,11 +220,11 @@ class TextLink extends StatelessWidget {
       ),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       foregroundColor: WidgetStatePropertyAll(color ?? C.text),
-      overlayColor: const WidgetStatePropertyAll(C.subtle),
+      overlayColor: hoverOverlay(C.subtle),
       shape: WidgetStateProperty.resolveWith(
         (s) => RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(6),
-          side: s.contains(WidgetState.focused)
+          side: showFocusRing(s)
               ? const BorderSide(color: C.text, width: 2)
               : BorderSide.none,
         ),
@@ -197,11 +258,11 @@ class IconBtn extends StatelessWidget {
     icon: Icon(icon, size: 20, color: C.icon),
     constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
     style: ButtonStyle(
-      overlayColor: const WidgetStatePropertyAll(C.subtle),
+      overlayColor: hoverOverlay(C.subtle),
       shape: WidgetStateProperty.resolveWith(
         (s) => RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(S.rSm),
-          side: s.contains(WidgetState.focused)
+          side: showFocusRing(s)
               ? const BorderSide(color: C.text, width: 2)
               : BorderSide.none,
         ),
@@ -523,10 +584,18 @@ class Loader<D> extends StatefulWidget {
     required this.load,
     required this.builder,
     this.skeleton,
+    this.cacheKey,
+    this.enter = false,
   });
   final Future<D> Function() load;
   final Widget Function(BuildContext, D, VoidCallback reload) builder;
   final Widget? skeleton;
+
+  /// Tampilkan data terakhir seketika sambil memuat ulang di belakang.
+  final String? cacheKey;
+
+  /// Beri animasi masuk pada seluruh isi halaman.
+  final bool enter;
 
   @override
   State<Loader<D>> createState() => _LoaderState<D>();
@@ -540,6 +609,9 @@ class _LoaderState<D> extends State<Loader<D>> {
   @override
   void initState() {
     super.initState();
+    final key = widget.cacheKey;
+    final cached = key == null ? null : pageCache[key];
+    if (cached is D) _data = cached;
     _run();
   }
 
@@ -556,6 +628,7 @@ class _LoaderState<D> extends State<Loader<D>> {
     });
     try {
       final d = await widget.load();
+      if (widget.cacheKey != null) pageCache[widget.cacheKey!] = d;
       if (mounted) {
         setState(() {
           _data = d;
@@ -563,8 +636,12 @@ class _LoaderState<D> extends State<Loader<D>> {
         });
       }
     } catch (e) {
+      // Data lama tidak boleh menutupi akses dicabut atau data yang sudah hilang.
+      final gone = e is ApiError && (e.isForbidden || e.isNotFound);
+      if (gone && widget.cacheKey != null) pageCache.remove(widget.cacheKey);
       if (mounted) {
         setState(() {
+          if (gone) _data = null;
           _error = e;
           _loading = false;
         });
@@ -574,7 +651,9 @@ class _LoaderState<D> extends State<Loader<D>> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return widget.skeleton ?? const SkeletonPage();
+    if (_loading) {
+      return DelayedReveal(child: widget.skeleton ?? const SkeletonPage());
+    }
     final e = _error;
     if (e != null && _data == null) {
       if (e is ApiError && e.isForbidden) {
@@ -598,8 +677,133 @@ class _LoaderState<D> extends State<Loader<D>> {
         action: Btn('Coba lagi', onPressed: _run),
       );
     }
-    return widget.builder(context, _data as D, _run);
+    final content = widget.builder(context, _data as D, _run);
+    return widget.enter ? PageEnter(child: content) : content;
   }
+}
+
+/// Kurva keluar kuat untuk UI: respons terasa cepat, berhenti halus.
+const kEaseOut = Cubic(0.23, 1, 0.32, 1);
+
+/// Isi halaman masuk dengan fade dan naik 6px. Reduced motion: fade saja.
+class PageEnter extends StatefulWidget {
+  const PageEnter({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<PageEnter> createState() => _PageEnterState();
+}
+
+class _PageEnterState extends State<PageEnter>
+    with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+  )..forward();
+  late final _curve = CurvedAnimation(parent: _c, curve: kEaseOut);
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return AnimatedBuilder(
+      animation: _curve,
+      child: widget.child,
+      builder: (context, child) => Opacity(
+        opacity: _curve.value,
+        child: Transform.translate(
+          offset: Offset(0, reduce ? 0 : 6 * (1 - _curve.value)),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// Penanda memuat baru muncul bila data lambat, supaya tidak berkedip.
+class DelayedReveal extends StatefulWidget {
+  const DelayedReveal({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<DelayedReveal> createState() => _DelayedRevealState();
+}
+
+class _DelayedRevealState extends State<DelayedReveal> {
+  bool _show = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 220), () {
+      if (mounted) setState(() => _show = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedOpacity(
+    opacity: _show ? 1 : 0,
+    duration: const Duration(milliseconds: 150),
+    child: widget.child,
+  );
+}
+
+class DelayedSpinner extends StatelessWidget {
+  const DelayedSpinner({super.key});
+
+  @override
+  Widget build(BuildContext context) => const DelayedReveal(
+    child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+  );
+}
+
+/// Bar progres tugas. Isinya digeser dengan transform agar ringan.
+class ProgressLine extends StatelessWidget {
+  const ProgressLine({
+    super.key,
+    required this.value,
+    this.color = C.primary,
+    this.height = 6,
+  });
+  final int value;
+  final Color color;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(height / 2),
+      child: Container(
+        height: height,
+        color: C.selected,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: value.clamp(0, 100) / 100),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 240),
+          curve: kEaseOut,
+          builder: (context, v, child) => FractionalTranslation(
+            translation: Offset(v - 1, 0),
+            child: child,
+          ),
+          child: ColoredBox(color: color, child: const SizedBox.expand()),
+        ),
+      ),
+    ),
+  );
 }
 
 class SkeletonBar extends StatelessWidget {

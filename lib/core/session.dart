@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'demo_api.dart';
 import 'models.dart';
+import 'page_cache.dart';
 
 const demoMode = bool.fromEnvironment('COORA_DEMO');
 
@@ -121,6 +122,7 @@ class Session extends ChangeNotifier {
     _refreshToken = null;
     user = null;
     this.expired = expired;
+    pageCache.clear();
     await _prefs.remove(_kAccess);
     await _prefs.remove(_kRefresh);
     await _prefs.remove(_kUser);

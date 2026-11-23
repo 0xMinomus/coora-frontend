@@ -203,57 +203,60 @@ class _Sidebar extends StatelessWidget {
                           w: w,
                           onTap: () => _go(context, '/w/${w.id}'),
                         ),
-                        if (w.id == openId) ...[
-                          _NavItem(
-                            indent: true,
-                            icon: Icons.space_dashboard_outlined,
-                            label: 'Ringkasan',
-                            active: sub.isEmpty,
-                            onTap: () => _go(context, '/w/${w.id}'),
-                          ),
-                          _NavItem(
-                            indent: true,
-                            icon: Icons.chat_bubble_outline,
-                            label: 'Chat',
-                            active: sub == 'chat',
-                            onTap: () => _go(context, '/w/${w.id}/chat'),
-                          ),
-                          _NavItem(
-                            indent: true,
-                            icon: Icons.check,
-                            label: 'Tugas',
-                            active: sub == 'tugas',
-                            onTap: () => _go(context, '/w/${w.id}/tugas'),
-                          ),
-                          _NavItem(
-                            indent: true,
-                            icon: Icons.calendar_today_outlined,
-                            label: 'Kalender',
-                            active: sub == 'kalender',
-                            onTap: () => _go(context, '/w/${w.id}/kalender'),
-                          ),
-                          _NavItem(
-                            indent: true,
-                            icon: Icons.insert_drive_file_outlined,
-                            label: 'File',
-                            active: sub == 'file',
-                            onTap: () => _go(context, '/w/${w.id}/file'),
-                          ),
-                          _NavItem(
-                            indent: true,
-                            icon: Icons.mic_none,
-                            label: 'Voice',
-                            active: sub == 'voice',
-                            onTap: () => _go(context, '/w/${w.id}/voice'),
-                          ),
-                          _NavItem(
-                            indent: true,
-                            icon: Icons.group_outlined,
-                            label: 'Atur',
-                            active: sub == 'atur',
-                            onTap: () => _go(context, '/w/${w.id}/atur'),
-                          ),
-                        ],
+                        _SubMenu(
+                          open: w.id == openId,
+                          children: [
+                            _NavItem(
+                              indent: true,
+                              icon: Icons.space_dashboard_outlined,
+                              label: 'Ringkasan',
+                              active: sub.isEmpty,
+                              onTap: () => _go(context, '/w/${w.id}'),
+                            ),
+                            _NavItem(
+                              indent: true,
+                              icon: Icons.chat_bubble_outline,
+                              label: 'Chat',
+                              active: sub == 'chat',
+                              onTap: () => _go(context, '/w/${w.id}/chat'),
+                            ),
+                            _NavItem(
+                              indent: true,
+                              icon: Icons.check,
+                              label: 'Tugas',
+                              active: sub == 'tugas',
+                              onTap: () => _go(context, '/w/${w.id}/tugas'),
+                            ),
+                            _NavItem(
+                              indent: true,
+                              icon: Icons.calendar_today_outlined,
+                              label: 'Kalender',
+                              active: sub == 'kalender',
+                              onTap: () => _go(context, '/w/${w.id}/kalender'),
+                            ),
+                            _NavItem(
+                              indent: true,
+                              icon: Icons.insert_drive_file_outlined,
+                              label: 'File',
+                              active: sub == 'file',
+                              onTap: () => _go(context, '/w/${w.id}/file'),
+                            ),
+                            _NavItem(
+                              indent: true,
+                              icon: Icons.mic_none,
+                              label: 'Voice',
+                              active: sub == 'voice',
+                              onTap: () => _go(context, '/w/${w.id}/voice'),
+                            ),
+                            _NavItem(
+                              indent: true,
+                              icon: Icons.group_outlined,
+                              label: 'Atur',
+                              active: sub == 'atur',
+                              onTap: () => _go(context, '/w/${w.id}/atur'),
+                            ),
+                          ],
+                        ),
                       ],
                       _NavItem(
                         icon: Icons.add,
@@ -278,6 +281,30 @@ class _Sidebar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Submenu workspace membuka dari atas supaya item di bawahnya tidak melompat.
+class _SubMenu extends StatelessWidget {
+  const _SubMenu({required this.open, required this.children});
+  final bool open;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => ClipRect(
+    child: AnimatedSize(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+      curve: kEaseOut,
+      alignment: Alignment.topCenter,
+      child: open
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            )
+          : const SizedBox(width: double.infinity),
+    ),
+  );
 }
 
 class _NavItem extends StatelessWidget {
@@ -445,8 +472,7 @@ class _HoverableState extends State<_Hoverable> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 100),
           decoration: BoxDecoration(
-            color:
-                widget.color ?? (_hover && on ? C.subtle : Colors.transparent),
+            color: widget.color ?? (_hover && on ? C.subtle : C.clear),
             borderRadius: BorderRadius.circular(S.rSm),
             border: Border.all(
               color: _focus ? C.text : Colors.transparent,

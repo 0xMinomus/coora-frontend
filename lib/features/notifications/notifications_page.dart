@@ -73,10 +73,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      _page == null ? _content(context) : PageEnter(child: _content(context));
+
+  Widget _content(BuildContext context) {
     final p = _page;
     final compact = isCompact(context);
-    if (p == null && _error == null) return const SkeletonPage();
+    if (p == null && _error == null) {
+      return const DelayedReveal(child: SkeletonPage());
+    }
     if (p == null) {
       return StateView(
         icon: Icons.cloud_off_outlined,

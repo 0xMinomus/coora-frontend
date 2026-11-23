@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +14,7 @@ import '../workspace/workspace_frame.dart';
 
 const _startHour = 7, _endHour = 23;
 const _hourHeight = 44.0;
+const _snapMinutes = 15;
 const _dayNames = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 
 DateTime _monday(DateTime d) {
@@ -113,6 +115,75 @@ class _WeekState extends State<_Week> {
     }
   }
 
+  Schedule _at(Schedule s, DateTime start) => Schedule(
+    id: s.id,
+    workspaceId: s.workspaceId,
+    workspaceName: s.workspaceName,
+    title: s.title,
+    startsAt: start,
+    endsAt: start.add(s.endsAt.difference(s.startsAt)),
+    location: s.location,
+  );
+
+  void _replace(Schedule next) {
+    setState(() {
+      _items = [for (final x in _items) x.id == next.id ? next : x];
+    });
+  }
+
+  /// Pindah langsung terlihat, lalu dikembalikan bila server menolak.
+  Future<void> _reschedule(
+    Schedule s,
+    DateTime start, {
+    bool offerUndo = true,
+  }) async {
+    if (start == s.startsAt) return;
+    final moved = _at(s, start);
+    final messenger = ScaffoldMessenger.of(context);
+    final home = AppScope.of(context).home;
+    _replace(moved);
+    try {
+      await _api.updateSchedule(
+        widget.w.id,
+        s.id,
+        title: s.title,
+        startsAt: moved.startsAt,
+        endsAt: moved.endsAt,
+        location: s.location,
+      );
+      home.refresh().ignore();
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          // SnackBar dengan aksi menetap secara bawaan.
+          persist: false,
+          duration: const Duration(seconds: 6),
+          content: Text(
+            offerUndo
+                ? '${s.title} dipindah ke ${dayMonth(start)}, ${hhmm(start)}.'
+                : 'Jadwal dikembalikan.',
+          ),
+          action: offerUndo
+              ? SnackBarAction(
+                  label: 'Urungkan',
+                  textColor: C.accentDefault,
+                  onPressed: () =>
+                      _reschedule(moved, s.startsAt, offerUndo: false),
+                )
+              : null,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _replace(s);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(content: Text('Gagal memindahkan jadwal. ${errorText(e)}')),
+      );
+    }
+  }
+
   String get _title {
     final end = _start.add(const Duration(days: 6));
     return _start.month == end.month
@@ -160,7 +231,7 @@ class _WeekState extends State<_Week> {
 
     final Widget body;
     if (_loading) {
-      body = const Center(child: CircularProgressIndicator(strokeWidth: 2));
+      body = const DelayedSpinner();
     } else if (_error != null && _items.isEmpty) {
       body = StateView(
         icon: Icons.cloud_off_outlined,
@@ -183,6 +254,7 @@ class _WeekState extends State<_Week> {
         tasks: _tasks,
         onOpen: (s) => _open(s: s),
         onSlot: (t) => _open(at: t),
+        onMove: _reschedule,
         workspaceId: widget.w.id,
       );
     }
@@ -192,7 +264,7 @@ class _WeekState extends State<_Week> {
       children: [
         toolbar,
         const SizedBox(height: S.s3),
-        Expanded(child: body),
+        Expanded(child: _loading ? body : PageEnter(child: body)),
       ],
     );
   }
@@ -205,6 +277,7 @@ class _Grid extends StatefulWidget {
     required this.tasks,
     required this.onOpen,
     required this.onSlot,
+    required this.onMove,
     required this.workspaceId,
   });
   final DateTime start;
@@ -212,6 +285,7 @@ class _Grid extends StatefulWidget {
   final List<Task> tasks;
   final void Function(Schedule) onOpen;
   final void Function(DateTime) onSlot;
+  final void Function(Schedule, DateTime) onMove;
   final String workspaceId;
 
   @override
@@ -220,11 +294,92 @@ class _Grid extends StatefulWidget {
 
 class _GridState extends State<_Grid> {
   final _scroll = ScrollController(initialScrollOffset: _hourHeight);
+  final _viewport = GlobalKey();
+
+  Timer? _autoScroll;
+  double? _pointerY;
+
+  // Target drag saat ini, dipakai ulang ketika grid auto-scroll.
+  RenderBox? _dropBox;
+  DateTime? _dropDay;
+  Offset? _dropOffset;
+  Schedule? _dragged;
+  DateTime? _previewStart;
 
   @override
   void dispose() {
+    _autoScroll?.cancel();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// Waktu mulai dari posisi blok, dibulatkan ke 15 menit dalam jam kalender.
+  DateTime _slotFor(RenderBox box, DateTime day, Offset offset, Schedule s) {
+    final y = box.globalToLocal(offset).dy;
+    final minutes = _startHour * 60 + y / _hourHeight * 60;
+    final length = s.endsAt.difference(s.startsAt).inMinutes;
+    final latest = (_endHour * 60 - length).clamp(
+      _startHour * 60,
+      _endHour * 60 - _snapMinutes,
+    );
+    final snapped = ((minutes / _snapMinutes).round() * _snapMinutes).clamp(
+      _startHour * 60,
+      latest,
+    );
+    return DateTime(day.year, day.month, day.day, 0, snapped);
+  }
+
+  void _hoverSlot(RenderBox box, DateTime day, Offset offset, Schedule s) {
+    _dropBox = box;
+    _dropDay = day;
+    _dropOffset = offset;
+    _dragged = s;
+    final next = _slotFor(box, day, offset, s);
+    if (next != _previewStart) setState(() => _previewStart = next);
+  }
+
+  void _leaveSlot(DateTime day) {
+    if (_dropDay != day) return;
+    _dropBox = null;
+    _dropDay = null;
+    if (_previewStart != null) setState(() => _previewStart = null);
+  }
+
+  void _dragStarted(Schedule s) {
+    _dragged = s;
+    _autoScroll?.cancel();
+    _autoScroll = Timer.periodic(const Duration(milliseconds: 16), (_) {
+      final y = _pointerY;
+      final view = _viewport.currentContext?.findRenderObject() as RenderBox?;
+      if (y == null || view == null || !_scroll.hasClients) return;
+      final local = view.globalToLocal(Offset(0, y)).dy;
+      const edge = 40.0;
+      final delta = local < edge
+          ? -6.0
+          : (local > view.size.height - edge ? 6.0 : 0.0);
+      if (delta == 0) return;
+      final p = _scroll.position;
+      final next = (p.pixels + delta).clamp(0.0, p.maxScrollExtent);
+      if (next == p.pixels) return;
+      _scroll.jumpTo(next);
+      final box = _dropBox, day = _dropDay, at = _dropOffset, item = _dragged;
+      if (box != null && day != null && at != null && item != null) {
+        _hoverSlot(box, day, at, item);
+      }
+    });
+  }
+
+  void _dragEnded() {
+    _autoScroll?.cancel();
+    _autoScroll = null;
+    _pointerY = null;
+    _dropBox = null;
+    _dropDay = null;
+    _dropOffset = null;
+    _dragged = null;
+    if (mounted && _previewStart != null) {
+      setState(() => _previewStart = null);
+    }
   }
 
   @override
@@ -340,6 +495,7 @@ class _GridState extends State<_Grid> {
           const Divider(height: 1),
           Expanded(
             child: SingleChildScrollView(
+              key: _viewport,
               controller: _scroll,
               child: SizedBox(
                 height: (_endHour - _startHour) * _hourHeight,
@@ -371,6 +527,23 @@ class _GridState extends State<_Grid> {
                               .toList(),
                           onOpen: widget.onOpen,
                           onSlot: widget.onSlot,
+                          preview:
+                              _previewStart != null &&
+                                  _sameDay(_previewStart!, d)
+                              ? _previewStart
+                              : null,
+                          previewItem: _dragged,
+                          onHover: (box, offset, s) =>
+                              _hoverSlot(box, d, offset, s),
+                          onLeave: () => _leaveSlot(d),
+                          onDrop: (box, offset, s) {
+                            final start = _slotFor(box, d, offset, s);
+                            _dragEnded();
+                            widget.onMove(s, start);
+                          },
+                          onDragStarted: _dragStarted,
+                          onDragUpdate: (y) => _pointerY = y,
+                          onDragEnded: _dragEnded,
                         ),
                       ),
                   ],
@@ -390,11 +563,25 @@ class _DayColumn extends StatelessWidget {
     required this.items,
     required this.onOpen,
     required this.onSlot,
+    required this.preview,
+    required this.previewItem,
+    required this.onHover,
+    required this.onLeave,
+    required this.onDrop,
+    required this.onDragStarted,
+    required this.onDragUpdate,
+    required this.onDragEnded,
   });
   final DateTime day;
   final List<Schedule> items;
   final void Function(Schedule) onOpen;
   final void Function(DateTime) onSlot;
+  final DateTime? preview;
+  final Schedule? previewItem;
+  final void Function(RenderBox, Offset, Schedule) onHover, onDrop;
+  final VoidCallback onLeave, onDragEnded;
+  final void Function(Schedule) onDragStarted;
+  final void Function(double) onDragUpdate;
 
   @override
   Widget build(BuildContext context) {
@@ -406,8 +593,26 @@ class _DayColumn extends StatelessWidget {
           (_endHour - _startHour).toDouble(),
         ) *
         _hourHeight;
-    return LayoutBuilder(
-      builder: (context, box) => GestureDetector(
+    double heightOf(Schedule s, DateTime start) {
+      final end = start.add(s.endsAt.difference(s.startsAt));
+      final bottom = _sameDay(start, end)
+          ? end
+          : DateTime(day.year, day.month, day.day, _endHour);
+      return (y(bottom) - y(start) - 2).clamp(24.0, 800.0);
+    }
+
+    return DragTarget<Schedule>(
+      onWillAcceptWithDetails: (_) => true,
+      onMove: (d) {
+        final box = context.findRenderObject();
+        if (box is RenderBox) onHover(box, d.offset, d.data);
+      },
+      onLeave: (_) => onLeave(),
+      onAcceptWithDetails: (d) {
+        final box = context.findRenderObject();
+        if (box is RenderBox) onDrop(box, d.offset, d.data);
+      },
+      builder: (context, _, _) => GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapUp: (e) {
           final hour = _startHour + (e.localPosition.dy / _hourHeight).floor();
@@ -429,24 +634,28 @@ class _DayColumn extends StatelessWidget {
                 ),
               for (final s in items)
                 Positioned(
+                  key: ValueKey(s.id),
                   top: y(s.startsAt) + 1,
                   left: 3,
                   right: 3,
-                  height:
-                      (y(
-                                _sameDay(s.startsAt, s.endsAt)
-                                    ? s.endsAt
-                                    : DateTime(
-                                        day.year,
-                                        day.month,
-                                        day.day,
-                                        _endHour,
-                                      ),
-                              ) -
-                              y(s.startsAt) -
-                              2)
-                          .clamp(24.0, 800.0),
-                  child: _Block(s: s, onTap: () => onOpen(s)),
+                  height: heightOf(s, s.startsAt),
+                  child: _DraggableBlock(
+                    s: s,
+                    onTap: () => onOpen(s),
+                    onStarted: () => onDragStarted(s),
+                    onUpdate: onDragUpdate,
+                    onEnded: onDragEnded,
+                  ),
+                ),
+              if (preview != null && previewItem != null)
+                Positioned(
+                  top: y(preview!) + 1,
+                  left: 3,
+                  right: 3,
+                  height: heightOf(previewItem!, preview!),
+                  child: IgnorePointer(
+                    child: _DropPreview(start: preview!, s: previewItem!),
+                  ),
                 ),
               if (isToday && now.hour >= _startHour && now.hour < _endHour)
                 Positioned(
@@ -463,22 +672,161 @@ class _DayColumn extends StatelessWidget {
   }
 }
 
+/// Mouse langsung seret. Sentuh perlu tahan dulu agar tetap bisa scroll.
+class _DraggableBlock extends StatelessWidget {
+  const _DraggableBlock({
+    required this.s,
+    required this.onTap,
+    required this.onStarted,
+    required this.onUpdate,
+    required this.onEnded,
+  });
+  final Schedule s;
+  final VoidCallback onTap, onStarted, onEnded;
+  final void Function(double) onUpdate;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final block = _Block(s: s, onTap: onTap, draggable: true);
+      final feedback = Material(
+        color: Colors.transparent,
+        child: SizedBox(
+          width: box.maxWidth,
+          height: box.maxHeight,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(6),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x2E1B1B1A),
+                  blurRadius: 16,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: _Block(s: s, onTap: () {}),
+          ),
+        ),
+      );
+      final dimmed = Opacity(opacity: .3, child: block);
+      void update(DragUpdateDetails d) => onUpdate(d.globalPosition.dy);
+      void end(_) => onEnded();
+      // Perangkat dikenali per gestur, bukan saat widget dibangun.
+      return _MouseDraggable(
+        data: s,
+        dragAnchorStrategy: childDragAnchorStrategy,
+        feedback: feedback,
+        childWhenDragging: dimmed,
+        onDragStarted: onStarted,
+        onDragUpdate: update,
+        onDragEnd: end,
+        child: _TouchDraggable(
+          data: s,
+          dragAnchorStrategy: childDragAnchorStrategy,
+          feedback: feedback,
+          childWhenDragging: dimmed,
+          onDragStarted: onStarted,
+          onDragUpdate: update,
+          onDragEnd: end,
+          child: block,
+        ),
+      );
+    },
+  );
+}
+
+class _MouseDraggable extends Draggable<Schedule> {
+  const _MouseDraggable({
+    required super.child,
+    required super.feedback,
+    super.data,
+    super.childWhenDragging,
+    super.dragAnchorStrategy,
+    super.onDragStarted,
+    super.onDragUpdate,
+    super.onDragEnd,
+  });
+
+  @override
+  MultiDragGestureRecognizer createRecognizer(
+    GestureMultiDragStartCallback onStart,
+  ) => ImmediateMultiDragGestureRecognizer(
+    supportedDevices: const {PointerDeviceKind.mouse},
+  )..onStart = onStart;
+}
+
+class _TouchDraggable extends Draggable<Schedule> {
+  const _TouchDraggable({
+    required super.child,
+    required super.feedback,
+    super.data,
+    super.childWhenDragging,
+    super.dragAnchorStrategy,
+    super.onDragStarted,
+    super.onDragUpdate,
+    super.onDragEnd,
+  });
+
+  @override
+  MultiDragGestureRecognizer createRecognizer(
+    GestureMultiDragStartCallback onStart,
+  ) => DelayedMultiDragGestureRecognizer(
+    delay: kLongPressTimeout,
+    supportedDevices: const {PointerDeviceKind.touch, PointerDeviceKind.stylus},
+  )..onStart = onStart;
+}
+
+/// Bayangan posisi baru supaya jam tujuan terbaca sebelum dilepas.
+class _DropPreview extends StatelessWidget {
+  const _DropPreview({required this.start, required this.s});
+  final DateTime start;
+  final Schedule s;
+
+  @override
+  Widget build(BuildContext context) {
+    final end = start.add(s.endsAt.difference(s.startsAt));
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(
+        color: C.accentDefault.withValues(alpha: .45),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: C.primary, width: 1.5),
+      ),
+      child: Text(
+        '${hhmm(start)}-${hhmm(end)}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: T.smallStrong.copyWith(
+          fontSize: 12,
+          color: const Color(0xFF182A63),
+        ),
+      ),
+    );
+  }
+}
+
 class _Block extends StatelessWidget {
-  const _Block({required this.s, required this.onTap});
+  const _Block({required this.s, required this.onTap, this.draggable = false});
   final Schedule s;
   final VoidCallback onTap;
+  final bool draggable;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
     label: '${s.title}, ${hhmm(s.startsAt)} sampai ${hhmm(s.endsAt)}',
     excludeSemantics: true,
+    onTap: onTap,
     child: Material(
       color: C.accentSubtle,
       borderRadius: BorderRadius.circular(6),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        mouseCursor: draggable
+            ? SystemMouseCursors.grab
+            : SystemMouseCursors.click,
         hoverColor: const Color(0x143D63DD),
         child: Container(
           decoration: const BoxDecoration(
@@ -847,6 +1195,8 @@ class MyCalendarPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
     return Loader<List<(Schedule, String)>>(
+      cacheKey: 'my-calendar',
+      enter: true,
       load: () async {
         final home = await scope.home.refresh();
         final lists = await Future.wait(

@@ -19,7 +19,7 @@ class VoicePage extends StatelessWidget {
   Widget build(BuildContext context) => WorkspaceFrame(
     id: id,
     scroll: false,
-    builder: (context, w, members, _) => _Room(w: w),
+    builder: (context, w, members, _) => PageEnter(child: _Room(w: w)),
   );
 }
 

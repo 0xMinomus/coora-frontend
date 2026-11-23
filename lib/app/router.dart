@@ -20,6 +20,11 @@ import '../shared/ui.dart';
 
 const _public = {'/masuk', '/undangan'};
 
+/// Halaman di dalam shell berganti tanpa transisi Navigator. Transisi bawaan
+/// menumpuk halaman lama dan baru; animasi masuk ada di [PageEnter].
+Page<void> _page(GoRouterState state, Widget child) =>
+    NoTransitionPage<void>(key: state.pageKey, child: child);
+
 GoRouter buildRouter(Session session) => GoRouter(
   refreshListenable: session,
   redirect: (context, state) {
@@ -50,61 +55,89 @@ GoRouter buildRouter(Session session) => GoRouter(
     ShellRoute(
       builder: (_, s, child) => AppShell(location: s.uri.path, child: child),
       routes: [
-        GoRoute(path: '/', builder: (_, _) => const HomePage()),
-        GoRoute(path: '/kalender', builder: (_, _) => const MyCalendarPage()),
+        GoRoute(path: '/', pageBuilder: (_, s) => _page(s, const HomePage())),
+        GoRoute(
+          path: '/kalender',
+          pageBuilder: (_, s) => _page(s, const MyCalendarPage()),
+        ),
         GoRoute(
           path: '/notifikasi',
-          builder: (_, _) => const NotificationsPage(),
+          pageBuilder: (_, s) => _page(s, const NotificationsPage()),
         ),
-        GoRoute(path: '/akun', builder: (_, _) => const AccountPage()),
+        GoRoute(
+          path: '/akun',
+          pageBuilder: (_, s) =>
+              _page(s, const PageEnter(child: AccountPage())),
+        ),
         GoRoute(
           path: '/w/:id',
-          builder: (_, s) => OverviewPage(
-            key: ValueKey('o-${s.pathParameters['id']}'),
-            id: s.pathParameters['id']!,
+          pageBuilder: (_, s) => _page(
+            s,
+            OverviewPage(
+              key: ValueKey('o-${s.pathParameters['id']}'),
+              id: s.pathParameters['id']!,
+            ),
           ),
           routes: [
             GoRoute(
               path: 'tugas',
-              builder: (_, s) => BoardPage(
-                key: ValueKey('b-${s.pathParameters['id']}'),
-                id: s.pathParameters['id']!,
-                openTaskId: s.uri.queryParameters['t'],
+              pageBuilder: (_, s) => _page(
+                s,
+                BoardPage(
+                  key: ValueKey('b-${s.pathParameters['id']}'),
+                  id: s.pathParameters['id']!,
+                  openTaskId: s.uri.queryParameters['t'],
+                ),
               ),
             ),
             GoRoute(
               path: 'chat',
-              builder: (_, s) => ChatPage(
-                key: ValueKey('c-${s.pathParameters['id']}'),
-                id: s.pathParameters['id']!,
+              pageBuilder: (_, s) => _page(
+                s,
+                ChatPage(
+                  key: ValueKey('c-${s.pathParameters['id']}'),
+                  id: s.pathParameters['id']!,
+                ),
               ),
             ),
             GoRoute(
               path: 'kalender',
-              builder: (_, s) => CalendarPage(
-                key: ValueKey('k-${s.pathParameters['id']}'),
-                id: s.pathParameters['id']!,
+              pageBuilder: (_, s) => _page(
+                s,
+                CalendarPage(
+                  key: ValueKey('k-${s.pathParameters['id']}'),
+                  id: s.pathParameters['id']!,
+                ),
               ),
             ),
             GoRoute(
               path: 'file',
-              builder: (_, s) => FilesPage(
-                key: ValueKey('f-${s.pathParameters['id']}'),
-                id: s.pathParameters['id']!,
+              pageBuilder: (_, s) => _page(
+                s,
+                FilesPage(
+                  key: ValueKey('f-${s.pathParameters['id']}'),
+                  id: s.pathParameters['id']!,
+                ),
               ),
             ),
             GoRoute(
               path: 'voice',
-              builder: (_, s) => VoicePage(
-                key: ValueKey('v-${s.pathParameters['id']}'),
-                id: s.pathParameters['id']!,
+              pageBuilder: (_, s) => _page(
+                s,
+                VoicePage(
+                  key: ValueKey('v-${s.pathParameters['id']}'),
+                  id: s.pathParameters['id']!,
+                ),
               ),
             ),
             GoRoute(
               path: 'atur',
-              builder: (_, s) => WorkspaceSettingsPage(
-                key: ValueKey('a-${s.pathParameters['id']}'),
-                id: s.pathParameters['id']!,
+              pageBuilder: (_, s) => _page(
+                s,
+                WorkspaceSettingsPage(
+                  key: ValueKey('a-${s.pathParameters['id']}'),
+                  id: s.pathParameters['id']!,
+                ),
               ),
             ),
           ],

@@ -6,9 +6,11 @@ import '../../app/scope.dart';
 import '../../app/theme.dart';
 import '../../core/api.dart';
 import '../../core/models.dart';
+import '../../core/page_cache.dart';
 import '../../shared/ui.dart';
 import '../home/home_page.dart';
 import 'dialogs.dart';
+import 'workspace_frame.dart';
 import 'workspace_header.dart';
 
 class _Data {
@@ -67,7 +69,13 @@ class OverviewPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final api = AppScope.of(context).session.api;
     return Loader<_Data>(
-      load: () => _load(api),
+      cacheKey: 'overview-$id',
+      skeleton: WorkspaceLoading(id: id),
+      load: () async {
+        final d = await _load(api);
+        pageCache['frame-$id'] = (d.w, d.members);
+        return d;
+      },
       builder: (context, d, reload) {
         final compact = isCompact(context);
         final wide = MediaQuery.sizeOf(context).width >= 1180;
@@ -201,24 +209,31 @@ class OverviewPage extends StatelessWidget {
             children: [
               WorkspaceHeader(w: d.w, members: d.members),
               const SizedBox(height: S.s5),
-              if (!d.google) ...[
-                _GoogleBanner(fileCount: d.files.length, reload: reload),
-                const SizedBox(height: S.s5),
-              ],
-              if (wide)
-                Row(
+              PageEnter(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(flex: 16, child: main),
-                    const SizedBox(width: S.s5),
-                    Expanded(flex: 9, child: side),
+                    if (!d.google) ...[
+                      _GoogleBanner(fileCount: d.files.length, reload: reload),
+                      const SizedBox(height: S.s5),
+                    ],
+                    if (wide)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 16, child: main),
+                          const SizedBox(width: S.s5),
+                          Expanded(flex: 9, child: side),
+                        ],
+                      )
+                    else ...[
+                      main,
+                      const SizedBox(height: S.s5),
+                      side,
+                    ],
                   ],
-                )
-              else ...[
-                main,
-                const SizedBox(height: S.s5),
-                side,
-              ],
+                ),
+              ),
             ],
           ),
         );

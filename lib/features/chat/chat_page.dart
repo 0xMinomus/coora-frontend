@@ -286,7 +286,7 @@ class _ChatState extends State<_Chat> {
 
     final Widget list;
     if (_loading) {
-      list = const Center(child: CircularProgressIndicator(strokeWidth: 2));
+      list = const DelayedSpinner();
     } else if (_error != null && msgs.isEmpty) {
       list = StateView(
         icon: Icons.cloud_off_outlined,
@@ -317,7 +317,7 @@ class _ChatState extends State<_Chat> {
       ),
       child: Column(
         children: [
-          Expanded(child: list),
+          Expanded(child: _loading ? list : PageEnter(child: list)),
           Container(
             padding: const EdgeInsets.all(S.s3),
             decoration: const BoxDecoration(

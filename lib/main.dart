@@ -8,6 +8,7 @@ import 'app/theme.dart';
 import 'core/realtime.dart';
 import 'core/session.dart';
 import 'features/voice/voice_controller.dart';
+import 'shared/ui.dart';
 
 Future<void> main() async {
   // Harus sebelum binding: rute awal dibaca saat binding dibuat, dan link
@@ -17,6 +18,7 @@ Future<void> main() async {
   // Flutter web menggambar ke canvas; pohon semantik wajib aktif untuk
   // pembaca layar dan navigasi keyboard.
   SemanticsBinding.instance.ensureSemantics();
+  InputMode.install();
   final session = await Session.load();
   runApp(CooraApp(session: session));
 }

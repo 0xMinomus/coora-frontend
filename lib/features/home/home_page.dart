@@ -16,6 +16,8 @@ class HomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
     return Loader<HomeData>(
+      cacheKey: 'home',
+      enter: true,
       load: scope.home.refresh,
       builder: (context, _, _) => ListenableBuilder(
         listenable: scope.home,
@@ -388,7 +390,7 @@ class _RowState extends State<_Row> {
           duration: const Duration(milliseconds: 100),
           padding: const EdgeInsets.symmetric(horizontal: S.s2, vertical: 10),
           decoration: BoxDecoration(
-            color: _hover ? C.canvas : Colors.transparent,
+            color: _hover ? C.canvas : C.clear,
             borderRadius: BorderRadius.circular(S.rSm),
             border: Border.all(
               color: _focus ? C.text : Colors.transparent,

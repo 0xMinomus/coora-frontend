@@ -164,10 +164,10 @@ class _FilesState extends State<_Files> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
-    }
+  Widget build(BuildContext context) =>
+      _loading ? const DelayedSpinner() : PageEnter(child: _content(context));
+
+  Widget _content(BuildContext context) {
     if (_error != null && _files.isEmpty) {
       return StateView(
         icon: Icons.cloud_off_outlined,

@@ -4,6 +4,10 @@ import 'package:material_ui/material_ui.dart';
 /// Token dari file desain (koleksi "Coora · Token · Terang").
 /// Ganti palet cukup di sini.
 abstract final class C {
+  /// Transparan untuk warna yang dianimasikan. `Colors.transparent` adalah
+  /// hitam tanpa alpha, sehingga transisi ke sana menggelap di tengah jalan.
+  static const clear = Color(0x00FFFFFF);
+
   static const canvas = Color(0xFFF7F7F5);
   static const surface = Color(0xFFFFFFFF);
   static const subtle = Color(0xFFF0F0ED);
