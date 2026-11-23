@@ -406,13 +406,13 @@ class _Column extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final compact = isCompact(context);
+    final canAdd = status != TaskStatus.completed && onAdd != null;
     final cards = [
       if (tasks.isEmpty)
         Container(
           margin: const EdgeInsets.only(bottom: S.s2),
-          padding: const EdgeInsets.all(S.s4),
+          padding: const EdgeInsets.symmetric(horizontal: S.s3, vertical: S.s5),
           decoration: BoxDecoration(
-            color: C.surface.withValues(alpha: .6),
             borderRadius: BorderRadius.circular(S.rMd),
             border: Border.all(color: C.border),
           ),
@@ -434,51 +434,50 @@ class _Column extends StatelessWidget {
             onOpen: () => onOpen(t),
           ),
         ),
-      if (status != TaskStatus.completed && onAdd != null)
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Btn(
-            'Tambah tugas',
-            kind: BtnKind.ghost,
-            icon: Icons.add,
-            onPressed: onAdd,
-          ),
-        ),
     ];
     return DragTarget<Task>(
       onWillAcceptWithDetails: (d) => d.data.status != status,
       onAcceptWithDetails: (d) => onDrop(d.data),
       builder: (context, candidates, _) => AnimatedContainer(
         duration: const Duration(milliseconds: 120),
-        padding: const EdgeInsets.all(S.s3),
+        padding: const EdgeInsets.fromLTRB(S.s2, S.s1, S.s2, S.s1),
         decoration: BoxDecoration(
-          color: candidates.isNotEmpty ? C.accentSubtle : C.subtle,
-          borderRadius: BorderRadius.circular(S.rMd + 4),
+          color: candidates.isNotEmpty ? C.accentSubtle : C.clear,
+          borderRadius: BorderRadius.circular(S.rLg),
           border: Border.all(
             color: candidates.isNotEmpty ? C.primary : C.clear,
-            width: 1.5,
           ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
-              child: Semantics(
-                header: true,
-                child: Row(
-                  children: [
-                    StatusRing(status, size: 14),
-                    const SizedBox(width: S.s2),
-                    Text(
-                      status.label,
-                      style: T.smallStrong.copyWith(fontSize: 14),
+            SizedBox(
+              height: 44,
+              child: Row(
+                children: [
+                  const SizedBox(width: S.s2),
+                  Semantics(
+                    header: true,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        StatusRing(status, size: 14),
+                        const SizedBox(width: S.s2),
+                        Text(status.label, style: T.bodyStrong),
+                      ],
                     ),
-                    const SizedBox(width: S.s2),
-                    CountPill(tasks.length),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: S.s2),
+                  CountPill(tasks.length),
+                  const Spacer(),
+                  if (canAdd)
+                    IconBtn(
+                      Icons.add,
+                      label: 'Tambah tugas di ${status.label}',
+                      onTap: onAdd!,
+                    ),
+                ],
               ),
             ),
             if (compact)
@@ -597,14 +596,14 @@ class _CardState extends State<_Card> {
         ? 'Memuat progres'
         : noCheckin
         ? 'Belum ada check-in'
-        : 'Progres';
+        : 'Progres $percent persen';
     final barColor = done
         ? C.success
         : (widget.blocker != null ? C.warning : C.primary);
     return Semantics(
       button: true,
       label:
-          '${t.title}. ${owner ?? 'Belum ada pemilik'}. $label. ${noCheckin ? progressText : (known ? 'Progres $percent persen' : progressText)}.${widget.blocker != null ? ' Hambatan: ${widget.blocker}.' : ''}',
+          '${t.title}. ${owner ?? 'Belum ada pemilik'}. $label. $progressText.${widget.blocker != null ? ' Hambatan: ${widget.blocker}.' : ''}',
       excludeSemantics: true,
       onTap: widget.onOpen,
       child: FocusableActionDetector(
@@ -623,7 +622,7 @@ class _CardState extends State<_Card> {
           onTap: widget.onOpen,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(S.s3),
             decoration: BoxDecoration(
               color: C.surface,
               borderRadius: BorderRadius.circular(S.rMd),
@@ -638,69 +637,66 @@ class _CardState extends State<_Card> {
               children: [
                 Text(
                   t.title,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
                   style: T.bodyStrong.copyWith(
+                    fontSize: 14,
                     color: done ? C.textSecondary : C.text,
                   ),
                 ),
                 if (widget.blocker != null) ...[
-                  const SizedBox(height: S.s2),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: S.s2,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: C.warningBg,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
+                  const SizedBox(height: 6),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 2),
+                        child: Icon(
                           Icons.flag_outlined,
                           size: 14,
                           color: C.warning,
                         ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            widget.blocker!,
-                            style: T.small.copyWith(color: C.warning),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          widget.blocker!,
+                          style: T.small.copyWith(color: C.warning),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ],
                 const SizedBox(height: S.s3),
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        progressText,
-                        style: T.small.copyWith(fontSize: 12),
-                        overflow: TextOverflow.ellipsis,
+                      child: ProgressLine(
+                        value: known ? percent : 0,
+                        color: barColor,
+                        height: 4,
                       ),
                     ),
-                    if (known)
-                      Text(
-                        '$percent%',
-                        style: T.smallStrong.copyWith(
-                          fontSize: 12,
-                          color: noCheckin ? C.textSecondary : C.text,
-                        ),
-                      ),
+                    const SizedBox(width: S.s2),
+                    Text(
+                      !known
+                          ? 'Memuat'
+                          : (noCheckin ? 'Belum check-in' : '$percent%'),
+                      style: noCheckin || !known
+                          ? T.small.copyWith(fontSize: 12)
+                          : T.smallStrong.copyWith(fontSize: 12),
+                    ),
                   ],
                 ),
-                const SizedBox(height: S.s1),
-                ProgressLine(value: known ? percent : 0, color: barColor),
                 const SizedBox(height: S.s3),
                 Row(
                   children: [
-                    if (owner != null) Avatar(owner, size: 22),
-                    if (owner != null) const SizedBox(width: S.s2),
+                    if (owner != null) ...[
+                      Avatar(owner, size: 22),
+                      const SizedBox(width: 6),
+                    ],
                     Expanded(
                       child: Text(
                         owner ?? 'Belum ada pemilik',
@@ -708,6 +704,7 @@ class _CardState extends State<_Card> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    const SizedBox(width: S.s1),
                     Chip2(
                       done ? 'Selesai' : label,
                       tone: done ? Tone.success : tone,

@@ -25,7 +25,7 @@ Future<void> showTaskPanel(
     position: Tween(
       begin: const Offset(.08, 0),
       end: Offset.zero,
-    ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+    ).animate(CurvedAnimation(parent: a, curve: kEaseOut)),
     child: FadeTransition(opacity: a, child: child),
   ),
   pageBuilder: (ctx, _, _) {
@@ -216,7 +216,13 @@ class _TaskPanelState extends State<_TaskPanel> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(S.s5, S.s2, S.s5, S.s5),
               children: [
-                Semantics(header: true, child: Text(t.title, style: T.title)),
+                Semantics(
+                  header: true,
+                  child: Text(
+                    t.title,
+                    style: T.title.copyWith(fontSize: 24, letterSpacing: -.5),
+                  ),
+                ),
                 const SizedBox(height: S.s4),
                 if (_conflict != null) ...[
                   Panel(
@@ -229,86 +235,92 @@ class _TaskPanelState extends State<_TaskPanel> {
                   ),
                   const SizedBox(height: S.s3),
                 ],
-                _Prop(
-                  'Status',
-                  DropdownButtonHideUnderline(
-                    child: DropdownButton<TaskStatus>(
-                      value: t.status,
-                      isDense: true,
-                      style: T.body,
-                      borderRadius: BorderRadius.circular(S.rSm),
-                      items: [
-                        for (final s in TaskStatus.values)
-                          DropdownMenuItem(
-                            value: s,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                StatusRing(s, size: 14),
-                                const SizedBox(width: S.s2),
-                                Text(s.label),
-                              ],
-                            ),
-                          ),
-                      ],
-                      onChanged: (s) {
-                        if (s != null) _setStatus(s);
-                      },
-                    ),
+                _StatusPicker(value: t.status, onChanged: _setStatus),
+                const SizedBox(height: S.s4),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: S.s3),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(S.rMd),
+                    border: Border.all(color: C.border),
                   ),
-                ),
-                _Prop(
-                  'Pemilik',
-                  assignee == null
-                      ? Text(
-                          'Belum ada pemilik',
-                          style: T.body.copyWith(color: C.textSecondary),
-                        )
-                      : Row(
-                          children: [
-                            Avatar(assignee.displayName),
-                            const SizedBox(width: S.s2),
-                            Flexible(
-                              child: Text(assignee.displayName, style: T.body),
-                            ),
-                          ],
-                        ),
-                ),
-                _Prop('Deadline', Text(_dueText(t.dueAt), style: T.body)),
-                _Prop(
-                  'Progres',
-                  Builder(
-                    builder: (context) {
-                      final done = t.status == TaskStatus.completed;
-                      final last = checkins?.firstOrNull?.progress;
-                      final value = done ? 100 : (last ?? 0);
-                      return Semantics(
-                        label: checkins == null && !done
-                            ? 'Memuat progres'
-                            : 'Progres $value persen',
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: ProgressLine(
-                                value: value,
-                                color: done
-                                    ? C.success
-                                    : (open != null ? C.warning : C.primary),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _Prop(
+                        Icons.person_outline,
+                        'Pemilik',
+                        assignee == null
+                            ? Text(
+                                'Belum ada pemilik',
+                                style: T.body.copyWith(color: C.textSecondary),
+                              )
+                            : Row(
+                                children: [
+                                  Avatar(assignee.displayName, size: 24),
+                                  const SizedBox(width: S.s2),
+                                  Flexible(
+                                    child: Text(
+                                      assignee.displayName,
+                                      style: T.body,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                            const SizedBox(width: S.s3),
-                            ExcludeSemantics(
-                              child: Text('$value%', style: T.bodyStrong),
-                            ),
-                          ],
+                      ),
+                      const Divider(height: 1),
+                      _Prop(
+                        Icons.event_outlined,
+                        'Deadline',
+                        Text(_dueText(t.dueAt), style: T.body),
+                      ),
+                      const Divider(height: 1),
+                      _Prop(
+                        Icons.show_chart,
+                        'Progres',
+                        Builder(
+                          builder: (context) {
+                            final done = t.status == TaskStatus.completed;
+                            final last = checkins?.firstOrNull?.progress;
+                            final value = done ? 100 : (last ?? 0);
+                            return Semantics(
+                              label: checkins == null && !done
+                                  ? 'Memuat progres'
+                                  : 'Progres $value persen',
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: ProgressLine(
+                                      value: value,
+                                      color: done
+                                          ? C.success
+                                          : (open != null
+                                                ? C.warning
+                                                : C.primary),
+                                    ),
+                                  ),
+                                  const SizedBox(width: S.s3),
+                                  ExcludeSemantics(
+                                    child: Text('$value%', style: T.bodyStrong),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
-                      );
-                    },
+                      ),
+                      if (t.description.isNotEmpty) ...[
+                        const Divider(height: 1),
+                        _Prop(
+                          Icons.notes,
+                          'Catatan',
+                          Text(t.description, style: T.body),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                if (t.description.isNotEmpty)
-                  _Prop('Catatan', Text(t.description, style: T.body)),
-                const SizedBox(height: S.s3),
+                const SizedBox(height: S.s4),
                 if (open != null) ...[
                   _BlockerCard(
                     checkin: open,
@@ -327,7 +339,10 @@ class _TaskPanelState extends State<_TaskPanel> {
                   ),
                   const SizedBox(height: S.s4),
                 ],
-                Text('Riwayat check-in', style: T.bodyStrong),
+                Semantics(
+                  header: true,
+                  child: Text('Riwayat check-in', style: T.section),
+                ),
                 const SizedBox(height: S.s3),
                 if (_loadError != null)
                   Row(
@@ -356,37 +371,7 @@ class _TaskPanelState extends State<_TaskPanel> {
                     ),
                   )
                 else
-                  for (final c in checkins)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: S.s3),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Avatar(c.authorName, size: 30),
-                          const SizedBox(width: S.s3),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${c.authorName} · ${relativeTime(c.createdAt)} · Progres ${c.progress}%',
-                                  style: T.smallStrong,
-                                ),
-                                if (c.note.isNotEmpty)
-                                  Text(c.note, style: T.small),
-                                if (c.coordinatorNote.isNotEmpty)
-                                  Text(
-                                    'Koordinator: ${c.coordinatorNote}',
-                                    style: T.small.copyWith(
-                                      color: C.accentText,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  _Timeline(checkins),
               ],
             ),
           ),
@@ -426,25 +411,177 @@ class _TaskPanelState extends State<_TaskPanel> {
 }
 
 class _Prop extends StatelessWidget {
-  const _Prop(this.label, this.value);
+  const _Prop(this.icon, this.label, this.value);
+  final IconData icon;
   final String label;
   final Widget value;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 7),
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 44),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(icon, size: 16, color: C.icon),
+          ),
+          const SizedBox(width: S.s2),
+          SizedBox(
+            width: 84,
+            child: Text(label, style: T.small.copyWith(fontSize: 14)),
+          ),
+          Expanded(
+            child: Align(alignment: Alignment.centerLeft, child: value),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Tiga status selalu terlihat, jadi pindah status cukup satu klik.
+class _StatusPicker extends StatelessWidget {
+  const _StatusPicker({required this.value, required this.onChanged});
+  final TaskStatus value;
+  final ValueChanged<TaskStatus> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: C.subtle,
+      borderRadius: BorderRadius.circular(S.rSm + 2),
+    ),
     child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: 96,
-          child: Text(label, style: T.small.copyWith(fontSize: 14)),
-        ),
-        Expanded(
-          child: Align(alignment: Alignment.centerLeft, child: value),
-        ),
+        for (final s in TaskStatus.values)
+          Expanded(
+            child: Semantics(
+              selected: s == value,
+              child: TextButton(
+                onPressed: () => onChanged(s),
+                style: ButtonStyle(
+                  minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
+                  padding: const WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  animationDuration: const Duration(milliseconds: 120),
+                  elevation: WidgetStatePropertyAll(s == value ? 1 : 0),
+                  shadowColor: const WidgetStatePropertyAll(Color(0x331B1B1A)),
+                  surfaceTintColor: const WidgetStatePropertyAll(C.clear),
+                  backgroundColor: WidgetStatePropertyAll(
+                    s == value ? C.surface : C.clear,
+                  ),
+                  overlayColor: hoverOverlay(s == value ? C.clear : C.selected),
+                  foregroundColor: WidgetStatePropertyAll(
+                    s == value ? C.text : C.textSecondary,
+                  ),
+                  textStyle: WidgetStatePropertyAll(
+                    T.smallStrong.copyWith(fontSize: 14),
+                  ),
+                  shape: WidgetStateProperty.resolveWith(
+                    (st) => RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(S.rSm),
+                      side: showFocusRing(st)
+                          ? const BorderSide(color: C.text, width: 2)
+                          : BorderSide.none,
+                    ),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    ExcludeSemantics(child: StatusRing(s, size: 14)),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(s.label, overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
       ],
     ),
+  );
+}
+
+/// Riwayat check-in sebagai linimasa, terbaru di atas.
+class _Timeline extends StatelessWidget {
+  const _Timeline(this.items);
+  final List<Checkin> items;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (i, c) in items.indexed)
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Column(
+                children: [
+                  Avatar(c.authorName, size: 30),
+                  if (i < items.length - 1)
+                    Expanded(
+                      child: Container(
+                        width: 1,
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        color: C.border,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(width: S.s3),
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    bottom: i < items.length - 1 ? S.s4 : 0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              c.authorName,
+                              style: T.smallStrong,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Text(
+                            relativeTime(c.createdAt),
+                            style: T.small.copyWith(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text('Progres ${c.progress}%', style: T.small),
+                      if (c.note.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(c.note, style: T.body.copyWith(fontSize: 14)),
+                      ],
+                      if (c.coordinatorNote.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Koordinator: ${c.coordinatorNote}',
+                          style: T.small.copyWith(color: C.accentText),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+    ],
   );
 }
 

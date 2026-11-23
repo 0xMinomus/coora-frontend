@@ -91,7 +91,7 @@ class _AppShellState extends State<AppShell> {
     final Widget shell = compact
         ? Scaffold(
             key: _scaffold,
-            backgroundColor: C.surface,
+            backgroundColor: C.page,
             drawer: Drawer(
               backgroundColor: C.canvas,
               width: 300,
@@ -133,9 +133,8 @@ class _AppShellState extends State<AppShell> {
                     child: Container(
                       clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
-                        color: C.surface,
+                        color: C.page,
                         borderRadius: BorderRadius.circular(S.rLg),
-                        border: Border.all(color: C.border),
                       ),
                       child: body,
                     ),

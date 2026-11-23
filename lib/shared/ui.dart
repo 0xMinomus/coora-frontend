@@ -20,9 +20,9 @@ EdgeInsets pagePadding(BuildContext c) {
   return EdgeInsets.fromLTRB(side, S.s6, side, S.s6);
 }
 
-SchedulePalette _tintFor(String name) {
-  final hash = name.codeUnits.fold<int>(7, (h, c) => (h * 31 + c) & 0xFFFFFF);
-  return ScheduleColors.list[hash % 4];
+SchedulePalette tintFor(String name) {
+  final h = name.codeUnits.fold<int>(15, (h, c) => (h * 131 + c) & 0xFFFFFF);
+  return ScheduleColors.list[(h ^ (h >> 7)) % 4];
 }
 
 /// Membedakan fokus dari keyboard dan dari klik, agar ring hanya muncul
@@ -76,7 +76,7 @@ class HoverLift extends StatelessWidget {
   }
 }
 
-enum BtnKind { primary, secondary, ghost, danger }
+enum BtnKind { primary, secondary, ghost, danger, onAccent }
 
 /// Satu keluarga tombol: hover menggelap, tekan mengecil 2%, ring fokus jelas.
 class Btn extends StatefulWidget {
@@ -133,6 +133,7 @@ class _BtnState extends State<Btn> {
         return switch (k) {
           BtnKind.primary => Colors.white,
           BtnKind.danger => C.danger,
+          BtnKind.onAccent => C.accentText,
           _ => C.text,
         };
       }),
@@ -155,6 +156,8 @@ class _BtnState extends State<Btn> {
                 ? C.subtle
                 : (press ? C.selected : (hover ? C.subtle : C.surface)),
           BtnKind.ghost => press ? C.selected : (hover ? C.subtle : C.clear),
+          BtnKind.onAccent =>
+            press ? C.accentDefault : (hover ? C.accentSubtle : C.surface),
         };
       }),
       side: WidgetStateProperty.resolveWith((s) {
@@ -171,7 +174,9 @@ class _BtnState extends State<Btn> {
 
     final fg = k == BtnKind.primary
         ? Colors.white
-        : (k == BtnKind.danger ? C.danger : C.text);
+        : (k == BtnKind.danger
+              ? C.danger
+              : (k == BtnKind.onAccent ? C.accentText : C.text));
     final child = Row(
       mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -331,7 +336,7 @@ class Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tint = _tintFor(name);
+    final tint = tintFor(name);
     return ExcludeSemantics(
       child: Container(
         width: size,
@@ -358,7 +363,7 @@ class WorkspaceMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tint = _tintFor(name);
+    final tint = tintFor(name);
     return ExcludeSemantics(
       child: Container(
         width: size,
@@ -931,17 +936,21 @@ class CountPill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     constraints: const BoxConstraints(minWidth: 22),
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-    alignment: Alignment.center,
     decoration: BoxDecoration(
       color: C.selected,
       borderRadius: BorderRadius.circular(6),
     ),
-    child: Text(
-      '$count',
-      style: T.smallStrong.copyWith(
-        fontSize: 12,
-        color: C.textSecondary,
-        fontFeatures: const [FontFeature.tabularFigures()],
+    // Center dengan faktor 1 agar pil tidak melar mengikuti tinggi baris.
+    child: Center(
+      widthFactor: 1,
+      heightFactor: 1,
+      child: Text(
+        '$count',
+        style: T.smallStrong.copyWith(
+          fontSize: 12,
+          color: C.textSecondary,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       ),
     ),
   );

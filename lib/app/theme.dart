@@ -7,12 +7,15 @@ abstract final class C {
   /// hitam tanpa alpha, sehingga transisi ke sana menggelap di tengah jalan.
   static const clear = Color(0x00FFFFFF);
 
-  static const canvas = Color(0xFFF7F7F5);
+  static const canvas = Color(0xFFF4F6FB);
+
+  /// Latar area kerja; kartu putih terangkat di atasnya.
+  static const page = Color(0xFFEFF2FA);
   static const surface = Color(0xFFFFFFFF);
-  static const subtle = Color(0xFFF0F0ED);
-  static const selected = Color(0xFFE7E7E3);
+  static const subtle = Color(0xFFEDF0F7);
+  static const selected = Color(0xFFE3E7F1);
   static const inverse = Color(0xFF1B1B1A);
-  static const border = Color(0xFFDCDCD7);
+  static const border = Color(0xFFDEE2EC);
   static const borderStrong = Color(0xFF92928C);
   static const text = Color(0xFF1B1B1A);
   static const textSecondary = Color(0xFF5E5E59);
@@ -135,6 +138,7 @@ abstract final class T {
   static final display = _b(40, FontWeight.w500, 1.1, -1.2);
   static final title = _b(30, FontWeight.w500, 1.15, -.75);
   static final heading = _b(20, FontWeight.w500, 1.25, -.3);
+  static final section = _b(16, FontWeight.w500, 1.3, -.16);
   static final body = _b(15, FontWeight.w400, 1.45);
   static final bodyStrong = _b(15, FontWeight.w500, 1.4);
   static final small = _b(
