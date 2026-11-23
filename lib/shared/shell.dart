@@ -1,0 +1,607 @@
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../app/scope.dart';
+import '../app/theme.dart';
+import '../core/models.dart';
+import '../core/session.dart';
+import '../features/voice/voice_controller.dart';
+import '../features/workspace/dialogs.dart';
+import 'ui.dart';
+
+/// Kerangka aplikasi: satu navigasi di kiri, fitur workspace jadi submenunya.
+class AppShell extends StatefulWidget {
+  const AppShell({super.key, required this.location, required this.child});
+  final String location;
+  final Widget child;
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  final _scaffold = GlobalKey<ScaffoldState>();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final home = AppScope.of(context).home;
+    if (home.data == null) {
+      home.refresh().catchError((_) => HomeData.fromJson(const {}));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = isCompact(context);
+    final sidebar = _Sidebar(
+      location: widget.location,
+      onNavigate: () {
+        if (compact) _scaffold.currentState?.closeDrawer();
+      },
+    );
+
+    final body = Column(
+      children: [
+        if (demoMode) const _DemoBanner(),
+        Expanded(
+          child: Material(type: MaterialType.transparency, child: widget.child),
+        ),
+      ],
+    );
+
+    if (compact) {
+      return Scaffold(
+        key: _scaffold,
+        backgroundColor: C.surface,
+        drawer: Drawer(
+          backgroundColor: C.canvas,
+          width: 300,
+          shape: const RoundedRectangleBorder(),
+          child: SafeArea(child: sidebar),
+        ),
+        appBar: AppBar(
+          backgroundColor: C.surface,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          shape: const Border(bottom: BorderSide(color: C.border)),
+          leading: IconBtn(
+            Icons.menu,
+            label: 'Buka menu',
+            onTap: () => _scaffold.currentState?.openDrawer(),
+          ),
+          titleSpacing: 0,
+          title: const CooraLogo(),
+        ),
+        body: SafeArea(top: false, child: body),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: C.canvas,
+      body: Row(
+        children: [
+          SizedBox(width: 272, child: sidebar),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, 12, 12, 12),
+              child: Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: C.surface,
+                  borderRadius: BorderRadius.circular(S.rLg),
+                  border: Border.all(color: C.border),
+                ),
+                child: body,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DemoBanner extends StatelessWidget {
+  const _DemoBanner();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    color: C.warningBg,
+    padding: const EdgeInsets.symmetric(horizontal: S.s4, vertical: 6),
+    child: Text(
+      'Versi uji: data hanya tersimpan di browser ini. Jangan pakai sandi asli.',
+      style: T.smallStrong.copyWith(color: C.warning),
+      textAlign: TextAlign.center,
+    ),
+  );
+}
+
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({required this.location, required this.onNavigate});
+  final String location;
+  final VoidCallback onNavigate;
+
+  void _go(BuildContext c, String path) {
+    onNavigate();
+    c.go(path);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    final seg = Uri.parse(location).pathSegments;
+    final openId = seg.length >= 2 && seg[0] == 'w' ? seg[1] : null;
+    final sub = seg.length >= 3 ? seg[2] : '';
+
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: 'Navigasi utama',
+      child: Padding(
+        padding: const EdgeInsets.all(S.s4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(8, 8, 8, 20),
+              child: Align(alignment: Alignment.centerLeft, child: CooraLogo()),
+            ),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: scope.home,
+                builder: (context, _) {
+                  final data = scope.home.data;
+                  return ListView(
+                    padding: EdgeInsets.zero,
+                    children: [
+                      _NavItem(
+                        icon: Icons.home_outlined,
+                        label: 'Beranda',
+                        active: location == '/',
+                        onTap: () => _go(context, '/'),
+                      ),
+                      _NavItem(
+                        icon: Icons.calendar_today_outlined,
+                        label: 'Kalender saya',
+                        active: location == '/kalender',
+                        onTap: () => _go(context, '/kalender'),
+                      ),
+                      _NavItem(
+                        icon: Icons.notifications_none,
+                        label: 'Notifikasi',
+                        badge: data?.unread ?? 0,
+                        active: location == '/notifikasi',
+                        onTap: () => _go(context, '/notifikasi'),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 18, 10, 6),
+                        child: Text(
+                          'Workspace',
+                          style: T.smallStrong.copyWith(color: C.textSecondary),
+                        ),
+                      ),
+                      if (data == null)
+                        const Padding(
+                          padding: EdgeInsets.all(10),
+                          child: SkeletonBar(height: 20),
+                        )
+                      else if (data.workspaces.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: Text('Belum ada workspace', style: T.small),
+                        ),
+                      for (final w
+                          in data?.workspaces ??
+                              const <WorkspaceSummary>[]) ...[
+                        _WorkspaceItem(
+                          w: w,
+                          onTap: () => _go(context, '/w/${w.id}'),
+                        ),
+                        if (w.id == openId) ...[
+                          _NavItem(
+                            indent: true,
+                            icon: Icons.space_dashboard_outlined,
+                            label: 'Ringkasan',
+                            active: sub.isEmpty,
+                            onTap: () => _go(context, '/w/${w.id}'),
+                          ),
+                          _NavItem(
+                            indent: true,
+                            icon: Icons.chat_bubble_outline,
+                            label: 'Chat',
+                            active: sub == 'chat',
+                            onTap: () => _go(context, '/w/${w.id}/chat'),
+                          ),
+                          _NavItem(
+                            indent: true,
+                            icon: Icons.check,
+                            label: 'Tugas',
+                            active: sub == 'tugas',
+                            onTap: () => _go(context, '/w/${w.id}/tugas'),
+                          ),
+                          _NavItem(
+                            indent: true,
+                            icon: Icons.calendar_today_outlined,
+                            label: 'Kalender',
+                            active: sub == 'kalender',
+                            onTap: () => _go(context, '/w/${w.id}/kalender'),
+                          ),
+                          _NavItem(
+                            indent: true,
+                            icon: Icons.insert_drive_file_outlined,
+                            label: 'File',
+                            active: sub == 'file',
+                            onTap: () => _go(context, '/w/${w.id}/file'),
+                          ),
+                          _NavItem(
+                            indent: true,
+                            icon: Icons.mic_none,
+                            label: 'Voice',
+                            active: sub == 'voice',
+                            onTap: () => _go(context, '/w/${w.id}/voice'),
+                          ),
+                          _NavItem(
+                            indent: true,
+                            icon: Icons.group_outlined,
+                            label: 'Atur',
+                            active: sub == 'atur',
+                            onTap: () => _go(context, '/w/${w.id}/atur'),
+                          ),
+                        ],
+                      ],
+                      _NavItem(
+                        icon: Icons.add,
+                        label: 'Buat workspace',
+                        onTap: () async {
+                          onNavigate();
+                          final id = await showCreateWorkspace(context);
+                          if (id != null && context.mounted) {
+                            context.go('/w/$id');
+                          }
+                        },
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            _VoiceBar(onOpen: (id) => _go(context, '/w/$id/voice')),
+            _ProfileButton(session: scope.session, onNavigate: onNavigate),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem({
+    required this.icon,
+    required this.label,
+    this.onTap,
+    this.active = false,
+    this.indent = false,
+    this.badge = 0,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool active, indent;
+  final int badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final soon = onTap == null;
+    final fg = soon ? C.textPlaceholder : (active ? C.accentText : C.text);
+    return Padding(
+      padding: EdgeInsets.only(left: indent ? S.s4 : 0, bottom: 2),
+      child: Semantics(
+        button: !soon,
+        selected: active,
+        enabled: !soon,
+        label: soon
+            ? '$label, segera hadir'
+            : (badge > 0 ? '$label, $badge belum dibaca' : label),
+        excludeSemantics: true,
+        onTap: onTap,
+        child: _Hoverable(
+          onTap: onTap,
+          color: active ? C.accentSubtle : null,
+          child: SizedBox(
+            height: isCompact(context) ? 44 : 36,
+            child: Row(
+              children: [
+                const SizedBox(width: 10),
+                Icon(
+                  icon,
+                  size: 18,
+                  color: active
+                      ? C.accentText
+                      : (soon ? C.textPlaceholder : C.icon),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: (active ? T.bodyStrong : T.body).copyWith(
+                      color: fg,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                if (badge > 0)
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 20),
+                    height: 20,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    decoration: BoxDecoration(
+                      color: C.inverse,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      badge > 99 ? '99+' : '$badge',
+                      style: T.smallStrong.copyWith(
+                        color: Colors.white,
+                        fontSize: 12,
+                        height: 1,
+                      ),
+                    ),
+                  ),
+                const SizedBox(width: 10),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WorkspaceItem extends StatelessWidget {
+  const _WorkspaceItem({required this.w, required this.onTap});
+  final WorkspaceSummary w;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 2),
+    child: Semantics(
+      button: true,
+      label: w.openBlockers > 0
+          ? '${w.name}, ${w.openBlockers} hambatan terbuka'
+          : w.name,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: _Hoverable(
+        onTap: onTap,
+        child: SizedBox(
+          height: isCompact(context) ? 44 : 36,
+          child: Row(
+            children: [
+              const SizedBox(width: 8),
+              WorkspaceMark(w.name, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  w.name,
+                  overflow: TextOverflow.ellipsis,
+                  style: T.body.copyWith(fontSize: 14),
+                ),
+              ),
+              if (w.openBlockers > 0)
+                Text(
+                  '${w.openBlockers}',
+                  style: T.smallStrong.copyWith(color: C.warning),
+                ),
+              const SizedBox(width: 10),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Hoverable extends StatefulWidget {
+  const _Hoverable({required this.child, this.onTap, this.color});
+  final Widget child;
+  final VoidCallback? onTap;
+  final Color? color;
+
+  @override
+  State<_Hoverable> createState() => _HoverableState();
+}
+
+class _HoverableState extends State<_Hoverable> {
+  bool _hover = false, _focus = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = widget.onTap != null;
+    return FocusableActionDetector(
+      enabled: on,
+      mouseCursor: on ? SystemMouseCursors.click : SystemMouseCursors.forbidden,
+      onShowHoverHighlight: (v) => setState(() => _hover = v),
+      onShowFocusHighlight: (v) => setState(() => _focus = v),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap?.call();
+            return null;
+          },
+        ),
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 100),
+          decoration: BoxDecoration(
+            color:
+                widget.color ?? (_hover && on ? C.subtle : Colors.transparent),
+            borderRadius: BorderRadius.circular(S.rSm),
+            border: Border.all(
+              color: _focus ? C.text : Colors.transparent,
+              width: 2,
+            ),
+          ),
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+/// Voice tetap tersambung saat pindah menu, kontrolnya ikut di sidebar.
+class _VoiceBar extends StatelessWidget {
+  const _VoiceBar({required this.onOpen});
+  final void Function(String) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final voice = AppScope.of(context).voice;
+    return ListenableBuilder(
+      listenable: voice,
+      builder: (context, _) {
+        final id = voice.workspaceId;
+        if (!voice.inCall || id == null) return const SizedBox.shrink();
+        return Container(
+          margin: const EdgeInsets.only(bottom: S.s2),
+          padding: const EdgeInsets.all(S.s2),
+          decoration: BoxDecoration(
+            color: C.surface,
+            borderRadius: BorderRadius.circular(S.rMd),
+            border: Border.all(color: C.border),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: () => onOpen(id),
+                  style: TextButton.styleFrom(
+                    alignment: Alignment.centerLeft,
+                    foregroundColor: C.text,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        voice.phase == VoicePhase.reconnecting
+                            ? 'Menyambung ulang'
+                            : 'Terhubung ke voice',
+                        style: T.smallStrong,
+                      ),
+                      Text(
+                        voice.workspaceName ?? '',
+                        style: T.small.copyWith(fontSize: 12),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              IconBtn(
+                voice.micOn ? Icons.mic_none : Icons.mic_off_outlined,
+                label: voice.micOn ? 'Matikan mikrofon' : 'Nyalakan mikrofon',
+                onTap: voice.toggleMic,
+              ),
+              IconBtn(
+                Icons.call_end,
+                label: 'Keluar voice',
+                onTap: voice.leave,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ProfileButton extends StatelessWidget {
+  const _ProfileButton({required this.session, required this.onNavigate});
+  final Session session;
+  final VoidCallback onNavigate;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = session.user;
+    if (u == null) return const SizedBox.shrink();
+    return MenuAnchor(
+      style: MenuStyle(
+        backgroundColor: const WidgetStatePropertyAll(C.surface),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(S.rMd),
+            side: const BorderSide(color: C.border),
+          ),
+        ),
+      ),
+      menuChildren: [
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.person_outline, size: 18),
+          onPressed: () {
+            onNavigate();
+            context.go('/akun');
+          },
+          child: Text('Pengaturan akun', style: T.body),
+        ),
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.logout, size: 18),
+          onPressed: () {
+            AppScope.of(context).voice.leave();
+            AppScope.of(context).home.clear();
+            session.signOut();
+          },
+          child: Text('Keluar', style: T.body),
+        ),
+      ],
+      builder: (context, ctl, _) => Semantics(
+        button: true,
+        label: 'Menu profil ${u.displayName}',
+        excludeSemantics: true,
+        onTap: () => ctl.isOpen ? ctl.close() : ctl.open(),
+        child: _Hoverable(
+          onTap: () => ctl.isOpen ? ctl.close() : ctl.open(),
+          child: Padding(
+            padding: const EdgeInsets.all(S.s2),
+            child: Row(
+              children: [
+                Avatar(u.displayName, size: 32),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        u.displayName,
+                        style: T.smallStrong,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        accountHandle(u.email),
+                        style: T.small.copyWith(fontSize: 12),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.expand_more, size: 18, color: C.icon),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
