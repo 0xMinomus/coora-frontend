@@ -107,59 +107,71 @@ class _AuthFormState extends State<AuthForm> {
           ),
           const SizedBox(height: S.s5),
           const FieldLabel('Username'),
-          TextFormField(
-            controller: _username,
-            autofocus: true,
-            style: T.body,
-            autocorrect: false,
-            enableSuggestions: false,
-            textInputAction: TextInputAction.next,
-            autofillHints: const [AutofillHints.username],
-            decoration: const InputDecoration(hintText: 'contoh: dewi.a'),
-            validator: validateUsername,
+          Semantics(
+            label: 'Username',
+            textField: true,
+            child: TextFormField(
+              controller: _username,
+              autofocus: true,
+              style: T.body,
+              autocorrect: false,
+              enableSuggestions: false,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.username],
+              decoration: const InputDecoration(hintText: 'contoh: dewi.a'),
+              validator: validateUsername,
+            ),
           ),
           if (_signUp) ...[
             const SizedBox(height: S.s4),
             const FieldLabel('Nama tampilan'),
-            TextFormField(
-              controller: _name,
-              style: T.body,
-              maxLength: 60,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.name],
-              decoration: const InputDecoration(
-                hintText: 'Nama yang dilihat anggota kelompok',
-                counterText: '',
+            Semantics(
+              label: 'Nama tampilan',
+              textField: true,
+              child: TextFormField(
+                controller: _name,
+                style: T.body,
+                maxLength: 60,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.name],
+                decoration: const InputDecoration(
+                  hintText: 'Nama yang dilihat anggota kelompok',
+                  counterText: '',
+                ),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Nama wajib diisi.' : null,
               ),
-              validator: (v) =>
-                  (v ?? '').trim().isEmpty ? 'Nama wajib diisi.' : null,
             ),
           ],
           const SizedBox(height: S.s4),
           const FieldLabel('Sandi'),
-          TextFormField(
-            controller: _password,
-            obscureText: !_showPassword,
-            style: T.body,
-            autofillHints: [
-              _signUp ? AutofillHints.newPassword : AutofillHints.password,
-            ],
-            onFieldSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              hintText: _signUp ? 'Minimal 8 karakter' : null,
-              suffixIcon: IconBtn(
-                _showPassword
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                label: _showPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi',
-                onTap: () => setState(() => _showPassword = !_showPassword),
+          Semantics(
+            label: 'Sandi',
+            textField: true,
+            child: TextFormField(
+              controller: _password,
+              obscureText: !_showPassword,
+              style: T.body,
+              autofillHints: [
+                _signUp ? AutofillHints.newPassword : AutofillHints.password,
+              ],
+              onFieldSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                hintText: _signUp ? 'Minimal 8 karakter' : 'Masukkan sandi',
+                suffixIcon: IconBtn(
+                  _showPassword
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  label: _showPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi',
+                  onTap: () => setState(() => _showPassword = !_showPassword),
+                ),
               ),
+              validator: (v) {
+                if ((v ?? '').isEmpty) return 'Sandi wajib diisi.';
+                if (_signUp && v!.length < 8) return 'Sandi minimal 8 karakter.';
+                return null;
+              },
             ),
-            validator: (v) {
-              if ((v ?? '').isEmpty) return 'Sandi wajib diisi.';
-              if (_signUp && v!.length < 8) return 'Sandi minimal 8 karakter.';
-              return null;
-            },
           ),
           if (_signUp) ...[
             const SizedBox(height: S.s2),

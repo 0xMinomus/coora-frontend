@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/scope.dart';
@@ -295,10 +296,32 @@ class _ChatState extends State<_Chat> {
         action: Btn('Coba lagi', onPressed: _load),
       );
     } else if (children.isEmpty) {
-      list = const StateView(
+      const starters = [
+        'Halo tim, yuk mulai bagi tugas!',
+        'Kapan kita rapat minggu ini?',
+        'Aku sudah update progres di papan tugas.',
+      ];
+      list = StateView(
         icon: Icons.chat_bubble_outline,
-        title: 'Belum ada obrolan',
-        body: 'Tulis pesan pertama untuk kelompokmu.',
+        title: 'Belum ada pesan',
+        body: 'Sapa kelompokmu. Pesan hanya terlihat oleh anggota ${widget.w.name}.',
+        action: Wrap(
+          spacing: S.s2,
+          runSpacing: S.s2,
+          alignment: WrapAlignment.center,
+          children: [
+            for (final s in starters)
+              ActionChip(
+                label: Text(s, style: T.smallStrong),
+                backgroundColor: C.subtle,
+                side: const BorderSide(color: C.border),
+                onPressed: () {
+                  _input.text = s;
+                  _focus.requestFocus();
+                },
+              ),
+          ],
+        ),
       );
     } else {
       list = ListView(
@@ -308,7 +331,7 @@ class _ChatState extends State<_Chat> {
       );
     }
 
-    return Container(
+    final chatBox = Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: C.surface,
@@ -357,6 +380,81 @@ class _ChatState extends State<_Chat> {
           ),
         ],
       ),
+    );
+
+    if (MediaQuery.sizeOf(context).width < 1100) return chatBox;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: chatBox),
+        const SizedBox(width: S.s4),
+        SizedBox(
+          width: 260,
+          child: ListView(
+            children: [
+              Panel(
+                padding: S.s4,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Voice room', style: T.bodyStrong),
+                    const SizedBox(height: S.s1),
+                    Text(
+                      'Diskusi cepat tanpa merekam audio.',
+                      style: T.small,
+                    ),
+                    const SizedBox(height: S.s3),
+                    Btn(
+                      'Gabung voice',
+                      icon: Icons.mic_none,
+                      onPressed: () => context.go('/w/${widget.w.id}/voice'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: S.s3),
+              Panel(
+                padding: S.s4,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Anggota · ${widget.members.length}', style: T.bodyStrong),
+                    const SizedBox(height: S.s3),
+                    for (final m in widget.members)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: S.s2),
+                        child: Row(
+                          children: [
+                            Avatar(m.displayName, size: 28),
+                            const SizedBox(width: S.s2),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    m.userId == _me
+                                        ? '${m.displayName} (kamu)'
+                                        : m.displayName,
+                                    style: T.smallStrong,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    m.role == 'owner' ? 'Koordinator' : 'Anggota',
+                                    style: T.small.copyWith(fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

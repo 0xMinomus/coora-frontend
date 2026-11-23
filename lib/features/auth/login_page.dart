@@ -118,24 +118,27 @@ class _AnswerPanel extends StatelessWidget {
             ask: 'Bagian query jadi siapa yang pegang? Udah sampai mana?',
             icon: Icons.check,
             label: 'Papan tugas',
+            badge: 'Sedang dikerjakan',
             title: 'Query agregasi penjualan',
-            meta: 'Raka · sedang dikerjakan · besok',
+            meta: 'Raka · besok · Check-in: butuh akses dataset',
           ),
           const _QA(
             who: 'Sinta',
             ask: 'Rapat progresnya jadi jam berapa?',
             icon: Icons.calendar_today_outlined,
             label: 'Kalender bersama',
+            badge: 'Sab 21',
             title: 'Rapat progres mingguan',
-            meta: 'Sabtu, 19.00 sampai 20.00 · voice room',
+            meta: 'Sabtu, 19.00–20.00 · voice room kelompok',
           ),
           const _QA(
             who: 'Bayu',
             ask: 'Link Docs laporan yang terbaru yang mana ya?',
             icon: Icons.insert_drive_file_outlined,
             label: 'File Google',
+            badge: 'Docs',
             title: 'Laporan akhir Basis Data',
-            meta: 'Google Docs · dibuka langsung di Coora',
+            meta: 'Google Docs · diedit Sinta 5 menit lalu',
           ),
         ],
       ),
@@ -149,10 +152,11 @@ class _QA extends StatelessWidget {
     required this.ask,
     required this.icon,
     required this.label,
+    required this.badge,
     required this.title,
     required this.meta,
   });
-  final String who, ask, label, title, meta;
+  final String who, ask, label, badge, title, meta;
   final IconData icon;
 
   @override
@@ -196,10 +200,13 @@ class _QA extends StatelessWidget {
                       children: [
                         Icon(icon, size: 14, color: C.accentText),
                         const SizedBox(width: 6),
-                        Text(
-                          label,
-                          style: T.smallStrong.copyWith(color: C.accentText),
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: T.smallStrong.copyWith(color: C.accentText),
+                          ),
                         ),
+                        Chip2(badge),
                       ],
                     ),
                     const SizedBox(height: 6),

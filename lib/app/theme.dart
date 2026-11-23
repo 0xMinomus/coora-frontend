@@ -1,4 +1,3 @@
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Token dari file desain (koleksi "Coora · Token · Terang").
@@ -36,6 +35,70 @@ abstract final class C {
   static const accentText = Color(0xFF2A47A8);
 }
 
+/// Warna blok jadwal dari token `jadwal/*` di file desain.
+class SchedulePalette {
+  const SchedulePalette({
+    required this.key,
+    required this.label,
+    required this.bg,
+    required this.border,
+    required this.title,
+    required this.meta,
+  });
+  final String key, label;
+  final Color bg, border, title, meta;
+}
+
+abstract final class ScheduleColors {
+  static const list = [
+    SchedulePalette(
+      key: 'biru',
+      label: 'Biru',
+      bg: Color(0xFFDCE4FB),
+      border: Color(0xFF3D63DD),
+      title: Color(0xFF182A63),
+      meta: Color(0xFF2A47A8),
+    ),
+    SchedulePalette(
+      key: 'hijau',
+      label: 'Hijau',
+      bg: Color(0xFFDCF6EF),
+      border: Color(0xFF469080),
+      title: Color(0xFF12352E),
+      meta: Color(0xFF317063),
+    ),
+    SchedulePalette(
+      key: 'ungu',
+      label: 'Ungu',
+      bg: Color(0xFFEAE3FA),
+      border: Color(0xFF7650D8),
+      title: Color(0xFF321A6E),
+      meta: Color(0xFF5733B0),
+    ),
+    SchedulePalette(
+      key: 'merah-muda',
+      label: 'Merah muda',
+      bg: Color(0xFFFBE2EC),
+      border: Color(0xFFD23F7C),
+      title: Color(0xFF5E1233),
+      meta: Color(0xFFA8285E),
+    ),
+    SchedulePalette(
+      key: 'abu',
+      label: 'Abu',
+      bg: Color(0xFFF0F0ED),
+      border: Color(0xFF7A7A74),
+      title: Color(0xFF1B1B1A),
+      meta: Color(0xFF5E5E59),
+    ),
+  ];
+
+  static SchedulePalette of(String? key) => list.firstWhere(
+    (p) => p.key == key,
+    orElse: () => list.first,
+  );
+}
+
 abstract final class S {
   static const s1 = 4.0;
   static const s2 = 8.0;
@@ -51,7 +114,8 @@ abstract final class S {
 
 abstract final class T {
   static TextStyle _b(double size, FontWeight w, double h, [double ls = 0]) =>
-      GoogleFonts.instrumentSans(
+      TextStyle(
+        fontFamily: 'InstrumentSans',
         fontSize: size,
         fontWeight: w,
         height: h,
@@ -75,6 +139,7 @@ abstract final class T {
 ThemeData buildTheme() {
   final base = ThemeData(
     useMaterial3: true,
+    fontFamily: 'InstrumentSans',
     colorScheme: ColorScheme.fromSeed(
       seedColor: C.primary,
       primary: C.primary,
@@ -88,8 +153,11 @@ ThemeData buildTheme() {
     highlightColor: Colors.transparent,
   );
   return base.copyWith(
-    textTheme: GoogleFonts.instrumentSansTextTheme(base.textTheme)
-        .apply(bodyColor: C.text, displayColor: C.text),
+    textTheme: base.textTheme.apply(
+      fontFamily: 'InstrumentSans',
+      bodyColor: C.text,
+      displayColor: C.text,
+    ),
     dividerColor: C.border,
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: C.text,

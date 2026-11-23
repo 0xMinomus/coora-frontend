@@ -329,10 +329,10 @@ class _BoardPageState extends State<BoardPage> {
         : emptyBoard
         ? StateView(
             icon: Icons.check,
-            title: 'Papan tugas masih kosong',
-            body: 'Buat tugas pertama, lalu isi pemilik dan deadline supaya semua tahu siapa mengerjakan apa.',
+            title: 'Belum ada tugas',
+            body: 'Pecah pekerjaan kelompok jadi tugas kecil, lalu beri pemilik dan deadline.',
             action: Btn(
-              'Buat tugas pertama',
+              'Buat tugas',
               kind: BtnKind.primary,
               onPressed: _newTask,
             ),
@@ -466,6 +466,21 @@ class _Column extends StatelessWidget {
   Widget build(BuildContext context) {
     final compact = isCompact(context);
     final cards = [
+      if (tasks.isEmpty)
+        Container(
+          margin: const EdgeInsets.only(bottom: S.s2),
+          padding: const EdgeInsets.all(S.s4),
+          decoration: BoxDecoration(
+            color: C.surface.withValues(alpha: .6),
+            borderRadius: BorderRadius.circular(S.rMd),
+            border: Border.all(color: C.border),
+          ),
+          child: Text(
+            'Belum ada tugas di kolom ini.',
+            style: T.small,
+            textAlign: TextAlign.center,
+          ),
+        ),
       for (final t in tasks)
         Padding(
           padding: const EdgeInsets.only(bottom: S.s2),

@@ -110,13 +110,35 @@ class OverviewPage extends StatelessWidget {
                   ),
                   const SizedBox(height: S.s3),
                   if (open.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: S.s3),
-                      child: Text(
-                        d.tasks.isEmpty
-                            ? 'Belum ada tugas. Buat tugas pertama dari papan tugas.'
-                            : 'Semua tugas sudah selesai.',
-                        style: T.body.copyWith(color: C.textSecondary),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(S.s4),
+                      decoration: BoxDecoration(
+                        color: C.canvas,
+                        borderRadius: BorderRadius.circular(S.rMd),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            d.tasks.isEmpty
+                                ? 'Belum ada tugas di workspace ini'
+                                : 'Semua tugas sudah selesai',
+                            style: T.bodyStrong,
+                          ),
+                          const SizedBox(height: S.s1),
+                          Text(
+                            d.tasks.isEmpty
+                                ? 'Buat tugas pertama dari papan tugas supaya pembagian kerja jelas.'
+                                : 'Bagus! Buat tugas baru kalau ada langkah berikutnya.',
+                            style: T.small,
+                          ),
+                          const SizedBox(height: S.s3),
+                          Btn(
+                            'Buat tugas',
+                            onPressed: () => context.go('/w/$id/tugas'),
+                          ),
+                        ],
                       ),
                     ),
                   for (final t in open.take(4))
@@ -129,9 +151,15 @@ class OverviewPage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: S.s5),
-            _FilesCard(files: d.files, google: d.google, reload: reload),
+            _FilesCard(id: id, files: d.files, google: d.google, reload: reload),
           ],
         );
+
+        final busyDays = <DateTime>[
+          for (final s in d.schedules) s.startsAt,
+          for (final t in open)
+            if (t.dueAt != null) t.dueAt!,
+        ];
 
         final side = Column(
           children: [
@@ -139,26 +167,79 @@ class OverviewPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Jadwal kelompok', style: T.heading),
+                  Row(
+                    children: [
+                      Expanded(child: Text('Minggu ini', style: T.heading)),
+                      TextLink(
+                        'Buka kalender',
+                        onTap: () => context.go('/w/$id/kalender'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: S.s3),
+                  WeekStrip(markedDays: busyDays),
                   const SizedBox(height: S.s3),
                   if (upcoming.isEmpty)
-                    Text(
-                      'Belum ada jadwal mendatang.',
-                      style: T.body.copyWith(color: C.textSecondary),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(S.s3),
+                      decoration: BoxDecoration(
+                        color: C.canvas,
+                        borderRadius: BorderRadius.circular(S.rSm),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Belum ada jadwal mendatang.',
+                              style: T.small,
+                            ),
+                          ),
+                          TextLink(
+                            'Buat jadwal',
+                            onTap: () => context.go('/w/$id/kalender'),
+                          ),
+                        ],
+                      ),
                     ),
                   for (final s in upcoming.take(3)) ScheduleRow(s),
                 ],
               ),
             ),
-            if (d.blockers.isNotEmpty) ...[
-              const SizedBox(height: S.s4),
-              Panel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Butuh perhatian', style: T.heading),
-                    const SizedBox(height: S.s3),
-                    for (final b in d.blockers.take(4))
+            const SizedBox(height: S.s4),
+            Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Butuh perhatian', style: T.heading),
+                  const SizedBox(height: S.s3),
+                  if (d.blockers.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(S.s3),
+                      decoration: BoxDecoration(
+                        color: C.successBg,
+                        borderRadius: BorderRadius.circular(S.rSm),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.check_circle_outline,
+                            size: 18,
+                            color: C.success,
+                          ),
+                          const SizedBox(width: S.s2),
+                          Expanded(
+                            child: Text(
+                              'Belum ada hambatan terbuka di workspace ini.',
+                              style: T.small.copyWith(color: C.success),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final b in d.blockers.take(4))
                       Padding(
                         padding: const EdgeInsets.only(bottom: S.s2),
                         child: Row(
@@ -198,7 +279,6 @@ class OverviewPage extends StatelessWidget {
                   ],
                 ),
               ),
-            ],
           ],
         );
 
@@ -346,10 +426,12 @@ class _GoogleBanner extends StatelessWidget {
 
 class _FilesCard extends StatelessWidget {
   const _FilesCard({
+    required this.id,
     required this.files,
     required this.google,
     required this.reload,
   });
+  final String id;
   final List<GoogleFile> files;
   final bool google;
   final VoidCallback reload;
@@ -359,12 +441,38 @@ class _FilesCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('File kelompok', style: T.heading),
+        Row(
+          children: [
+            Expanded(child: Text('File kelompok', style: T.heading)),
+            TextLink(
+              'Kelola file',
+              onTap: () => context.go('/w/$id/file'),
+            ),
+          ],
+        ),
         const SizedBox(height: S.s3),
         if (files.isEmpty)
-          Text(
-            'Belum ada file Google yang ditautkan.',
-            style: T.body.copyWith(color: C.textSecondary),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(S.s4),
+            decoration: BoxDecoration(
+              color: C.canvas,
+              borderRadius: BorderRadius.circular(S.rMd),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Belum ada file Google yang ditautkan.',
+                  style: T.body.copyWith(color: C.textSecondary),
+                ),
+                const SizedBox(height: S.s3),
+                Btn(
+                  'Tambah file',
+                  onPressed: () => context.go('/w/$id/file'),
+                ),
+              ],
+            ),
           ),
         for (final f in files.take(4))
           Padding(

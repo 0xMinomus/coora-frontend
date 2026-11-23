@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,11 +32,17 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  void _openSearch() {
+    if (isCompact(context)) _scaffold.currentState?.closeDrawer();
+    showSearchModal(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final compact = isCompact(context);
     final sidebar = _Sidebar(
       location: widget.location,
+      onSearch: _openSearch,
       onNavigate: () {
         if (compact) _scaffold.currentState?.closeDrawer();
       },
@@ -50,55 +57,70 @@ class _AppShellState extends State<AppShell> {
       ],
     );
 
-    if (compact) {
-      return Scaffold(
-        key: _scaffold,
-        backgroundColor: C.surface,
-        drawer: Drawer(
-          backgroundColor: C.canvas,
-          width: 300,
-          shape: const RoundedRectangleBorder(),
-          child: SafeArea(child: sidebar),
-        ),
-        appBar: AppBar(
-          backgroundColor: C.surface,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          shape: const Border(bottom: BorderSide(color: C.border)),
-          leading: IconBtn(
-            Icons.menu,
-            label: 'Buka menu',
-            onTap: () => _scaffold.currentState?.openDrawer(),
-          ),
-          titleSpacing: 0,
-          title: const CooraLogo(),
-        ),
-        body: SafeArea(top: false, child: body),
-      );
-    }
-
-    return Scaffold(
-      backgroundColor: C.canvas,
-      body: Row(
-        children: [
-          SizedBox(width: 272, child: sidebar),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, 12, 12, 12),
-              child: Container(
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: C.surface,
-                  borderRadius: BorderRadius.circular(S.rLg),
-                  border: Border.all(color: C.border),
-                ),
-                child: body,
-              ),
+    final Widget shell = compact
+        ? Scaffold(
+            key: _scaffold,
+            backgroundColor: C.surface,
+            drawer: Drawer(
+              backgroundColor: C.canvas,
+              width: 300,
+              shape: const RoundedRectangleBorder(),
+              child: SafeArea(child: sidebar),
             ),
-          ),
-        ],
-      ),
+            appBar: AppBar(
+              backgroundColor: C.surface,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              shape: const Border(bottom: BorderSide(color: C.border)),
+              leading: IconBtn(
+                Icons.menu,
+                label: 'Buka menu',
+                onTap: () => _scaffold.currentState?.openDrawer(),
+              ),
+              titleSpacing: 0,
+              title: const CooraLogo(),
+              actions: [
+                IconBtn(
+                  Icons.search,
+                  label: 'Cari di Coora',
+                  onTap: _openSearch,
+                ),
+                const SizedBox(width: S.s1),
+              ],
+            ),
+            body: SafeArea(top: false, child: body),
+          )
+        : Scaffold(
+            backgroundColor: C.canvas,
+            body: Row(
+              children: [
+                SizedBox(width: 272, child: sidebar),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(0, 12, 12, 12),
+                    child: Container(
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: C.surface,
+                        borderRadius: BorderRadius.circular(S.rLg),
+                        border: Border.all(color: C.border),
+                      ),
+                      child: body,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+            _openSearch,
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): _openSearch,
+      },
+      child: shell,
     );
   }
 }
@@ -120,9 +142,13 @@ class _DemoBanner extends StatelessWidget {
 }
 
 class _Sidebar extends StatelessWidget {
-  const _Sidebar({required this.location, required this.onNavigate});
+  const _Sidebar({
+    required this.location,
+    required this.onSearch,
+    required this.onNavigate,
+  });
   final String location;
-  final VoidCallback onNavigate;
+  final VoidCallback onSearch, onNavigate;
 
   void _go(BuildContext c, String path) {
     onNavigate();
@@ -146,9 +172,11 @@ class _Sidebar extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Padding(
-              padding: EdgeInsets.fromLTRB(8, 8, 8, 20),
+              padding: EdgeInsets.fromLTRB(8, 8, 8, 12),
               child: Align(alignment: Alignment.centerLeft, child: CooraLogo()),
             ),
+            _SearchTrigger(onTap: onSearch),
+            const SizedBox(height: S.s3),
             Expanded(
               child: ListenableBuilder(
                 listenable: scope.home,
@@ -574,22 +602,58 @@ class _ProfileButton extends StatelessWidget {
         ),
       ),
       menuChildren: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+          child: Row(
+            children: [
+              Avatar(u.displayName, size: 32),
+              const SizedBox(width: S.s2),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      u.displayName,
+                      style: T.smallStrong,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      accountHandle(u.email),
+                      style: T.small.copyWith(fontSize: 12),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
         MenuItemButton(
-          leadingIcon: const Icon(Icons.person_outline, size: 18),
+          leadingIcon: const Icon(Icons.edit_outlined, size: 18),
+          onPressed: () {
+            onNavigate();
+            _showRenameDialog(context, session);
+          },
+          child: Text('Ubah nama tampilan', style: T.body),
+        ),
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.settings_outlined, size: 18),
           onPressed: () {
             onNavigate();
             context.go('/akun');
           },
-          child: Text('Pengaturan akun', style: T.body),
+          child: Text('Pengaturan', style: T.body),
         ),
+        const Divider(height: 1),
         MenuItemButton(
-          leadingIcon: const Icon(Icons.logout, size: 18),
+          leadingIcon: const Icon(Icons.logout, size: 18, color: C.danger),
           onPressed: () {
             AppScope.of(context).voice.leave();
             AppScope.of(context).home.clear();
             session.signOut();
           },
-          child: Text('Keluar', style: T.body),
+          child: Text('Keluar', style: T.body.copyWith(color: C.danger)),
         ),
       ],
       builder: (context, ctl, _) => Semantics(
@@ -630,4 +694,255 @@ class _ProfileButton extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SearchTrigger extends StatelessWidget {
+  const _SearchTrigger({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Cari di Coora, pintasan Ctrl K',
+    excludeSemantics: true,
+    onTap: onTap,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(S.rSm),
+      hoverColor: C.subtle,
+      child: Container(
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: C.surface,
+          borderRadius: BorderRadius.circular(S.rSm),
+          border: Border.all(color: C.border),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.search, size: 16, color: C.icon),
+            const SizedBox(width: S.s2),
+            Expanded(
+              child: Text(
+                'Cari di Coora',
+                style: T.small.copyWith(color: C.textPlaceholder),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              decoration: BoxDecoration(
+                color: C.subtle,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: C.border),
+              ),
+              child: Text(
+                'Ctrl K',
+                style: T.small.copyWith(fontSize: 11, height: 1.1),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+Future<void> showSearchModal(BuildContext context) => showCooraDialog<void>(
+  context,
+  title: 'Cari di Coora',
+  width: 520,
+  builder: (_) => const _SearchModal(),
+);
+
+class _SearchModal extends StatefulWidget {
+  const _SearchModal();
+  @override
+  State<_SearchModal> createState() => _SearchModalState();
+}
+
+class _SearchModalState extends State<_SearchModal> {
+  final _q = TextEditingController();
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q.text.trim().toLowerCase();
+    final d = AppScope.of(context).home.data;
+    final items = <({IconData icon, String title, String meta, String path})>[
+      const (
+        icon: Icons.home_outlined,
+        title: 'Beranda',
+        meta: 'Ringkasan tugas dan jadwal',
+        path: '/',
+      ),
+      const (
+        icon: Icons.calendar_today_outlined,
+        title: 'Kalender saya',
+        meta: 'Semua workspace',
+        path: '/kalender',
+      ),
+      const (
+        icon: Icons.notifications_none,
+        title: 'Notifikasi',
+        meta: 'Pusat pemberitahuan',
+        path: '/notifikasi',
+      ),
+      const (
+        icon: Icons.settings_outlined,
+        title: 'Pengaturan akun',
+        meta: 'Profil dan notifikasi',
+        path: '/akun',
+      ),
+      if (d != null) ...[
+        for (final w in d.workspaces)
+          (
+            icon: Icons.folder_outlined,
+            title: w.name,
+            meta: 'Workspace · ${w.completedTasks}/${w.totalTasks} tugas',
+            path: '/w/${w.id}',
+          ),
+        for (final t in d.myTasks)
+          (
+            icon: Icons.check_circle_outline,
+            title: t.title,
+            meta: '${t.workspaceName} · ${t.status.label}',
+            path: '/w/${t.workspaceId}/tugas?t=${t.id}',
+          ),
+        for (final s in d.schedules)
+          (
+            icon: Icons.event_outlined,
+            title: s.title,
+            meta: '${dayMonth(s.startsAt)} ${hhmm(s.startsAt)} · ${s.workspaceName}',
+            path: '/w/${s.workspaceId}/kalender',
+          ),
+      ],
+    ];
+    final hits = q.isEmpty
+        ? items.take(8).toList()
+        : items
+              .where(
+                (i) =>
+                    i.title.toLowerCase().contains(q) ||
+                    i.meta.toLowerCase().contains(q),
+              )
+              .take(10)
+              .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _q,
+          autofocus: true,
+          style: T.body,
+          decoration: const InputDecoration(
+            hintText: 'Cari workspace, tugas, jadwal, atau halaman...',
+            prefixIcon: Icon(Icons.search, size: 18, color: C.icon),
+          ),
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) {
+            if (hits.isNotEmpty) {
+              Navigator.of(context).pop();
+              context.go(hits.first.path);
+            }
+          },
+        ),
+        const SizedBox(height: S.s3),
+        if (hits.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: S.s5),
+            child: Text(
+              'Tidak ada hasil untuk "${_q.text.trim()}".',
+              style: T.body.copyWith(color: C.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+          )
+        else
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final item in hits)
+                  ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(S.rSm),
+                    ),
+                    leading: Icon(item.icon, size: 18, color: C.icon),
+                    title: Text(item.title, style: T.bodyStrong),
+                    subtitle: Text(item.meta, style: T.small),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      context.go(item.path);
+                    },
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+Future<void> _showRenameDialog(BuildContext context, Session session) async {
+  final nameCtl = TextEditingController(text: session.user?.displayName ?? '');
+  final form = GlobalKey<FormState>();
+  var busy = false;
+  await showCooraDialog<void>(
+    context,
+    title: 'Ubah nama tampilan',
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => Form(
+        key: form,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const FieldLabel('Nama tampilan'),
+            TextFormField(
+              controller: nameCtl,
+              autofocus: true,
+              maxLength: 60,
+              style: T.body,
+              decoration: const InputDecoration(counterText: ''),
+              validator: (v) =>
+                  (v ?? '').trim().isEmpty ? 'Nama wajib diisi.' : null,
+            ),
+            const SizedBox(height: S.s4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Btn('Batal', onPressed: () => Navigator.of(ctx).pop()),
+                const SizedBox(width: S.s2),
+                Btn(
+                  'Simpan',
+                  kind: BtnKind.primary,
+                  busy: busy,
+                  onPressed: () async {
+                    if (!form.currentState!.validate()) return;
+                    set(() => busy = true);
+                    try {
+                      await session.rename(nameCtl.text.trim());
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      if (context.mounted) toast(context, 'Nama diperbarui.');
+                    } catch (e) {
+                      set(() => busy = false);
+                      if (context.mounted) toast(context, errorText(e));
+                    }
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  nameCtl.dispose();
 }

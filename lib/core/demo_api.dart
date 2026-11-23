@@ -91,8 +91,76 @@ class DemoApi implements CooraApi {
         startsAt: DateTime(now.year, now.month, now.day + 1, 19),
         endsAt: DateTime(now.year, now.month, now.day + 1, 20),
         location: 'voice room',
+        color: 'biru',
       ),
     );
+  }
+
+  /// Reset data simulasi ke kondisi awal (atau kosong bila `empty: true`).
+  Future<void> resetDemo({bool empty = false}) async {
+    await _prefs.remove(_kState);
+    _extra.clear();
+    _tasks.clear();
+    _checkins.clear();
+    _schedules.clear();
+    _messages.clear();
+    _messageWorkspace.clear();
+    _notifications.clear();
+    _files.clear();
+    _fileWorkspace.clear();
+    _invites.clear();
+    _mainDeleted = empty;
+    _invited = !empty;
+    if (!empty) {
+      final now = DateTime.now();
+      DateTime d(int days) =>
+          DateTime(now.year, now.month, now.day + days, 23, 59);
+      _tasks.addAll([
+        _t('Susun ERD awal', TaskStatus.notStarted, 'raka', d(4)),
+        _t('Rangkum kebutuhan sistem', TaskStatus.notStarted, 'bayu', d(4)),
+        _t('Desain mockup halaman utama', TaskStatus.notStarted, 'sinta', d(7)),
+        _t('Rencana pengujian', TaskStatus.notStarted, null, d(11)),
+        _t('Daftar aktor dan use case', TaskStatus.inProgress, 'dewi', d(1)),
+        _t('Slide presentasi bagian 1', TaskStatus.inProgress, 'sinta', d(-1)),
+        _t(
+          'Analisis kebutuhan nonfungsional',
+          TaskStatus.inProgress,
+          'raka',
+          d(2),
+        ),
+        _t('Kumpulkan referensi jurnal', TaskStatus.completed, 'sinta', d(-5)),
+        _t('Tentukan topik proyek', TaskStatus.completed, 'dewi', d(-7)),
+      ]);
+      _checkins.add(
+        Checkin(
+          id: 'c1',
+          taskId: _tasks.first.id,
+          taskTitle: _tasks.first.title,
+          authorId: 'raka',
+          authorName: 'Raka',
+          progress: 0,
+          note: 'Belum bisa mulai, butuh contoh ERD dulu.',
+          hasBlocker: true,
+          needsHelp: true,
+          blockerText: 'Butuh contoh ERD dari kelas lalu',
+          blockerStatus: 'open',
+          createdAt: now.subtract(const Duration(hours: 2)),
+        ),
+      );
+      _schedules.add(
+        Schedule(
+          id: 's1',
+          workspaceId: _wsId,
+          workspaceName: _ws.name,
+          title: 'Rapat pembagian tugas',
+          startsAt: DateTime(now.year, now.month, now.day + 1, 19),
+          endsAt: DateTime(now.year, now.month, now.day + 1, 20),
+          location: 'voice room',
+          color: 'biru',
+        ),
+      );
+    }
+    _save();
   }
 
   static const _wsId = 'demo-rpl';
@@ -191,6 +259,20 @@ class DemoApi implements CooraApi {
               'starts_at': _iso(s.startsAt),
               'ends_at': _iso(s.endsAt),
               'location_or_link': s.location,
+              'color': s.color,
+            },
+        ],
+        'notifications': [
+          for (final n in _notifications)
+            {
+              'id': n.id,
+              'workspace_id': n.workspaceId,
+              'task_id': n.taskId,
+              'kind': n.kind,
+              'title': n.title,
+              'body': n.body,
+              'is_read': n.isRead,
+              'created_at': _iso(n.createdAt),
             },
         ],
         'messages': [
@@ -239,6 +321,9 @@ class DemoApi implements CooraApi {
     _tasks.addAll(rows('tasks').map(Task.fromJson));
     _checkins.addAll(rows('checkins').map(Checkin.fromJson));
     _schedules.addAll(rows('schedules').map(Schedule.fromJson));
+    if (j['notifications'] is List) {
+      _notifications.addAll(rows('notifications').map(AppNotification.fromJson));
+    }
     for (final m in rows('messages')) {
       final message = ChatMessage.fromJson(m);
       _messages.add(message);
@@ -306,7 +391,7 @@ class DemoApi implements CooraApi {
 
   Future<T> _later<T>(T v) {
     _save();
-    return Future.delayed(const Duration(milliseconds: 120), () => v);
+    return Future.microtask(() => v);
   }
 
   Workspace _find(String id) {
@@ -462,6 +547,7 @@ class DemoApi implements CooraApi {
     required DateTime startsAt,
     required DateTime endsAt,
     String location = '',
+    String color = 'biru',
   }) {
     final s = Schedule(
       id: 's${_seq++}',
@@ -471,6 +557,7 @@ class DemoApi implements CooraApi {
       startsAt: startsAt,
       endsAt: endsAt,
       location: location,
+      color: color,
     );
     _schedules.add(s);
     return _later(s);
@@ -484,6 +571,7 @@ class DemoApi implements CooraApi {
     required DateTime startsAt,
     required DateTime endsAt,
     String location = '',
+    String color = 'biru',
   }) {
     final s = Schedule(
       id: scheduleId,
@@ -493,6 +581,7 @@ class DemoApi implements CooraApi {
       startsAt: startsAt,
       endsAt: endsAt,
       location: location,
+      color: color,
     );
     _schedules[_schedules.indexWhere((x) => x.id == scheduleId)] = s;
     return _later(s);
@@ -512,10 +601,41 @@ class DemoApi implements CooraApi {
     ),
   );
   @override
-  Future<void> markRead(String notificationId) => _later(null);
+  Future<void> markRead(String notificationId) {
+    final i = _notifications.indexWhere((n) => n.id == notificationId);
+    if (i >= 0) {
+      final n = _notifications[i];
+      _notifications[i] = AppNotification(
+        id: n.id,
+        workspaceId: n.workspaceId,
+        taskId: n.taskId,
+        kind: n.kind,
+        title: n.title,
+        body: n.body,
+        isRead: true,
+        createdAt: n.createdAt,
+      );
+    }
+    return _later(null);
+  }
+
   @override
   Future<void> markAllRead() {
-    _notifications.clear();
+    for (var i = 0; i < _notifications.length; i++) {
+      final n = _notifications[i];
+      if (!n.isRead) {
+        _notifications[i] = AppNotification(
+          id: n.id,
+          workspaceId: n.workspaceId,
+          taskId: n.taskId,
+          kind: n.kind,
+          title: n.title,
+          body: n.body,
+          isRead: true,
+          createdAt: n.createdAt,
+        );
+      }
+    }
     return _later(null);
   }
 
@@ -665,7 +785,7 @@ class DemoApi implements CooraApi {
               detail: '${c.authorName}: ${c.blockerText}',
             ),
         ],
-        unread: 0,
+        unread: _notifications.where((n) => !n.isRead).length,
       ),
     );
   }

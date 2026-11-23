@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
-import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../../core/api.dart';
 import '../../core/session.dart';
+import 'livekit_bridge.dart' deferred as bridge show LiveKitSession;
 
 enum VoicePhase { idle, connecting, connected, reconnecting }
 
@@ -17,8 +17,7 @@ class VoiceController extends ChangeNotifier {
   VoiceController(this.session);
   final Session session;
 
-  lk.Room? _room;
-  lk.EventsListener<lk.RoomEvent>? _events;
+  dynamic _session;
   VoicePhase phase = VoicePhase.idle;
   String? workspaceId, workspaceName, error;
   bool micOn = true, micBlocked = false;
@@ -26,25 +25,9 @@ class VoiceController extends ChangeNotifier {
   bool get inCall => phase != VoicePhase.idle;
 
   List<VoicePeer> get peers {
-    final room = _room;
-    if (room == null) return const [];
-    final me = room.localParticipant;
-    return [
-      if (me != null)
-        VoicePeer(
-          me.identity,
-          session.user?.displayName ?? 'Kamu',
-          muted: !micOn,
-          speaking: me.isSpeaking,
-        ),
-      for (final p in room.remoteParticipants.values)
-        VoicePeer(
-          p.identity,
-          p.name.isEmpty ? 'Anggota' : p.name,
-          muted: p.isMuted,
-          speaking: p.isSpeaking,
-        ),
-    ];
+    final s = _session;
+    if (s == null) return const [];
+    return s.peers(session.user?.displayName, micOn) as List<VoicePeer>;
   }
 
   Future<void> join(String id, String name) async {
@@ -59,27 +42,20 @@ class VoiceController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      await bridge.loadLibrary();
       final t = await session.api.voiceToken(id);
-      final room = lk.Room();
-      final events = room.createListener();
-      _room = room;
-      _events = events;
-      events
-        ..on<lk.RoomReconnectingEvent>((_) => _set(VoicePhase.reconnecting))
-        ..on<lk.RoomReconnectedEvent>((_) => _set(VoicePhase.connected))
-        ..on<lk.RoomDisconnectedEvent>((_) => _teardown())
-        ..on<lk.ParticipantConnectedEvent>((_) => notifyListeners())
-        ..on<lk.ParticipantDisconnectedEvent>((_) => notifyListeners())
-        ..on<lk.ActiveSpeakersChangedEvent>((_) => notifyListeners())
-        ..on<lk.TrackMutedEvent>((_) => notifyListeners())
-        ..on<lk.TrackUnmutedEvent>((_) => notifyListeners())
-        ..on<lk.TrackSubscribedEvent>((_) => notifyListeners());
-      await room.connect(t.url, t.token);
-      // Dipanggil dari klik Gabung agar browser mengizinkan audio diputar.
-      await room.startAudio();
+      final live = await bridge.LiveKitSession.connect(
+        t.url,
+        t.token,
+        onReconnecting: () => _set(VoicePhase.reconnecting),
+        onReconnected: () => _set(VoicePhase.connected),
+        onDisconnected: _teardown,
+        onChanged: notifyListeners,
+      );
+      _session = live;
       phase = VoicePhase.connected;
       try {
-        await room.localParticipant?.setMicrophoneEnabled(true);
+        await live.setMicEnabled(true);
       } catch (_) {
         // Tetap bisa mendengar walau izin mikrofon ditolak.
         micBlocked = true;
@@ -102,11 +78,11 @@ class VoiceController extends ChangeNotifier {
   }
 
   Future<void> toggleMic() async {
-    final me = _room?.localParticipant;
-    if (me == null) return;
+    final s = _session;
+    if (s == null || s.hasLocal != true) return;
     final next = !micOn;
     try {
-      await me.setMicrophoneEnabled(next);
+      await s.setMicEnabled(next);
       micOn = next;
       micBlocked = false;
     } catch (_) {
@@ -144,12 +120,8 @@ class VoiceController extends ChangeNotifier {
   }
 
   Future<void> _dispose() async {
-    final room = _room;
-    final events = _events;
-    _room = null;
-    _events = null;
-    await events?.dispose();
-    await room?.disconnect();
-    await room?.dispose();
+    final s = _session;
+    _session = null;
+    await s?.dispose();
   }
 }

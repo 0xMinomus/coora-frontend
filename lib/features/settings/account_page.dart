@@ -1,13 +1,16 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/scope.dart';
 import '../../app/theme.dart';
+import '../../core/demo_api.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../shared/ui.dart';
 import '../workspace/dialogs.dart';
 
-/// F-23 versi yang didukung backend: nama tampilan dan koneksi Google.
+/// F-23: pengaturan akun, preferensi notifikasi, zona waktu, dan koneksi Google.
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key});
   @override
@@ -15,10 +18,15 @@ class AccountPage extends StatefulWidget {
 }
 
 class _AccountPageState extends State<AccountPage> {
+  static const _kNotifDeadline = 'coora.pref.notif_deadline';
+  static const _kNotifBlocker = 'coora.pref.notif_blocker';
+  static const _kNotifChat = 'coora.pref.notif_chat';
+
   final _form = GlobalKey<FormState>();
   late final TextEditingController _name;
   bool _saving = false, _googleBusy = false;
   bool? _google;
+  bool _notifDeadline = true, _notifBlocker = true, _notifChat = false;
 
   @override
   void initState() {
@@ -26,7 +34,40 @@ class _AccountPageState extends State<AccountPage> {
     _name = TextEditingController(
       text: AppScope.of(context).session.user?.displayName,
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadGoogle());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadGoogle();
+      _loadPrefs();
+    });
+  }
+
+  Future<void> _loadPrefs() async {
+    final p = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _notifDeadline = p.getBool(_kNotifDeadline) ?? true;
+      _notifBlocker = p.getBool(_kNotifBlocker) ?? true;
+      _notifChat = p.getBool(_kNotifChat) ?? false;
+    });
+  }
+
+  Future<void> _setPref(String key, bool val) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(key, val);
+  }
+
+  Future<void> _resetDemo({required bool empty}) async {
+    final api = AppScope.of(context).session.api;
+    if (api is! DemoApi) return;
+    await api.resetDemo(empty: empty);
+    if (!mounted) return;
+    await AppScope.of(context).home.refresh();
+    if (mounted) {
+      toast(
+        context,
+        empty ? 'Data uji dikosongkan.' : 'Data uji dikembalikan.',
+      );
+      context.go('/');
+    }
   }
 
   @override
@@ -125,6 +166,29 @@ class _AccountPageState extends State<AccountPage> {
                             : null,
                       ),
                       const SizedBox(height: S.s4),
+                      const FieldLabel('Username & zona waktu'),
+                      Container(
+                        padding: const EdgeInsets.all(S.s3),
+                        decoration: BoxDecoration(
+                          color: C.canvas,
+                          borderRadius: BorderRadius.circular(S.rSm),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                accountHandle(u?.email ?? ''),
+                                style: T.bodyStrong,
+                              ),
+                            ),
+                            Text(
+                              'Zona: ${DateTime.now().timeZoneName}',
+                              style: T.small,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: S.s4),
                       Align(
                         alignment: Alignment.centerRight,
                         child: Btn(
@@ -138,6 +202,87 @@ class _AccountPageState extends State<AccountPage> {
                   ),
                 ),
               ),
+              const SizedBox(height: S.s4),
+              Panel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Notifikasi', style: T.heading),
+                    const SizedBox(height: S.s2),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('Pengingat deadline', style: T.bodyStrong),
+                      subtitle: Text(
+                        'Untuk tugas yang kamu pegang, sebelum jatuh tempo.',
+                        style: T.small,
+                      ),
+                      value: _notifDeadline,
+                      onChanged: (v) {
+                        setState(() => _notifDeadline = v);
+                        _setPref(_kNotifDeadline, v);
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('Check-in dan hambatan', style: T.bodyStrong),
+                      subtitle: Text(
+                        'Saat anggota menandai hambatan di tugas yang kamu koordinasi.',
+                        style: T.small,
+                      ),
+                      value: _notifBlocker,
+                      onChanged: (v) {
+                        setState(() => _notifBlocker = v);
+                        _setPref(_kNotifBlocker, v);
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('Pesan chat baru', style: T.bodyStrong),
+                      subtitle: Text(
+                        'Ringkasan pesan yang belum dibaca.',
+                        style: T.small,
+                      ),
+                      value: _notifChat,
+                      onChanged: (v) {
+                        setState(() => _notifChat = v);
+                        _setPref(_kNotifChat, v);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              if (demoMode) ...[
+                const SizedBox(height: S.s4),
+                Panel(
+                  color: C.subtle,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Mode uji lokal', style: T.heading),
+                      const SizedBox(height: S.s1),
+                      Text(
+                        'Coba tampilan saat data masih kosong atau kembalikan data contoh.',
+                        style: T.small,
+                      ),
+                      const SizedBox(height: S.s3),
+                      Wrap(
+                        spacing: S.s2,
+                        runSpacing: S.s2,
+                        children: [
+                          Btn(
+                            'Kosongkan data uji',
+                            onPressed: () => _resetDemo(empty: true),
+                          ),
+                          Btn(
+                            'Reset ke data contoh',
+                            onPressed: () => _resetDemo(empty: false),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (!demoMode) const SizedBox(height: S.s4),
               if (!demoMode)
                 Panel(

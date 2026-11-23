@@ -47,6 +47,7 @@ class _Week extends StatefulWidget {
 
 class _WeekState extends State<_Week> {
   DateTime _start = _monday(DateTime.now());
+  bool _monthView = false;
   List<Schedule> _items = const [];
   List<Task> _tasks = const [];
   bool _loading = true;
@@ -115,16 +116,6 @@ class _WeekState extends State<_Week> {
     }
   }
 
-  Schedule _at(Schedule s, DateTime start) => Schedule(
-    id: s.id,
-    workspaceId: s.workspaceId,
-    workspaceName: s.workspaceName,
-    title: s.title,
-    startsAt: start,
-    endsAt: start.add(s.endsAt.difference(s.startsAt)),
-    location: s.location,
-  );
-
   void _replace(Schedule next) {
     setState(() {
       _items = [for (final x in _items) x.id == next.id ? next : x];
@@ -138,7 +129,16 @@ class _WeekState extends State<_Week> {
     bool offerUndo = true,
   }) async {
     if (start == s.startsAt) return;
-    final moved = _at(s, start);
+    final moved = Schedule(
+      id: s.id,
+      workspaceId: s.workspaceId,
+      workspaceName: s.workspaceName,
+      title: s.title,
+      startsAt: start,
+      endsAt: start.add(s.endsAt.difference(s.startsAt)),
+      location: s.location,
+      color: s.color,
+    );
     final messenger = ScaffoldMessenger.of(context);
     final home = AppScope.of(context).home;
     _replace(moved);
@@ -150,6 +150,7 @@ class _WeekState extends State<_Week> {
         startsAt: moved.startsAt,
         endsAt: moved.endsAt,
         location: s.location,
+        color: s.color,
       );
       home.refresh().ignore();
       if (!mounted) return;
@@ -185,10 +186,24 @@ class _WeekState extends State<_Week> {
   }
 
   String get _title {
+    if (_monthView) {
+      return '${_monthFull[_start.month - 1]} ${_start.year}';
+    }
     final end = _start.add(const Duration(days: 6));
     return _start.month == end.month
         ? '${_start.day}-${dayMonth(end)} ${end.year}'
         : '${dayMonth(_start)} - ${dayMonth(end)} ${end.year}';
+  }
+
+  void _step(int dir) {
+    setState(() {
+      if (_monthView) {
+        final next = DateTime(_start.year, _start.month + dir, 1);
+        _start = next;
+      } else {
+        _start = _start.add(Duration(days: 7 * dir));
+      }
+    });
   }
 
   @override
@@ -201,19 +216,49 @@ class _WeekState extends State<_Week> {
       children: [
         IconBtn(
           Icons.chevron_left,
-          label: 'Minggu sebelumnya',
-          onTap: () =>
-              setState(() => _start = _start.subtract(const Duration(days: 7))),
+          label: _monthView ? 'Bulan sebelumnya' : 'Minggu sebelumnya',
+          onTap: () => _step(-1),
         ),
         IconBtn(
           Icons.chevron_right,
-          label: 'Minggu berikutnya',
-          onTap: () =>
-              setState(() => _start = _start.add(const Duration(days: 7))),
+          label: _monthView ? 'Bulan berikutnya' : 'Minggu berikutnya',
+          onTap: () => _step(1),
         ),
         Btn(
           'Hari ini',
-          onPressed: () => setState(() => _start = _monday(DateTime.now())),
+          onPressed: () => setState(
+            () => _start = _monthView
+                ? DateTime(DateTime.now().year, DateTime.now().month, 1)
+                : _monday(DateTime.now()),
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: C.subtle,
+            borderRadius: BorderRadius.circular(S.rSm),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _ViewBtn(
+                'Minggu',
+                !_monthView,
+                () => setState(() {
+                  _monthView = false;
+                  _start = _monday(_start);
+                }),
+              ),
+              _ViewBtn(
+                'Bulan',
+                _monthView,
+                () => setState(() {
+                  _monthView = true;
+                  _start = DateTime(_start.year, _start.month, 1);
+                }),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -223,9 +268,53 @@ class _WeekState extends State<_Week> {
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Text(_title, style: T.heading.copyWith(fontSize: 22)),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_title, style: T.heading.copyWith(fontSize: 22)),
+            const SizedBox(width: S.s2),
+            Chip2(DateTime.now().timeZoneName),
+          ],
+        ),
         nav,
         Btn('Jadwal baru', kind: BtnKind.primary, onPressed: () => _open()),
+      ],
+    );
+    final legend = Wrap(
+      spacing: S.s3,
+      runSpacing: S.s1,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: C.primary,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text('Jadwal kelompok', style: T.small),
+          ],
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: C.warning,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text('Deadline tugas', style: T.small),
+          ],
+        ),
       ],
     );
 
@@ -238,6 +327,15 @@ class _WeekState extends State<_Week> {
         title: 'Gagal memuat kalender',
         body: errorText(_error!),
         action: Btn('Coba lagi', onPressed: _load),
+      );
+    } else if (_monthView) {
+      body = _MonthGrid(
+        month: DateTime(_start.year, _start.month, 1),
+        items: _items,
+        tasks: _tasks,
+        onOpen: (s) => _open(s: s),
+        onDayTap: (d) => _open(at: DateTime(d.year, d.month, d.day, 19)),
+        onTaskTap: (t) => context.go('/w/${t.workspaceId}/tugas?t=${t.id}'),
       );
     } else if (compact) {
       body = _Agenda(
@@ -255,6 +353,7 @@ class _WeekState extends State<_Week> {
         onOpen: (s) => _open(s: s),
         onSlot: (t) => _open(at: t),
         onMove: _reschedule,
+        onCreate: () => _open(),
         workspaceId: widget.w.id,
       );
     }
@@ -263,11 +362,52 @@ class _WeekState extends State<_Week> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         toolbar,
+        const SizedBox(height: S.s2),
+        legend,
         const SizedBox(height: S.s3),
         Expanded(child: _loading ? body : PageEnter(child: body)),
       ],
     );
   }
+}
+
+const _monthFull = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+class _ViewBtn extends StatelessWidget {
+  const _ViewBtn(this.label, this.active, this.onTap);
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: onTap,
+    style: ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(0, 32)),
+      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      backgroundColor: WidgetStatePropertyAll(active ? C.surface : C.clear),
+      foregroundColor: WidgetStatePropertyAll(active ? C.text : C.textSecondary),
+      textStyle: WidgetStatePropertyAll(T.smallStrong),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+      ),
+    ),
+    child: Text(label),
+  );
 }
 
 class _Grid extends StatefulWidget {
@@ -279,6 +419,7 @@ class _Grid extends StatefulWidget {
     required this.onSlot,
     required this.onMove,
     required this.workspaceId,
+    this.onCreate,
   });
   final DateTime start;
   final List<Schedule> items;
@@ -287,6 +428,7 @@ class _Grid extends StatefulWidget {
   final void Function(DateTime) onSlot;
   final void Function(Schedule, DateTime) onMove;
   final String workspaceId;
+  final VoidCallback? onCreate;
 
   @override
   State<_Grid> createState() => _GridState();
@@ -392,6 +534,10 @@ class _GridState extends State<_Grid> {
     final hasDeadlines = widget.tasks.any(
       (t) => days.any((d) => _sameDay(d, t.dueAt!)),
     );
+    final hasWeekSchedules = widget.items.any(
+      (s) => days.any((d) => _sameDay(d, s.startsAt)),
+    );
+    final isWeekEmpty = !hasWeekSchedules && !hasDeadlines;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -494,61 +640,112 @@ class _GridState extends State<_Grid> {
             ),
           const Divider(height: 1),
           Expanded(
-            child: SingleChildScrollView(
-              key: _viewport,
-              controller: _scroll,
-              child: SizedBox(
-                height: (_endHour - _startHour) * _hourHeight,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      width: 56,
-                      child: Stack(
-                        children: [
-                          for (var h = _startHour; h < _endHour; h++)
-                            Positioned(
-                              top: (h - _startHour) * _hourHeight + 2,
-                              left: 8,
-                              child: Text(
-                                '${h.toString().padLeft(2, '0')}.00',
-                                style: T.small.copyWith(fontSize: 11),
-                              ),
+            child: Stack(
+              children: [
+                SingleChildScrollView(
+                  key: _viewport,
+                  controller: _scroll,
+                  child: SizedBox(
+                    height: (_endHour - _startHour) * _hourHeight,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: 56,
+                          child: Stack(
+                            children: [
+                              for (var h = _startHour; h < _endHour; h++)
+                                Positioned(
+                                  top: (h - _startHour) * _hourHeight + 2,
+                                  left: 8,
+                                  child: Text(
+                                    '${h.toString().padLeft(2, '0')}.00',
+                                    style: T.small.copyWith(fontSize: 11),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        for (final d in days)
+                          Expanded(
+                            child: _DayColumn(
+                              day: d,
+                              items: widget.items
+                                  .where((s) => _sameDay(s.startsAt, d))
+                                  .toList(),
+                              onOpen: widget.onOpen,
+                              onSlot: widget.onSlot,
+                              preview:
+                                  _previewStart != null &&
+                                      _sameDay(_previewStart!, d)
+                                  ? _previewStart
+                                  : null,
+                              previewItem: _dragged,
+                              onHover: (box, offset, s) =>
+                                  _hoverSlot(box, d, offset, s),
+                              onLeave: () => _leaveSlot(d),
+                              onDrop: (box, offset, s) {
+                                final start = _slotFor(box, d, offset, s);
+                                _dragEnded();
+                                widget.onMove(s, start);
+                              },
+                              onDragStarted: _dragStarted,
+                              onDragUpdate: (y) => _pointerY = y,
+                              onDragEnded: _dragEnded,
                             ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (isWeekEmpty && widget.onCreate != null)
+                  Center(
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 360),
+                      padding: const EdgeInsets.all(S.s5),
+                      decoration: BoxDecoration(
+                        color: C.surface.withValues(alpha: .96),
+                        borderRadius: BorderRadius.circular(S.rLg),
+                        border: Border.all(color: C.border),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x141B1B1A),
+                            blurRadius: 16,
+                            offset: Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.calendar_today_outlined,
+                            size: 24,
+                            color: C.icon,
+                          ),
+                          const SizedBox(height: S.s3),
+                          Text(
+                            'Belum ada jadwal minggu ini',
+                            style: T.heading,
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: S.s1),
+                          Text(
+                            'Buat jadwal rapat supaya semua anggota tahu kapan kumpul.',
+                            style: T.small,
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: S.s4),
+                          Btn(
+                            'Jadwal baru',
+                            kind: BtnKind.primary,
+                            onPressed: widget.onCreate,
+                          ),
                         ],
                       ),
                     ),
-                    for (final d in days)
-                      Expanded(
-                        child: _DayColumn(
-                          day: d,
-                          items: widget.items
-                              .where((s) => _sameDay(s.startsAt, d))
-                              .toList(),
-                          onOpen: widget.onOpen,
-                          onSlot: widget.onSlot,
-                          preview:
-                              _previewStart != null &&
-                                  _sameDay(_previewStart!, d)
-                              ? _previewStart
-                              : null,
-                          previewItem: _dragged,
-                          onHover: (box, offset, s) =>
-                              _hoverSlot(box, d, offset, s),
-                          onLeave: () => _leaveSlot(d),
-                          onDrop: (box, offset, s) {
-                            final start = _slotFor(box, d, offset, s);
-                            _dragEnded();
-                            widget.onMove(s, start);
-                          },
-                          onDragStarted: _dragStarted,
-                          onDragUpdate: (y) => _pointerY = y,
-                          onDragEnded: _dragEnded,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+                  ),
+              ],
             ),
           ),
         ],
@@ -813,50 +1010,250 @@ class _Block extends StatelessWidget {
   final bool draggable;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: '${s.title}, ${hhmm(s.startsAt)} sampai ${hhmm(s.endsAt)}',
-    excludeSemantics: true,
-    onTap: onTap,
-    child: Material(
-      color: C.accentSubtle,
-      borderRadius: BorderRadius.circular(6),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        mouseCursor: draggable
-            ? SystemMouseCursors.grab
-            : SystemMouseCursors.click,
-        hoverColor: const Color(0x143D63DD),
-        child: Container(
-          decoration: const BoxDecoration(
-            border: Border(left: BorderSide(color: C.primary, width: 3)),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Flexible(
-                child: Text(
-                  s.title,
-                  overflow: TextOverflow.ellipsis,
-                  style: T.smallStrong.copyWith(
-                    fontSize: 12,
-                    color: const Color(0xFF182A63),
+  Widget build(BuildContext context) {
+    final pal = ScheduleColors.of(s.color);
+    return Semantics(
+      button: true,
+      label: '${s.title}, ${hhmm(s.startsAt)} sampai ${hhmm(s.endsAt)}',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: pal.bg,
+        borderRadius: BorderRadius.circular(6),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          mouseCursor: draggable
+              ? SystemMouseCursors.grab
+              : SystemMouseCursors.click,
+          hoverColor: pal.border.withValues(alpha: .12),
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: pal.border, width: 3)),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Flexible(
+                  child: Text(
+                    s.title,
+                    overflow: TextOverflow.ellipsis,
+                    style: T.smallStrong.copyWith(fontSize: 12, color: pal.title),
                   ),
                 ),
-              ),
-              Flexible(
-                child: Text(
-                  '${hhmm(s.startsAt)}-${hhmm(s.endsAt)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: T.small.copyWith(fontSize: 11, color: C.accentText),
+                Flexible(
+                  child: Text(
+                    '${hhmm(s.startsAt)}-${hhmm(s.endsAt)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: T.small.copyWith(fontSize: 11, color: pal.meta),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _MonthGrid extends StatelessWidget {
+  const _MonthGrid({
+    required this.month,
+    required this.items,
+    required this.tasks,
+    required this.onOpen,
+    required this.onDayTap,
+    required this.onTaskTap,
+  });
+  final DateTime month;
+  final List<Schedule> items;
+  final List<Task> tasks;
+  final void Function(Schedule) onOpen;
+  final void Function(DateTime) onDayTap;
+  final void Function(Task) onTaskTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final first = DateTime(month.year, month.month, 1);
+    final gridStart = first.subtract(Duration(days: first.weekday - 1));
+    final cells = [
+      for (var i = 0; i < 42; i++)
+        DateTime(gridStart.year, gridStart.month, gridStart.day + i),
+    ];
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: C.surface,
+        borderRadius: BorderRadius.circular(S.rMd),
+        border: Border.all(color: C.border),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              for (final name in _dayNames)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: S.s2),
+                    child: Center(child: Text(name, style: T.smallStrong)),
+                  ),
+                ),
+            ],
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: Column(
+              children: [
+                for (var row = 0; row < 6; row++)
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var col = 0; col < 7; col++)
+                          Expanded(
+                            child: _MonthCell(
+                              day: cells[row * 7 + col],
+                              inMonth: cells[row * 7 + col].month == month.month,
+                              isToday: _sameDay(cells[row * 7 + col], now),
+                              schedules: items
+                                  .where(
+                                    (s) => _sameDay(
+                                      s.startsAt,
+                                      cells[row * 7 + col],
+                                    ),
+                                  )
+                                  .toList(),
+                              tasks: tasks
+                                  .where(
+                                    (t) =>
+                                        t.dueAt != null &&
+                                        _sameDay(
+                                          t.dueAt!,
+                                          cells[row * 7 + col],
+                                        ),
+                                  )
+                                  .toList(),
+                              onOpen: onOpen,
+                              onDayTap: () => onDayTap(cells[row * 7 + col]),
+                              onTaskTap: onTaskTap,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MonthCell extends StatelessWidget {
+  const _MonthCell({
+    required this.day,
+    required this.inMonth,
+    required this.isToday,
+    required this.schedules,
+    required this.tasks,
+    required this.onOpen,
+    required this.onDayTap,
+    required this.onTaskTap,
+  });
+  final DateTime day;
+  final bool inMonth, isToday;
+  final List<Schedule> schedules;
+  final List<Task> tasks;
+  final void Function(Schedule) onOpen;
+  final VoidCallback onDayTap;
+  final void Function(Task) onTaskTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onDayTap,
+    child: Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: inMonth ? C.surface : C.canvas,
+        border: const Border(
+          right: BorderSide(color: C.subtle),
+          bottom: BorderSide(color: C.subtle),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Container(
+              width: 22,
+              height: 22,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: isToday ? C.primary : null,
+                shape: BoxShape.circle,
+              ),
+              child: Text(
+                '${day.day}',
+                style: T.smallStrong.copyWith(
+                  fontSize: 11,
+                  color: isToday
+                      ? Colors.white
+                      : (inMonth ? C.text : C.textPlaceholder),
+                ),
+              ),
+            ),
+          ),
+          for (final s in schedules.take(2))
+            Builder(
+              builder: (_) {
+                final pal = ScheduleColors.of(s.color);
+                return GestureDetector(
+                  onTap: () => onOpen(s),
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: pal.bg,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      '${hhmm(s.startsAt)} ${s.title}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: T.small.copyWith(fontSize: 10, color: pal.title),
+                    ),
+                  ),
+                );
+              },
+            ),
+          for (final t in tasks.take(1))
+            GestureDetector(
+              onTap: () => onTaskTap(t),
+              child: Container(
+                margin: const EdgeInsets.only(top: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                decoration: BoxDecoration(
+                  color: C.warningBg,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  t.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: T.small.copyWith(fontSize: 10, color: C.warning),
+                ),
+              ),
+            ),
+        ],
       ),
     ),
   );
@@ -962,6 +1359,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
   late final _place = TextEditingController(text: widget.schedule?.location);
   late DateTime _date;
   late TimeOfDay _from, _to;
+  late String _color = widget.schedule?.color ?? 'biru';
   bool _busy = false;
   String? _error;
 
@@ -1042,6 +1440,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
           startsAt: start,
           endsAt: end,
           location: _place.text.trim(),
+          color: _color,
         );
       } else {
         await api.updateSchedule(
@@ -1051,6 +1450,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
           startsAt: start,
           endsAt: end,
           location: _place.text.trim(),
+          color: _color,
         );
       }
       if (mounted) Navigator.of(context).pop(true);
@@ -1159,10 +1559,56 @@ class _ScheduleFormState extends State<_ScheduleForm> {
         ),
         const SizedBox(height: S.s4),
         const FieldLabel('Tempat atau link (opsional)'),
+        Wrap(
+          spacing: S.s2,
+          runSpacing: S.s1,
+          children: [
+            ActionChip(
+              label: const Text('Voice room kelompok'),
+              backgroundColor: _place.text == 'voice room'
+                  ? C.accentSubtle
+                  : C.subtle,
+              onPressed: () => setState(() => _place.text = 'voice room'),
+            ),
+            ActionChip(
+              label: const Text('Perpustakaan'),
+              backgroundColor: _place.text == 'Perpustakaan'
+                  ? C.accentSubtle
+                  : C.subtle,
+              onPressed: () => setState(() => _place.text = 'Perpustakaan'),
+            ),
+          ],
+        ),
+        const SizedBox(height: S.s2),
         TextFormField(
           controller: _place,
           style: T.body,
           decoration: const InputDecoration(hintText: 'Contoh: voice room'),
+        ),
+        const SizedBox(height: S.s4),
+        const FieldLabel('Warna'),
+        Wrap(
+          spacing: S.s2,
+          children: [
+            for (final p in ScheduleColors.list)
+              ChoiceChip(
+                label: Text(p.label),
+                avatar: Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: p.border,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                selected: _color == p.key,
+                selectedColor: p.bg,
+                backgroundColor: C.subtle,
+                side: BorderSide(color: _color == p.key ? p.border : C.border),
+                showCheckmark: false,
+                onSelected: (_) => setState(() => _color = p.key),
+              ),
+          ],
         ),
         if (_error != null) ...[
           const SizedBox(height: S.s3),
@@ -1187,15 +1633,22 @@ class _ScheduleFormState extends State<_ScheduleForm> {
   );
 }
 
-/// F-24 versi ringkas: agenda lintas workspace dari data yang ada di server.
-class MyCalendarPage extends StatelessWidget {
+/// F-24: agenda lintas workspace dengan filter dan pratinjau kalender.
+class MyCalendarPage extends StatefulWidget {
   const MyCalendarPage({super.key});
+
+  @override
+  State<MyCalendarPage> createState() => _MyCalendarPageState();
+}
+
+class _MyCalendarPageState extends State<MyCalendarPage> {
+  String? _wsId;
 
   @override
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
-    return Loader<List<(Schedule, String)>>(
-      cacheKey: 'my-calendar',
+    return Loader<({List<WorkspaceSummary> workspaces, List<(Schedule, String)> items})>(
+      cacheKey: 'my-calendar-v2',
       enter: true,
       load: () async {
         final home = await scope.home.refresh();
@@ -1206,84 +1659,136 @@ class MyCalendarPage extends StatelessWidget {
           }),
         );
         final now = DateTime.now();
-        return lists
+        final sorted = lists
             .expand((e) => e)
             .where((e) => e.$1.endsAt.isAfter(now))
             .toList()
           ..sort((a, b) => a.$1.startsAt.compareTo(b.$1.startsAt));
+        return (workspaces: home.workspaces, items: sorted);
       },
-      builder: (context, items, _) => SingleChildScrollView(
-        padding: EdgeInsets.all(isCompact(context) ? S.s4 : S.s7),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'Kalender saya',
-                style: isCompact(context) ? T.title : T.display,
-              ),
-            ),
-            const SizedBox(height: S.s2),
-            Text(
-              'Jadwal mendatang dari semua workspace-mu.',
-              style: T.body.copyWith(color: C.textSecondary, fontSize: 16),
-            ),
-            const SizedBox(height: S.s5),
-            if (items.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: S.s7),
-                child: StateView(
-                  icon: Icons.calendar_today_outlined,
-                  title: 'Belum ada jadwal',
-                  body: 'Jadwal yang dibuat di kalender workspace akan muncul di sini.',
+      builder: (context, data, _) {
+        final filtered = _wsId == null
+            ? data.items
+            : data.items.where((e) => e.$1.workspaceId == _wsId).toList();
+        return SingleChildScrollView(
+          padding: EdgeInsets.all(isCompact(context) ? S.s4 : S.s7),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  'Kalender saya',
+                  style: isCompact(context) ? T.title : T.display,
                 ),
-              )
-            else
-              Panel(
-                child: Column(
+              ),
+              const SizedBox(height: S.s2),
+              Text(
+                data.workspaces.isEmpty
+                    ? 'Jadwal dari semua workspace-mu akan muncul di sini.'
+                    : 'Jadwal mendatang dari ${data.workspaces.length} workspace-mu (${DateTime.now().timeZoneName}).',
+                style: T.body.copyWith(color: C.textSecondary, fontSize: 16),
+              ),
+              if (data.workspaces.isNotEmpty) ...[
+                const SizedBox(height: S.s4),
+                Wrap(
+                  spacing: S.s2,
+                  runSpacing: S.s2,
                   children: [
-                    for (final (s, name) in items)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Container(
-                          width: 44,
-                          height: 44,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: C.subtle,
-                            borderRadius: BorderRadius.circular(S.rSm),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '${s.startsAt.day}',
-                                style: T.bodyStrong.copyWith(height: 1.1),
-                              ),
-                              Text(
-                                monthShort(s.startsAt),
-                                style: T.small.copyWith(
-                                  fontSize: 11,
-                                  height: 1.1,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        title: Text(s.title, style: T.bodyStrong),
-                        subtitle: Text(
-                          '${hhmm(s.startsAt)}-${hhmm(s.endsAt)} · $name',
-                          style: T.small,
-                        ),
-                        onTap: () => context.go('/w/${s.workspaceId}/kalender'),
+                    ChoiceChip(
+                      label: Text('Semua (${data.items.length})'),
+                      selected: _wsId == null,
+                      selectedColor: C.accentSubtle,
+                      backgroundColor: C.subtle,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() => _wsId = null),
+                    ),
+                    for (final w in data.workspaces)
+                      ChoiceChip(
+                        label: Text(w.name),
+                        selected: _wsId == w.id,
+                        selectedColor: C.accentSubtle,
+                        backgroundColor: C.subtle,
+                        showCheckmark: false,
+                        onSelected: (_) => setState(() => _wsId = w.id),
                       ),
                   ],
                 ),
-              ),
-          ],
-        ),
-      ),
+              ],
+              const SizedBox(height: S.s5),
+              if (filtered.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: S.s5),
+                  child: StateView(
+                    icon: Icons.calendar_today_outlined,
+                    title: 'Kalender masih kosong',
+                    body: data.workspaces.isEmpty
+                        ? 'Buat workspace dulu atau gabung ke kelompok untuk mulai menjadwalkan rapat.'
+                        : 'Jadwal yang dibuat di kalender workspace akan muncul di sini.',
+                    action: Btn(
+                      data.workspaces.isEmpty
+                          ? 'Kembali ke Beranda'
+                          : 'Buka kalender workspace',
+                      kind: BtnKind.primary,
+                      onPressed: () => context.go(
+                        data.workspaces.isEmpty
+                            ? '/'
+                            : '/w/${data.workspaces.first.id}/kalender',
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Panel(
+                  child: Column(
+                    children: [
+                      for (final (s, name) in filtered)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Container(
+                            width: 44,
+                            height: 44,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: ScheduleColors.of(s.color).bg,
+                              borderRadius: BorderRadius.circular(S.rSm),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '${s.startsAt.day}',
+                                  style: T.bodyStrong.copyWith(
+                                    height: 1.1,
+                                    color: ScheduleColors.of(s.color).title,
+                                  ),
+                                ),
+                                Text(
+                                  monthShort(s.startsAt),
+                                  style: T.small.copyWith(
+                                    fontSize: 11,
+                                    height: 1.1,
+                                    color: ScheduleColors.of(s.color).meta,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          title: Text(s.title, style: T.bodyStrong),
+                          subtitle: Text(
+                            '${hhmm(s.startsAt)}-${hhmm(s.endsAt)} · $name${s.location.isEmpty ? '' : ' · ${s.location}'}',
+                            style: T.small,
+                          ),
+                          onTap: () =>
+                              context.go('/w/${s.workspaceId}/kalender'),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

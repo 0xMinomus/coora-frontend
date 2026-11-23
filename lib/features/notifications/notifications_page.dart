@@ -141,66 +141,91 @@ class _NotificationsPageState extends State<NotificationsPage> {
           ),
           const SizedBox(height: S.s4),
           if (p.items.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: S.s7),
+            Padding(
+              padding: const EdgeInsets.only(top: S.s7),
               child: StateView(
                 icon: Icons.notifications_none,
-                title: 'Belum ada notifikasi',
-                body: 'Hambatan, deadline, dan tugas baru untukmu akan muncul di sini.',
+                title: _unreadOnly ? 'Semua sudah dibaca' : 'Belum ada notifikasi',
+                body: 'Notifikasi tentang tugas, jadwal, dan hambatan akan muncul di sini.',
+                action: Btn('Kembali ke Beranda', onPressed: () => context.go('/')),
               ),
             )
           else
-            Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: C.surface,
-                borderRadius: BorderRadius.circular(S.rLg),
-                border: Border.all(color: C.border),
-              ),
-              child: Material(
-                type: MaterialType.transparency,
-                child: Column(
-                  children: [
-                    for (final n in p.items)
-                      ListTile(
-                        tileColor: n.isRead ? null : C.accentSubtle,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: S.s4,
-                          vertical: 4,
-                        ),
-                        leading: Icon(
-                          _icon(n.kind),
-                          color: n.kind.contains('blocker')
-                              ? C.warning
-                              : C.icon,
-                        ),
-                        title: Text(n.title, style: T.bodyStrong),
-                        subtitle: Text(
-                          '${n.body}\n${relativeTime(n.createdAt)}',
-                          style: T.small,
-                        ),
-                        isThreeLine: true,
-                        trailing: n.isRead
-                            ? null
-                            : Semantics(
-                                label: 'Belum dibaca',
-                                child: Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: const BoxDecoration(
-                                    color: C.primary,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                              ),
-                        onTap: () => _open(n),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+            ..._grouped(p.items),
         ],
       ),
     );
+  }
+
+  List<Widget> _grouped(List<AppNotification> items) {
+    final sorted = List.of(items)
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final groups = <String, List<AppNotification>>{};
+    for (final n in sorted) {
+      final d = daysFromToday(n.createdAt);
+      final label = d == 0
+          ? 'Hari ini'
+          : (d == -1 ? 'Kemarin' : longDate(n.createdAt));
+      groups.putIfAbsent(label, () => []).add(n);
+    }
+    return [
+      for (final entry in groups.entries) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: S.s2, bottom: S.s2),
+          child: Text(
+            entry.key,
+            style: T.smallStrong.copyWith(color: C.textSecondary),
+          ),
+        ),
+        Container(
+          clipBehavior: Clip.antiAlias,
+          margin: const EdgeInsets.only(bottom: S.s4),
+          decoration: BoxDecoration(
+            color: C.surface,
+            borderRadius: BorderRadius.circular(S.rLg),
+            border: Border.all(color: C.border),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              children: [
+                for (final n in entry.value)
+                  ListTile(
+                    tileColor: n.isRead ? null : C.accentSubtle,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: S.s4,
+                      vertical: 4,
+                    ),
+                    leading: Icon(
+                      _icon(n.kind),
+                      color: n.kind.contains('blocker') ? C.warning : C.icon,
+                    ),
+                    title: Text(n.title, style: T.bodyStrong),
+                    subtitle: Text(
+                      '${n.body}\n${relativeTime(n.createdAt)}',
+                      style: T.small,
+                    ),
+                    isThreeLine: true,
+                    trailing: n.isRead
+                        ? null
+                        : Semantics(
+                            label: 'Belum dibaca',
+                            child: Container(
+                              width: 8,
+                              height: 8,
+                              decoration: const BoxDecoration(
+                                color: C.primary,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                    onTap: () => _open(n),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ];
   }
 }
