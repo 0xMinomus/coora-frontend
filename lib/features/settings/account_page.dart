@@ -119,7 +119,7 @@ class _AccountPageState extends State<AccountPage> {
     final u = AppScope.of(context).session.user;
     final compact = isCompact(context);
     return SingleChildScrollView(
-      padding: EdgeInsets.all(compact ? S.s4 : S.s7),
+      padding: pagePadding(context),
       child: Align(
         alignment: Alignment.topLeft,
         child: ConstrainedBox(

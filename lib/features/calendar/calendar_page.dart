@@ -397,10 +397,14 @@ class _ViewBtn extends StatelessWidget {
     onPressed: onTap,
     style: ButtonStyle(
       minimumSize: const WidgetStatePropertyAll(Size(0, 32)),
-      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 12),
+      ),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       backgroundColor: WidgetStatePropertyAll(active ? C.surface : C.clear),
-      foregroundColor: WidgetStatePropertyAll(active ? C.text : C.textSecondary),
+      foregroundColor: WidgetStatePropertyAll(
+        active ? C.text : C.textSecondary,
+      ),
       textStyle: WidgetStatePropertyAll(T.smallStrong),
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
@@ -435,8 +439,21 @@ class _Grid extends StatefulWidget {
 }
 
 class _GridState extends State<_Grid> {
-  final _scroll = ScrollController(initialScrollOffset: _hourHeight);
+  // Dibuka dekat jadwal pertama minggu ini supaya grid tidak tampak kosong.
+  late final _scroll = ScrollController(initialScrollOffset: _firstOffset());
   final _viewport = GlobalKey();
+
+  double _firstOffset() {
+    final end = widget.start.add(const Duration(days: 7));
+    final hours = widget.items
+        .where(
+          (s) => !s.startsAt.isBefore(widget.start) && s.startsAt.isBefore(end),
+        )
+        .map((s) => s.startsAt.hour);
+    if (hours.isEmpty) return _hourHeight;
+    final first = hours.reduce((a, b) => a < b ? a : b);
+    return ((first - _startHour - 1) * _hourHeight).clamp(0, double.infinity);
+  }
 
   Timer? _autoScroll;
   double? _pointerY;
@@ -542,7 +559,7 @@ class _GridState extends State<_Grid> {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: C.surface,
-        borderRadius: BorderRadius.circular(S.rMd),
+        borderRadius: BorderRadius.circular(S.rLg),
         border: Border.all(color: C.border),
       ),
       child: Column(
@@ -859,7 +876,22 @@ class _DayColumn extends StatelessWidget {
                   top: y(now),
                   left: 0,
                   right: 0,
-                  child: Container(height: 2, color: C.danger),
+                  child: Transform.translate(
+                    offset: const Offset(0, -3),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: C.danger,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        Expanded(child: Container(height: 2, color: C.danger)),
+                      ],
+                    ),
+                  ),
                 ),
             ],
           ),
@@ -1018,20 +1050,17 @@ class _Block extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: Material(
-        color: pal.bg,
-        borderRadius: BorderRadius.circular(6),
+        color: pal.meta,
+        borderRadius: BorderRadius.circular(S.rSm),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           mouseCursor: draggable
               ? SystemMouseCursors.grab
               : SystemMouseCursors.click,
-          hoverColor: pal.border.withValues(alpha: .12),
+          hoverColor: Colors.white.withValues(alpha: .14),
           child: Container(
-            decoration: BoxDecoration(
-              border: Border(left: BorderSide(color: pal.border, width: 3)),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1039,7 +1068,10 @@ class _Block extends StatelessWidget {
                   child: Text(
                     s.title,
                     overflow: TextOverflow.ellipsis,
-                    style: T.smallStrong.copyWith(fontSize: 12, color: pal.title),
+                    style: T.smallStrong.copyWith(
+                      fontSize: 12,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
                 Flexible(
@@ -1047,7 +1079,7 @@ class _Block extends StatelessWidget {
                     '${hhmm(s.startsAt)}-${hhmm(s.endsAt)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: T.small.copyWith(fontSize: 11, color: pal.meta),
+                    style: T.small.copyWith(fontSize: 11, color: Colors.white),
                   ),
                 ),
               ],
@@ -1088,7 +1120,7 @@ class _MonthGrid extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: C.surface,
-        borderRadius: BorderRadius.circular(S.rMd),
+        borderRadius: BorderRadius.circular(S.rLg),
         border: Border.all(color: C.border),
       ),
       child: Column(
@@ -1117,7 +1149,8 @@ class _MonthGrid extends StatelessWidget {
                           Expanded(
                             child: _MonthCell(
                               day: cells[row * 7 + col],
-                              inMonth: cells[row * 7 + col].month == month.month,
+                              inMonth:
+                                  cells[row * 7 + col].month == month.month,
                               isToday: _sameDay(cells[row * 7 + col], now),
                               schedules: items
                                   .where(
@@ -1647,7 +1680,9 @@ class _MyCalendarPageState extends State<MyCalendarPage> {
   @override
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
-    return Loader<({List<WorkspaceSummary> workspaces, List<(Schedule, String)> items})>(
+    return Loader<
+      ({List<WorkspaceSummary> workspaces, List<(Schedule, String)> items})
+    >(
       cacheKey: 'my-calendar-v2',
       enter: true,
       load: () async {
@@ -1659,11 +1694,12 @@ class _MyCalendarPageState extends State<MyCalendarPage> {
           }),
         );
         final now = DateTime.now();
-        final sorted = lists
-            .expand((e) => e)
-            .where((e) => e.$1.endsAt.isAfter(now))
-            .toList()
-          ..sort((a, b) => a.$1.startsAt.compareTo(b.$1.startsAt));
+        final sorted =
+            lists
+                .expand((e) => e)
+                .where((e) => e.$1.endsAt.isAfter(now))
+                .toList()
+              ..sort((a, b) => a.$1.startsAt.compareTo(b.$1.startsAt));
         return (workspaces: home.workspaces, items: sorted);
       },
       builder: (context, data, _) {
@@ -1671,16 +1707,13 @@ class _MyCalendarPageState extends State<MyCalendarPage> {
             ? data.items
             : data.items.where((e) => e.$1.workspaceId == _wsId).toList();
         return SingleChildScrollView(
-          padding: EdgeInsets.all(isCompact(context) ? S.s4 : S.s7),
+          padding: pagePadding(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Semantics(
                 header: true,
-                child: Text(
-                  'Kalender saya',
-                  style: isCompact(context) ? T.title : T.display,
-                ),
+                child: Text('Kalender saya', style: T.title),
               ),
               const SizedBox(height: S.s2),
               Text(

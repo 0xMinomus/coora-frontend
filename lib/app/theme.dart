@@ -7,12 +7,15 @@ abstract final class C {
   /// hitam tanpa alpha, sehingga transisi ke sana menggelap di tengah jalan.
   static const clear = Color(0x00FFFFFF);
 
-  static const canvas = Color(0xFFF7F7F5);
+  static const canvas = Color(0xFFF4F6FB);
+
+  /// Latar area kerja; kartu putih terangkat di atasnya.
+  static const page = Color(0xFFEFF2FA);
   static const surface = Color(0xFFFFFFFF);
-  static const subtle = Color(0xFFF0F0ED);
-  static const selected = Color(0xFFE7E7E3);
+  static const subtle = Color(0xFFEDF0F7);
+  static const selected = Color(0xFFE3E7F1);
   static const inverse = Color(0xFF1B1B1A);
-  static const border = Color(0xFFDCDCD7);
+  static const border = Color(0xFFDEE2EC);
   static const borderStrong = Color(0xFF92928C);
   static const text = Color(0xFF1B1B1A);
   static const textSecondary = Color(0xFF5E5E59);
@@ -93,10 +96,8 @@ abstract final class ScheduleColors {
     ),
   ];
 
-  static SchedulePalette of(String? key) => list.firstWhere(
-    (p) => p.key == key,
-    orElse: () => list.first,
-  );
+  static SchedulePalette of(String? key) =>
+      list.firstWhere((p) => p.key == key, orElse: () => list.first);
 }
 
 abstract final class S {
@@ -109,7 +110,18 @@ abstract final class S {
   static const s7 = 48.0;
   static const rSm = 8.0;
   static const rMd = 12.0;
-  static const rLg = 20.0;
+  static const rLg = 16.0;
+}
+
+/// Kedalaman: permukaan diam memakai garis, yang terangkat memakai bayangan.
+abstract final class E {
+  static const raised = [
+    BoxShadow(color: Color(0x0F1B1B1A), blurRadius: 2, offset: Offset(0, 1)),
+    BoxShadow(color: Color(0x141B1B1A), blurRadius: 14, offset: Offset(0, 6)),
+  ];
+  static const thumb = [
+    BoxShadow(color: Color(0x1F1B1B1A), blurRadius: 3, offset: Offset(0, 1)),
+  ];
 }
 
 abstract final class T {
@@ -126,6 +138,7 @@ abstract final class T {
   static final display = _b(40, FontWeight.w500, 1.1, -1.2);
   static final title = _b(30, FontWeight.w500, 1.15, -.75);
   static final heading = _b(20, FontWeight.w500, 1.25, -.3);
+  static final section = _b(16, FontWeight.w500, 1.3, -.16);
   static final body = _b(15, FontWeight.w400, 1.45);
   static final bodyStrong = _b(15, FontWeight.w500, 1.4);
   static final small = _b(
@@ -134,6 +147,12 @@ abstract final class T {
     1.4,
   ).copyWith(color: C.textSecondary);
   static final smallStrong = _b(13, FontWeight.w500, 1.4);
+  static final stat = _b(
+    26,
+    FontWeight.w500,
+    1.15,
+    -.6,
+  ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 }
 
 ThemeData buildTheme() {
@@ -159,6 +178,16 @@ ThemeData buildTheme() {
       displayColor: C.text,
     ),
     dividerColor: C.border,
+    scrollbarTheme: ScrollbarThemeData(
+      thickness: const WidgetStatePropertyAll(6),
+      radius: const Radius.circular(3),
+      thumbColor: WidgetStateProperty.resolveWith(
+        (s) =>
+            s.contains(WidgetState.hovered) || s.contains(WidgetState.dragged)
+            ? C.borderStrong
+            : C.border,
+      ),
+    ),
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: C.text,
       selectionColor: C.accentDefault.withValues(alpha: .6),

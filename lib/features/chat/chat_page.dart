@@ -9,6 +9,7 @@ import '../../app/theme.dart';
 import '../../core/api.dart';
 import '../../core/models.dart';
 import '../../core/realtime.dart';
+import '../../shared/blocks.dart';
 import '../../shared/ui.dart';
 import '../workspace/workspace_frame.dart';
 
@@ -304,7 +305,8 @@ class _ChatState extends State<_Chat> {
       list = StateView(
         icon: Icons.chat_bubble_outline,
         title: 'Belum ada pesan',
-        body: 'Sapa kelompokmu. Pesan hanya terlihat oleh anggota ${widget.w.name}.',
+        body:
+            'Sapa kelompokmu. Pesan hanya terlihat oleh anggota ${widget.w.name}.',
         action: Wrap(
           spacing: S.s2,
           runSpacing: S.s2,
@@ -339,7 +341,32 @@ class _ChatState extends State<_Chat> {
         border: Border.all(color: C.border),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Container(
+            height: 56,
+            padding: const EdgeInsets.symmetric(horizontal: S.s4),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: C.border)),
+            ),
+            child: Row(
+              children: [
+                WorkspaceMark(widget.w.name, size: 28),
+                const SizedBox(width: S.s2),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      'Chat kelompok',
+                      style: T.section,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+                Text('${widget.members.length} anggota', style: T.small),
+              ],
+            ),
+          ),
           Expanded(child: _loading ? list : PageEnter(child: list)),
           Container(
             padding: const EdgeInsets.all(S.s3),
@@ -369,12 +396,30 @@ class _ChatState extends State<_Chat> {
                       style: T.body,
                       decoration: InputDecoration(
                         hintText: 'Tulis pesan untuk ${widget.w.name}',
+                        hintMaxLines: 1,
+                        fillColor: C.canvas,
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(S.rMd),
+                          borderSide: const BorderSide(color: C.border),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(S.rMd),
+                          borderSide: const BorderSide(
+                            color: C.primary,
+                            width: 2,
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
                 const SizedBox(width: S.s2),
-                Btn('Kirim', kind: BtnKind.primary, onPressed: _send),
+                Btn(
+                  'Kirim',
+                  kind: BtnKind.primary,
+                  icon: Icons.send_rounded,
+                  onPressed: _send,
+                ),
               ],
             ),
           ),
@@ -392,63 +437,71 @@ class _ChatState extends State<_Chat> {
           width: 260,
           child: ListView(
             children: [
-              Panel(
-                padding: S.s4,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('Voice room', style: T.bodyStrong),
-                    const SizedBox(height: S.s1),
-                    Text(
-                      'Diskusi cepat tanpa merekam audio.',
-                      style: T.small,
-                    ),
-                    const SizedBox(height: S.s3),
-                    Btn(
-                      'Gabung voice',
-                      icon: Icons.mic_none,
-                      onPressed: () => context.go('/w/${widget.w.id}/voice'),
-                    ),
-                  ],
+              SectionCard(
+                title: 'Voice room',
+                child: Padding(
+                  padding: const EdgeInsets.all(S.s4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Diskusi cepat tanpa merekam audio.',
+                        style: T.small,
+                      ),
+                      const SizedBox(height: S.s3),
+                      Btn(
+                        'Gabung voice',
+                        icon: Icons.mic_none,
+                        onPressed: () => context.go('/w/${widget.w.id}/voice'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: S.s3),
-              Panel(
-                padding: S.s4,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Anggota · ${widget.members.length}', style: T.bodyStrong),
-                    const SizedBox(height: S.s3),
-                    for (final m in widget.members)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: S.s2),
-                        child: Row(
-                          children: [
-                            Avatar(m.displayName, size: 28),
-                            const SizedBox(width: S.s2),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    m.userId == _me
-                                        ? '${m.displayName} (kamu)'
-                                        : m.displayName,
-                                    style: T.smallStrong,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  Text(
-                                    m.role == 'owner' ? 'Koordinator' : 'Anggota',
-                                    style: T.small.copyWith(fontSize: 12),
-                                  ),
-                                ],
+              SectionCard(
+                title: 'Anggota',
+                count: widget.members.length,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: S.s4,
+                    vertical: S.s3,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final m in widget.members)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          child: Row(
+                            children: [
+                              Avatar(m.displayName, size: 30),
+                              const SizedBox(width: S.s2),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      m.userId == _me
+                                          ? '${m.displayName} (kamu)'
+                                          : m.displayName,
+                                      style: T.smallStrong,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Text(
+                                      m.role == 'owner'
+                                          ? 'Koordinator'
+                                          : 'Anggota',
+                                      style: T.small.copyWith(fontSize: 12),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -469,7 +522,19 @@ class _DayChip extends StatelessWidget {
     final label = n == 0 ? 'Hari ini' : (n == -1 ? 'Kemarin' : longDate(d));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: S.s3),
-      child: Center(child: Chip2(label)),
+      child: Row(
+        children: [
+          const Expanded(child: Divider(height: 1)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: S.s3),
+            child: Text(
+              label,
+              style: T.smallStrong.copyWith(color: C.textSecondary),
+            ),
+          ),
+          const Expanded(child: Divider(height: 1)),
+        ],
+      ),
     );
   }
 }
@@ -493,7 +558,12 @@ class _Bubble extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: mine ? C.primary : C.subtle,
-        borderRadius: BorderRadius.circular(S.rMd),
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(S.rMd),
+          topRight: const Radius.circular(S.rMd),
+          bottomLeft: Radius.circular(mine ? S.rMd : 4),
+          bottomRight: Radius.circular(mine ? 4 : S.rMd),
+        ),
       ),
       child: SelectableText(
         m.content,
