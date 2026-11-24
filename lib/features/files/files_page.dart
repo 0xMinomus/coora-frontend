@@ -218,7 +218,11 @@ class _FilesState extends State<_Files> {
                 runSpacing: S.s2,
                 alignment: WrapAlignment.center,
                 children: [
-                  Btn('Buat file baru', kind: BtnKind.primary, onPressed: _create),
+                  Btn(
+                    'Buat file baru',
+                    kind: BtnKind.primary,
+                    onPressed: _create,
+                  ),
                   Btn('Tautkan file', onPressed: _link),
                 ],
               ),
@@ -319,7 +323,7 @@ class _FilesState extends State<_Files> {
                             ),
                             Text(
                               _full
-                                  ? '${f.typeLabel} · Esc untuk keluar dari layar penuh'
+                                  ? '${f.typeLabel}. Tekan Esc untuk keluar dari layar penuh.'
                                   : f.typeLabel,
                               style: T.small,
                             ),
@@ -505,6 +509,11 @@ class _CreateFileState extends State<_CreateFile> {
         DropdownButtonFormField<String>(
           initialValue: _type,
           style: T.body,
+          dropdownColor: C.surface,
+          borderRadius: BorderRadius.circular(S.rMd),
+          elevation: 2,
+          menuMaxHeight: 320,
+          icon: const Icon(Icons.expand_more, size: 20, color: C.icon),
           items: const [
             DropdownMenuItem(value: 'doc', child: Text('Google Docs')),
             DropdownMenuItem(value: 'sheet', child: Text('Google Sheets')),

@@ -131,6 +131,7 @@ class OverviewPage extends StatelessWidget {
             SectionCard(
               title: 'Butuh perhatian',
               count: d.blockers.isEmpty ? null : d.blockers.length,
+              alert: true,
               child: d.blockers.isEmpty
                   ? const EmptyNote(
                       icon: Icons.check,
@@ -166,7 +167,7 @@ class OverviewPage extends StatelessWidget {
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                           Text(
-                                            '${b.authorName} · ${b.taskTitle} · ${relativeTime(b.createdAt)}',
+                                            '${b.authorName} di ${b.taskTitle}, ${relativeTime(b.createdAt)}',
                                             style: T.small,
                                             overflow: TextOverflow.ellipsis,
                                           ),

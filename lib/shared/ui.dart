@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/theme.dart';
 import '../core/api.dart';
@@ -12,10 +13,59 @@ import '../core/page_cache.dart';
 
 bool isCompact(BuildContext c) => MediaQuery.sizeOf(c).width < 900;
 
+/// Preferensi tampilan yang disimpan di browser dan berlaku seketika.
+abstract final class Prefs {
+  static const minSidebar = 224.0;
+  static const maxSidebar = 380.0;
+  static const _kReduce = 'coora.pref.reduce_motion';
+  static const _kHidden = 'coora.pref.sidebar_hidden';
+  static const _kWidth = 'coora.pref.sidebar_width';
+
+  static final reduceMotion = ValueNotifier(false);
+  static final sidebarHidden = ValueNotifier(false);
+  static final sidebarWidth = ValueNotifier(272.0);
+  static SharedPreferences? _store;
+
+  static Future<void> load() async {
+    final p = _store = await SharedPreferences.getInstance();
+    reduceMotion.value = p.getBool(_kReduce) ?? false;
+    sidebarHidden.value = p.getBool(_kHidden) ?? false;
+    sidebarWidth.value = (p.getDouble(_kWidth) ?? 272).clamp(
+      minSidebar,
+      maxSidebar,
+    );
+  }
+
+  static void setReduceMotion(bool v) {
+    reduceMotion.value = v;
+    _store?.setBool(_kReduce, v);
+  }
+
+  static void setSidebarHidden(bool v) {
+    sidebarHidden.value = v;
+    _store?.setBool(_kHidden, v);
+  }
+
+  static void saveSidebarWidth() =>
+      _store?.setDouble(_kWidth, sidebarWidth.value);
+}
+
+/// Ruang yang dipakai navigasi kiri, supaya isi halaman tetap di tengah area kerja.
+class SidebarSpace extends InheritedWidget {
+  const SidebarSpace({super.key, required this.width, required super.child});
+  final double width;
+
+  static double of(BuildContext c) =>
+      c.dependOnInheritedWidgetOfExactType<SidebarSpace>()?.width ?? 296;
+
+  @override
+  bool updateShouldNotify(SidebarSpace old) => old.width != width;
+}
+
 /// Padding halaman; di layar lebar isi berhenti di 1240px dan tetap di tengah.
 EdgeInsets pagePadding(BuildContext c) {
   if (isCompact(c)) return const EdgeInsets.all(S.s4);
-  final area = MediaQuery.sizeOf(c).width - 286;
+  final area = MediaQuery.sizeOf(c).width - SidebarSpace.of(c);
   final side = math.max(S.s6, (area - 1240) / 2);
   return EdgeInsets.fromLTRB(side, S.s6, side, S.s6);
 }
@@ -929,15 +979,18 @@ class PanelHead extends StatelessWidget {
 }
 
 class CountPill extends StatelessWidget {
-  const CountPill(this.count, {super.key});
+  const CountPill(this.count, {super.key, this.alert = false});
   final int count;
+
+  /// Merah untuk angka yang perlu ditindaklanjuti.
+  final bool alert;
 
   @override
   Widget build(BuildContext context) => Container(
     constraints: const BoxConstraints(minWidth: 22),
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
     decoration: BoxDecoration(
-      color: C.selected,
+      color: alert ? C.danger : C.selected,
       borderRadius: BorderRadius.circular(6),
     ),
     // Center dengan faktor 1 agar pil tidak melar mengikuti tinggi baris.
@@ -948,9 +1001,68 @@ class CountPill extends StatelessWidget {
         '$count',
         style: T.smallStrong.copyWith(
           fontSize: 12,
-          color: C.textSecondary,
+          color: alert ? Colors.white : C.textSecondary,
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
+      ),
+    ),
+  );
+}
+
+/// Pilihan tunggal berbentuk pil. Keadaan terpilih memakai warna utama.
+class ChoicePill extends StatelessWidget {
+  const ChoicePill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.leading,
+  });
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: selected,
+    button: true,
+    child: TextButton(
+      onPressed: onTap,
+      style: ButtonStyle(
+        minimumSize: WidgetStatePropertyAll(
+          Size(0, isCompact(context) ? 44 : 36),
+        ),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 14),
+        ),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        animationDuration: const Duration(milliseconds: 120),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (s) => selected
+              ? (s.contains(WidgetState.hovered) ? C.primaryHover : C.primary)
+              : (s.contains(WidgetState.hovered) ? C.subtle : C.surface),
+        ),
+        foregroundColor: WidgetStatePropertyAll(
+          selected ? Colors.white : C.text,
+        ),
+        overlayColor: const WidgetStatePropertyAll(C.clear),
+        textStyle: WidgetStatePropertyAll(T.smallStrong.copyWith(fontSize: 14)),
+        shape: WidgetStateProperty.resolveWith(
+          (s) => RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(S.rSm),
+            side: showFocusRing(s)
+                ? const BorderSide(color: C.text, width: 2)
+                : BorderSide(color: selected ? C.primary : C.border),
+          ),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (leading != null) ...[leading!, const SizedBox(width: 6)],
+          Text(label),
+        ],
       ),
     ),
   );
@@ -961,12 +1073,14 @@ class SegmentedTabs extends StatefulWidget {
   const SegmentedTabs({
     super.key,
     required this.labels,
-    required this.counts,
+    this.counts,
     required this.selected,
     required this.onSelect,
   });
   final List<String> labels;
-  final List<int> counts;
+
+  /// Angka di samping label. Kosongkan atau isi null untuk menyembunyikan.
+  final List<int?>? counts;
   final int selected;
   final ValueChanged<int> onSelect;
 
@@ -976,7 +1090,7 @@ class SegmentedTabs extends StatefulWidget {
 
 class _SegmentedTabsState extends State<SegmentedTabs> {
   final _stack = GlobalKey();
-  late final _keys = [for (final _ in widget.labels) GlobalKey()];
+  late var _keys = [for (final _ in widget.labels) GlobalKey()];
   Rect? _thumb;
 
   @override
@@ -988,11 +1102,14 @@ class _SegmentedTabsState extends State<SegmentedTabs> {
   @override
   void didUpdateWidget(SegmentedTabs old) {
     super.didUpdateWidget(old);
+    if (old.labels.length != widget.labels.length) {
+      _keys = [for (final _ in widget.labels) GlobalKey()];
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
   }
 
   void _measure() {
-    if (!mounted) return;
+    if (!mounted || widget.selected >= _keys.length) return;
     final host = _stack.currentContext?.findRenderObject() as RenderBox?;
     final tab =
         _keys[widget.selected].currentContext?.findRenderObject() as RenderBox?;
@@ -1007,8 +1124,9 @@ class _SegmentedTabsState extends State<SegmentedTabs> {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: C.subtle,
+        color: C.surface,
         borderRadius: BorderRadius.circular(S.rSm + 2),
+        border: Border.all(color: C.border),
       ),
       child: Stack(
         key: _stack,
@@ -1025,9 +1143,8 @@ class _SegmentedTabsState extends State<SegmentedTabs> {
               curve: kEaseOut,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: C.surface,
+                  color: C.primary,
                   borderRadius: BorderRadius.circular(S.rSm),
-                  boxShadow: E.thumb,
                 ),
               ),
             ),
@@ -1048,13 +1165,21 @@ class _SegmentedTabsState extends State<SegmentedTabs> {
                         EdgeInsets.symmetric(horizontal: 12),
                       ),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      overlayColor: const WidgetStatePropertyAll(C.clear),
-                      foregroundColor: WidgetStateProperty.resolveWith(
-                        (s) =>
-                            i == widget.selected ||
-                                s.contains(WidgetState.hovered)
-                            ? C.text
-                            : C.textSecondary,
+                      // Tab terpilih memakai biru penuh, juga saat disorot, supaya tidak tertutup lapisan terang.
+                      backgroundColor: WidgetStateProperty.resolveWith(
+                        (s) => i == widget.selected && _thumb == null
+                            ? C.primary
+                            : C.clear,
+                      ),
+                      overlayColor: WidgetStateProperty.resolveWith(
+                        (s) => !s.contains(WidgetState.hovered)
+                            ? C.clear
+                            : (i == widget.selected
+                                  ? C.primaryHover
+                                  : C.subtle),
+                      ),
+                      foregroundColor: WidgetStatePropertyAll(
+                        i == widget.selected ? Colors.white : C.text,
                       ),
                       textStyle: WidgetStatePropertyAll(
                         T.smallStrong.copyWith(fontSize: 14),
@@ -1072,13 +1197,21 @@ class _SegmentedTabsState extends State<SegmentedTabs> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(label),
-                        const SizedBox(width: 6),
-                        Text(
-                          '${widget.counts[i]}',
-                          style: T.small.copyWith(
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                        if (widget.counts?.elementAtOrNull(i)
+                            case final n?) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            '$n',
+                            style: T.small.copyWith(
+                              color: i == widget.selected
+                                  ? Colors.white
+                                  : C.textSecondary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -1239,12 +1372,14 @@ class FieldLabel extends StatelessWidget {
 }
 
 class CooraLogo extends StatelessWidget {
-  const CooraLogo({super.key});
+  const CooraLogo({super.key, this.onTap});
+
+  /// Bila diisi, logo menjadi tombol ke Beranda.
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: 'Coora',
-    child: ExcludeSemantics(
+  Widget build(BuildContext context) {
+    final mark = ExcludeSemantics(
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1265,8 +1400,27 @@ class CooraLogo extends StatelessWidget {
           Text('Coora', style: T.heading),
         ],
       ),
-    ),
-  );
+    );
+    if (onTap == null) return Semantics(label: 'Coora', child: mark);
+    return Semantics(
+      button: true,
+      label: 'Coora, ke Beranda',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(S.rSm),
+          hoverColor: C.subtle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            child: mark,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Dialog dengan judul, isi, dan tombol tutup; Esc menutup bawaan showDialog.

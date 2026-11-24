@@ -170,6 +170,8 @@ ThemeData buildTheme() {
     scaffoldBackgroundColor: C.canvas,
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
+    hoverColor: C.subtle,
+    focusColor: C.accentSubtle,
   );
   return base.copyWith(
     textTheme: base.textTheme.apply(

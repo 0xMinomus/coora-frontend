@@ -13,10 +13,9 @@ class WorkspaceHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final compact = isCompact(context);
-    final sub = [
-      if (w.description.isNotEmpty) w.description,
-      '${members.length} anggota',
-    ].join(' · ');
+    final sub = w.description.isEmpty
+        ? '${members.length} anggota'
+        : '${w.description} (${members.length} anggota)';
     final shown = members.take(3).toList();
     return Row(
       children: [

@@ -570,7 +570,7 @@ class _Bubble extends StatelessWidget {
         style: T.body.copyWith(color: mine ? Colors.white : C.text),
       ),
     );
-    final meta = '${hhmm(m.createdAt)}${m.editedAt != null ? ' · diedit' : ''}';
+    final meta = '${hhmm(m.createdAt)}${m.editedAt != null ? ', diedit' : ''}';
     return Padding(
       padding: EdgeInsets.only(top: showName ? S.s3 : S.s1),
       child: Row(

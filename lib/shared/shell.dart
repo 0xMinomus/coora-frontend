@@ -10,6 +10,9 @@ import '../features/voice/voice_controller.dart';
 import '../features/workspace/dialogs.dart';
 import 'ui.dart';
 
+const _railWidth = 64.0;
+const _gutter = 12.0;
+
 /// Kerangka aplikasi: satu navigasi di kiri, fitur workspace jadi submenunya.
 class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.location, required this.child});
@@ -22,6 +25,8 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   final _scaffold = GlobalKey<ScaffoldState>();
+  bool _searchOpen = false;
+  bool _resizing = false;
 
   @override
   void didChangeDependencies() {
@@ -31,8 +36,6 @@ class _AppShellState extends State<AppShell> {
       home.refresh().catchError((_) => HomeData.fromJson(const {}));
     }
   }
-
-  bool _searchOpen = false;
 
   @override
   void initState() {
@@ -68,16 +71,14 @@ class _AppShellState extends State<AppShell> {
     _searchOpen = false;
   }
 
+  void _go(String path) {
+    if (isCompact(context)) _scaffold.currentState?.closeDrawer();
+    context.go(path);
+  }
+
   @override
   Widget build(BuildContext context) {
     final compact = isCompact(context);
-    final sidebar = _Sidebar(
-      location: widget.location,
-      onSearch: _openSearch,
-      onNavigate: () {
-        if (compact) _scaffold.currentState?.closeDrawer();
-      },
-    );
 
     final body = Column(
       children: [
@@ -88,63 +89,179 @@ class _AppShellState extends State<AppShell> {
       ],
     );
 
-    final Widget shell = compact
-        ? Scaffold(
-            key: _scaffold,
-            backgroundColor: C.page,
-            drawer: Drawer(
-              backgroundColor: C.canvas,
-              width: 300,
-              shape: const RoundedRectangleBorder(),
-              child: SafeArea(child: sidebar),
+    if (compact) {
+      return Scaffold(
+        key: _scaffold,
+        backgroundColor: C.page,
+        drawer: Drawer(
+          backgroundColor: C.canvas,
+          width: 300,
+          shape: const RoundedRectangleBorder(),
+          child: SafeArea(
+            child: _Sidebar(
+              location: widget.location,
+              onSearch: _openSearch,
+              onGo: _go,
             ),
-            appBar: AppBar(
-              backgroundColor: C.surface,
-              surfaceTintColor: Colors.transparent,
-              elevation: 0,
-              scrolledUnderElevation: 0,
-              shape: const Border(bottom: BorderSide(color: C.border)),
-              leading: IconBtn(
-                Icons.menu,
-                label: 'Buka menu',
-                onTap: () => _scaffold.currentState?.openDrawer(),
-              ),
-              titleSpacing: 0,
-              title: const CooraLogo(),
-              actions: [
-                IconBtn(
-                  Icons.search,
-                  label: 'Cari di Coora',
-                  onTap: _openSearch,
+          ),
+        ),
+        appBar: AppBar(
+          backgroundColor: C.surface,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          shape: const Border(bottom: BorderSide(color: C.border)),
+          leading: IconBtn(
+            Icons.menu,
+            label: 'Buka menu',
+            onTap: () => _scaffold.currentState?.openDrawer(),
+          ),
+          titleSpacing: 0,
+          title: CooraLogo(onTap: () => _go('/')),
+          actions: [
+            IconBtn(Icons.search, label: 'Cari di Coora', onTap: _openSearch),
+            const SizedBox(width: S.s1),
+          ],
+        ),
+        body: SafeArea(top: false, child: SidebarSpace(width: 0, child: body)),
+      );
+    }
+
+    return ListenableBuilder(
+      listenable: Listenable.merge([Prefs.sidebarHidden, Prefs.sidebarWidth]),
+      builder: (context, _) {
+        final hidden = Prefs.sidebarHidden.value;
+        final width = Prefs.sidebarWidth.value;
+        final nav = hidden
+            ? _Rail(
+                location: widget.location,
+                onSearch: _openSearch,
+                onGo: _go,
+                onShow: () => Prefs.setSidebarHidden(false),
+              )
+            : _Sidebar(
+                location: widget.location,
+                onSearch: _openSearch,
+                onGo: _go,
+                onHide: () => Prefs.setSidebarHidden(true),
+              );
+        final navWidth = hidden ? _railWidth : width;
+        return Scaffold(
+          backgroundColor: C.canvas,
+          body: Row(
+            children: [
+              AnimatedContainer(
+                duration: _resizing || MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                curve: kEaseOut,
+                width: navWidth,
+                child: ClipRect(
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    minWidth: navWidth,
+                    maxWidth: navWidth,
+                    child: nav,
+                  ),
                 ),
-                const SizedBox(width: S.s1),
-              ],
-            ),
-            body: SafeArea(top: false, child: body),
-          )
-        : Scaffold(
-            backgroundColor: C.canvas,
-            body: Row(
-              children: [
-                SizedBox(width: 272, child: sidebar),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(0, 12, 12, 12),
-                    child: Container(
-                      clipBehavior: Clip.antiAlias,
-                      decoration: BoxDecoration(
-                        color: C.page,
-                        borderRadius: BorderRadius.circular(S.rLg),
-                      ),
+              ),
+              _ResizeHandle(
+                enabled: !hidden,
+                onStart: () => setState(() => _resizing = true),
+                onDrag: (dx) =>
+                    Prefs.sidebarWidth.value = (Prefs.sidebarWidth.value + dx)
+                        .clamp(Prefs.minSidebar, Prefs.maxSidebar),
+                onEnd: () {
+                  setState(() => _resizing = false);
+                  Prefs.saveSidebarWidth();
+                },
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    0,
+                    _gutter,
+                    _gutter,
+                    _gutter,
+                  ),
+                  child: Container(
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: C.page,
+                      borderRadius: BorderRadius.circular(S.rLg),
+                    ),
+                    child: SidebarSpace(
+                      width: navWidth + _gutter * 2,
                       child: body,
                     ),
                   ),
                 ),
-              ],
-            ),
-          );
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
 
-    return shell;
+/// Batas sidebar yang bisa ditarik untuk mengubah lebar.
+class _ResizeHandle extends StatefulWidget {
+  const _ResizeHandle({
+    required this.enabled,
+    required this.onStart,
+    required this.onDrag,
+    required this.onEnd,
+  });
+  final bool enabled;
+  final VoidCallback onStart, onEnd;
+  final ValueChanged<double> onDrag;
+
+  @override
+  State<_ResizeHandle> createState() => _ResizeHandleState();
+}
+
+class _ResizeHandleState extends State<_ResizeHandle> {
+  bool _hover = false, _dragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return const SizedBox(width: _gutter);
+    final lit = _hover || _dragging;
+    return Semantics(
+      label: 'Ubah lebar sidebar',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) {
+            setState(() => _dragging = true);
+            widget.onStart();
+          },
+          onHorizontalDragUpdate: (d) => widget.onDrag(d.delta.dx),
+          onHorizontalDragEnd: (_) {
+            setState(() => _dragging = false);
+            widget.onEnd();
+          },
+          child: SizedBox(
+            width: _gutter,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                width: lit ? 3 : 1,
+                margin: const EdgeInsets.symmetric(vertical: 24),
+                decoration: BoxDecoration(
+                  color: lit ? C.primary : C.clear,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -164,26 +281,59 @@ class _DemoBanner extends StatelessWidget {
   );
 }
 
-class _Sidebar extends StatelessWidget {
+bool _sameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
+/// Agenda hari ini dari jadwal dan tenggat tugas, untuk penanda di menu.
+int _todayCount(HomeData? d, {String? workspaceId}) {
+  if (d == null) return 0;
+  final now = DateTime.now();
+  return d.schedules
+          .where(
+            (s) =>
+                _sameDay(s.startsAt, now) &&
+                (workspaceId == null || s.workspaceId == workspaceId),
+          )
+          .length +
+      d.myTasks
+          .where(
+            (t) =>
+                t.dueAt != null &&
+                _sameDay(t.dueAt!, now) &&
+                (workspaceId == null || t.workspaceId == workspaceId),
+          )
+          .length;
+}
+
+class _Sidebar extends StatefulWidget {
   const _Sidebar({
     required this.location,
     required this.onSearch,
-    required this.onNavigate,
+    required this.onGo,
+    this.onHide,
   });
   final String location;
-  final VoidCallback onSearch, onNavigate;
+  final VoidCallback onSearch;
+  final ValueChanged<String> onGo;
+  final VoidCallback? onHide;
 
-  void _go(BuildContext c, String path) {
-    onNavigate();
-    c.go(path);
-  }
+  @override
+  State<_Sidebar> createState() => _SidebarState();
+}
+
+class _SidebarState extends State<_Sidebar> {
+  /// Workspace yang dibuka atau ditutup manual, menimpa keadaan bawaan.
+  final _toggled = <String, bool>{};
+  bool _listOpen = true;
 
   @override
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
+    final location = widget.location;
     final seg = Uri.parse(location).pathSegments;
     final openId = seg.length >= 2 && seg[0] == 'w' ? seg[1] : null;
     final sub = seg.length >= 3 ? seg[2] : '';
+    final go = widget.onGo;
 
     return Semantics(
       container: true,
@@ -194,17 +344,29 @@ class _Sidebar extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(8, 8, 8, 12),
-              child: Align(alignment: Alignment.centerLeft, child: CooraLogo()),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 0, 10),
+              child: Row(
+                children: [
+                  CooraLogo(onTap: () => go('/')),
+                  const Spacer(),
+                  if (widget.onHide != null)
+                    IconBtn(
+                      Icons.keyboard_double_arrow_left,
+                      label: 'Sembunyikan sidebar',
+                      onTap: widget.onHide!,
+                    ),
+                ],
+              ),
             ),
-            _SearchTrigger(onTap: onSearch),
+            _SearchTrigger(onTap: widget.onSearch),
             const SizedBox(height: S.s3),
             Expanded(
               child: ListenableBuilder(
                 listenable: scope.home,
                 builder: (context, _) {
                   final data = scope.home.data;
+                  final today = _todayCount(data);
                   return ListView(
                     padding: EdgeInsets.zero,
                     children: [
@@ -212,134 +374,313 @@ class _Sidebar extends StatelessWidget {
                         icon: Icons.home_outlined,
                         label: 'Beranda',
                         active: location == '/',
-                        onTap: () => _go(context, '/'),
+                        onTap: () => go('/'),
                       ),
                       _NavItem(
                         icon: Icons.calendar_today_outlined,
                         label: 'Kalender saya',
+                        badge: today,
+                        badgeLabel: 'agenda hari ini',
                         active: location == '/kalender',
-                        onTap: () => _go(context, '/kalender'),
+                        onTap: () => go('/kalender'),
                       ),
                       _NavItem(
                         icon: Icons.notifications_none,
                         label: 'Notifikasi',
                         badge: data?.unread ?? 0,
+                        badgeLabel: 'belum dibaca',
                         active: location == '/notifikasi',
-                        onTap: () => _go(context, '/notifikasi'),
+                        onTap: () => go('/notifikasi'),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 18, 10, 6),
-                        child: Text(
-                          'Workspace',
-                          style: T.smallStrong.copyWith(color: C.textSecondary),
-                        ),
+                      _SectionToggle(
+                        label: 'Workspace',
+                        open: _listOpen,
+                        onTap: () => setState(() => _listOpen = !_listOpen),
                       ),
-                      if (data == null)
-                        const Padding(
-                          padding: EdgeInsets.all(10),
-                          child: SkeletonBar(height: 20),
-                        )
-                      else if (data.workspaces.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          child: Text('Belum ada workspace', style: T.small),
-                        ),
-                      for (final w
-                          in data?.workspaces ??
-                              const <WorkspaceSummary>[]) ...[
-                        _WorkspaceItem(
-                          w: w,
-                          open: w.id == openId,
-                          onTap: () => _go(context, '/w/${w.id}'),
-                        ),
-                        _SubMenu(
-                          open: w.id == openId,
+                      _Collapse(
+                        open: _listOpen,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            if (data == null)
+                              const Padding(
+                                padding: EdgeInsets.all(10),
+                                child: SkeletonBar(height: 20),
+                              )
+                            else if (data.workspaces.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                child: Text(
+                                  'Belum ada workspace',
+                                  style: T.small,
+                                ),
+                              ),
+                            for (final w
+                                in data?.workspaces ??
+                                    const <WorkspaceSummary>[])
+                              ..._workspace(context, w, data!, openId, sub),
                             _NavItem(
-                              indent: true,
-                              icon: Icons.space_dashboard_outlined,
-                              label: 'Ringkasan',
-                              active: sub.isEmpty,
-                              onTap: () => _go(context, '/w/${w.id}'),
-                            ),
-                            _NavItem(
-                              indent: true,
-                              icon: Icons.chat_bubble_outline,
-                              label: 'Chat',
-                              active: sub == 'chat',
-                              onTap: () => _go(context, '/w/${w.id}/chat'),
-                            ),
-                            _NavItem(
-                              indent: true,
-                              icon: Icons.check,
-                              label: 'Tugas',
-                              active: sub == 'tugas',
-                              onTap: () => _go(context, '/w/${w.id}/tugas'),
-                            ),
-                            _NavItem(
-                              indent: true,
-                              icon: Icons.calendar_today_outlined,
-                              label: 'Kalender',
-                              active: sub == 'kalender',
-                              onTap: () => _go(context, '/w/${w.id}/kalender'),
-                            ),
-                            _NavItem(
-                              indent: true,
-                              icon: Icons.insert_drive_file_outlined,
-                              label: 'File',
-                              active: sub == 'file',
-                              onTap: () => _go(context, '/w/${w.id}/file'),
-                            ),
-                            _NavItem(
-                              indent: true,
-                              icon: Icons.mic_none,
-                              label: 'Voice',
-                              active: sub == 'voice',
-                              onTap: () => _go(context, '/w/${w.id}/voice'),
-                            ),
-                            _NavItem(
-                              indent: true,
-                              icon: Icons.group_outlined,
-                              label: 'Atur',
-                              active: sub == 'atur',
-                              onTap: () => _go(context, '/w/${w.id}/atur'),
+                              icon: Icons.add,
+                              label: 'Buat workspace',
+                              onTap: () async {
+                                final id = await showCreateWorkspace(context);
+                                if (id != null && context.mounted) {
+                                  go('/w/$id');
+                                }
+                              },
                             ),
                           ],
                         ),
-                      ],
-                      _NavItem(
-                        icon: Icons.add,
-                        label: 'Buat workspace',
-                        onTap: () async {
-                          onNavigate();
-                          final id = await showCreateWorkspace(context);
-                          if (id != null && context.mounted) {
-                            context.go('/w/$id');
-                          }
-                        },
                       ),
                     ],
                   );
                 },
               ),
             ),
-            _VoiceBar(onOpen: (id) => _go(context, '/w/$id/voice')),
-            _ProfileButton(session: scope.session, onNavigate: onNavigate),
+            _VoiceBar(onOpen: (id) => go('/w/$id/voice')),
+            const SizedBox(height: S.s1),
+            _NavItem(
+              icon: Icons.settings_outlined,
+              label: 'Pengaturan',
+              active: location == '/akun',
+              onTap: () => go('/akun'),
+            ),
+            const SizedBox(height: S.s1),
+            _ProfileCard(session: scope.session),
           ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _workspace(
+    BuildContext context,
+    WorkspaceSummary w,
+    HomeData data,
+    String? openId,
+    String sub,
+  ) {
+    final active = w.id == openId;
+    final open = _toggled[w.id] ?? active;
+    final today = _todayCount(data, workspaceId: w.id);
+    void go(String tail) => widget.onGo('/w/${w.id}$tail');
+    return [
+      _WorkspaceItem(
+        w: w,
+        open: open,
+        onTap: () {
+          setState(() => _toggled[w.id] = true);
+          go('');
+        },
+        onToggle: () => setState(() => _toggled[w.id] = !open),
+      ),
+      _Collapse(
+        open: open,
+        child: Container(
+          margin: const EdgeInsets.only(left: 18, top: 2, bottom: 6),
+          padding: const EdgeInsets.only(left: 6),
+          decoration: const BoxDecoration(
+            border: Border(left: BorderSide(color: C.border)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _NavItem(
+                icon: Icons.space_dashboard_outlined,
+                label: 'Ringkasan',
+                active: active && sub.isEmpty,
+                onTap: () => go(''),
+              ),
+              _NavItem(
+                icon: Icons.chat_bubble_outline,
+                label: 'Chat',
+                active: active && sub == 'chat',
+                onTap: () => go('/chat'),
+              ),
+              _NavItem(
+                icon: Icons.check,
+                label: 'Tugas',
+                badge: w.openBlockers,
+                badgeLabel: 'hambatan terbuka',
+                active: active && sub == 'tugas',
+                onTap: () => go('/tugas'),
+              ),
+              _NavItem(
+                icon: Icons.calendar_today_outlined,
+                label: 'Kalender',
+                dot: today > 0,
+                badgeLabel: 'ada agenda hari ini',
+                active: active && sub == 'kalender',
+                onTap: () => go('/kalender'),
+              ),
+              _NavItem(
+                icon: Icons.insert_drive_file_outlined,
+                label: 'File',
+                active: active && sub == 'file',
+                onTap: () => go('/file'),
+              ),
+              _NavItem(
+                icon: Icons.mic_none,
+                label: 'Voice',
+                dot: w.activeVoice > 0,
+                badgeLabel: '${w.activeVoice} orang di voice',
+                active: active && sub == 'voice',
+                onTap: () => go('/voice'),
+              ),
+              _NavItem(
+                icon: Icons.group_outlined,
+                label: 'Atur',
+                active: active && sub == 'atur',
+                onTap: () => go('/atur'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ];
+  }
+}
+
+/// Sidebar yang disembunyikan menjadi rel ikon supaya tetap bisa berpindah.
+class _Rail extends StatelessWidget {
+  const _Rail({
+    required this.location,
+    required this.onSearch,
+    required this.onGo,
+    required this.onShow,
+  });
+  final String location;
+  final VoidCallback onSearch, onShow;
+  final ValueChanged<String> onGo;
+
+  @override
+  Widget build(BuildContext context) {
+    final home = AppScope.of(context).home;
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: 'Navigasi utama',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: S.s4),
+        child: ListenableBuilder(
+          listenable: home,
+          builder: (context, _) {
+            final data = home.data;
+            Widget item(
+              IconData icon,
+              String label,
+              String path, {
+              int badge = 0,
+            }) => _RailButton(
+              icon: icon,
+              label: badge > 0 ? '$label, $badge baru' : label,
+              active: location == path,
+              badge: badge,
+              onTap: () => onGo(path),
+            );
+            return Column(
+              children: [
+                IconBtn(
+                  Icons.keyboard_double_arrow_right,
+                  label: 'Tampilkan sidebar',
+                  onTap: onShow,
+                ),
+                const SizedBox(height: S.s2),
+                IconBtn(Icons.search, label: 'Cari di Coora', onTap: onSearch),
+                const SizedBox(height: S.s2),
+                item(Icons.home_outlined, 'Beranda', '/'),
+                item(
+                  Icons.calendar_today_outlined,
+                  'Kalender saya',
+                  '/kalender',
+                  badge: _todayCount(data),
+                ),
+                item(
+                  Icons.notifications_none,
+                  'Notifikasi',
+                  '/notifikasi',
+                  badge: data?.unread ?? 0,
+                ),
+                const Spacer(),
+                item(Icons.settings_outlined, 'Pengaturan', '/akun'),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 }
 
-/// Submenu workspace membuka dari atas supaya item di bawahnya tidak melompat.
-class _SubMenu extends StatelessWidget {
-  const _SubMenu({required this.open, required this.children});
+class _RailButton extends StatelessWidget {
+  const _RailButton({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.badge,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final bool active;
+  final int badge;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: label,
+        excludeSemantics: true,
+        onTap: onTap,
+        child: _Hoverable(
+          onTap: onTap,
+          color: active ? C.accentSubtle : null,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Icon(icon, size: 20, color: active ? C.accentText : C.icon),
+                if (badge > 0)
+                  const Positioned(top: 8, right: 8, child: _Dot()),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Dot extends StatelessWidget {
+  const _Dot();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 8,
+    height: 8,
+    decoration: BoxDecoration(
+      color: C.danger,
+      shape: BoxShape.circle,
+      border: Border.all(color: C.canvas, width: 1.5),
+    ),
+  );
+}
+
+/// Buka dan tutup dari atas supaya item di bawahnya tidak melompat.
+class _Collapse extends StatelessWidget {
+  const _Collapse({required this.open, required this.child});
   final bool open;
-  final List<Widget> children;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) => ClipRect(
@@ -349,19 +690,89 @@ class _SubMenu extends StatelessWidget {
           : const Duration(milliseconds: 200),
       curve: kEaseOut,
       alignment: Alignment.topCenter,
-      child: open
-          ? Container(
-              margin: const EdgeInsets.only(left: 18, top: 2, bottom: 6),
-              padding: const EdgeInsets.only(left: 6),
-              decoration: const BoxDecoration(
-                border: Border(left: BorderSide(color: C.border)),
+      child: open ? child : const SizedBox(width: double.infinity),
+    ),
+  );
+}
+
+class _SectionToggle extends StatelessWidget {
+  const _SectionToggle({
+    required this.label,
+    required this.open,
+    required this.onTap,
+  });
+  final String label;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 14, bottom: 4),
+    child: Semantics(
+      button: true,
+      expanded: open,
+      label: open ? 'Tutup daftar $label' : 'Buka daftar $label',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: _Hoverable(
+        onTap: onTap,
+        child: SizedBox(
+          height: isCompact(context) ? 44 : 30,
+          child: Row(
+            children: [
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: T.smallStrong.copyWith(color: C.textSecondary),
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children,
-              ),
-            )
-          : const SizedBox(width: double.infinity),
+              _Chevron(open: open),
+              const SizedBox(width: 8),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Chevron extends StatelessWidget {
+  const _Chevron({required this.open});
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) => AnimatedRotation(
+    turns: open ? .25 : 0,
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180),
+    curve: kEaseOut,
+    child: const Icon(Icons.chevron_right, size: 16, color: C.icon),
+  );
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge(this.count);
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(minWidth: 20),
+    height: 20,
+    alignment: Alignment.center,
+    padding: const EdgeInsets.symmetric(horizontal: 6),
+    decoration: BoxDecoration(
+      color: C.danger,
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Text(
+      count > 99 ? '99+' : '$count',
+      style: T.smallStrong.copyWith(
+        color: Colors.white,
+        fontSize: 12,
+        height: 1,
+      ),
     ),
   );
 }
@@ -372,28 +783,29 @@ class _NavItem extends StatelessWidget {
     required this.label,
     this.onTap,
     this.active = false,
-    this.indent = false,
     this.badge = 0,
+    this.dot = false,
+    this.badgeLabel = '',
   });
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
-  final bool active, indent;
+  final bool active, dot;
   final int badge;
+  final String badgeLabel;
 
   @override
   Widget build(BuildContext context) {
-    final soon = onTap == null;
-    final fg = soon ? C.textPlaceholder : (active ? C.accentText : C.text);
+    final fg = active ? C.accentText : C.text;
+    final note = badge > 0
+        ? ', $badge $badgeLabel'
+        : (dot ? ', $badgeLabel' : '');
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Semantics(
-        button: !soon,
+        button: true,
         selected: active,
-        enabled: !soon,
-        label: soon
-            ? '$label, segera hadir'
-            : (badge > 0 ? '$label, $badge belum dibaca' : label),
+        label: '$label$note',
         excludeSemantics: true,
         onTap: onTap,
         child: _Hoverable(
@@ -404,13 +816,7 @@ class _NavItem extends StatelessWidget {
             child: Row(
               children: [
                 const SizedBox(width: 10),
-                Icon(
-                  icon,
-                  size: 18,
-                  color: active
-                      ? C.accentText
-                      : (soon ? C.textPlaceholder : C.icon),
-                ),
+                Icon(icon, size: 18, color: active ? C.accentText : C.icon),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -422,25 +828,7 @@ class _NavItem extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (badge > 0)
-                  Container(
-                    constraints: const BoxConstraints(minWidth: 20),
-                    height: 20,
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 5),
-                    decoration: BoxDecoration(
-                      color: C.inverse,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      badge > 99 ? '99+' : '$badge',
-                      style: T.smallStrong.copyWith(
-                        color: Colors.white,
-                        fontSize: 12,
-                        height: 1,
-                      ),
-                    ),
-                  ),
+                if (badge > 0) _Badge(badge) else if (dot) const _Dot(),
                 const SizedBox(width: 10),
               ],
             ),
@@ -456,58 +844,70 @@ class _WorkspaceItem extends StatelessWidget {
     required this.w,
     required this.open,
     required this.onTap,
+    required this.onToggle,
   });
   final WorkspaceSummary w;
   final bool open;
-  final VoidCallback onTap;
+  final VoidCallback onTap, onToggle;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 2),
-    child: Semantics(
-      button: true,
-      label: w.openBlockers > 0
-          ? '${w.name}, ${w.openBlockers} hambatan terbuka'
-          : w.name,
-      excludeSemantics: true,
-      onTap: onTap,
-      child: _Hoverable(
-        onTap: onTap,
-        child: SizedBox(
-          height: isCompact(context) ? 44 : 36,
-          child: Row(
-            children: [
-              const SizedBox(width: 8),
-              WorkspaceMark(w.name, size: 22),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  w.name,
-                  overflow: TextOverflow.ellipsis,
-                  style: T.body.copyWith(fontSize: 14),
+  Widget build(BuildContext context) {
+    final height = isCompact(context) ? 44.0 : 36.0;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              button: true,
+              label: w.openBlockers > 0
+                  ? '${w.name}, ${w.openBlockers} hambatan terbuka'
+                  : w.name,
+              excludeSemantics: true,
+              onTap: onTap,
+              child: _Hoverable(
+                onTap: onTap,
+                child: SizedBox(
+                  height: height,
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 8),
+                      WorkspaceMark(w.name, size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          w.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: T.body.copyWith(fontSize: 14),
+                        ),
+                      ),
+                      if (w.openBlockers > 0) _Badge(w.openBlockers),
+                      const SizedBox(width: 6),
+                    ],
+                  ),
                 ),
               ),
-              if (w.openBlockers > 0)
-                Text(
-                  '${w.openBlockers}',
-                  style: T.smallStrong.copyWith(color: C.warning),
-                ),
-              const SizedBox(width: 6),
-              AnimatedRotation(
-                turns: open ? .25 : 0,
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 180),
-                curve: kEaseOut,
-                child: const Icon(Icons.chevron_right, size: 16, color: C.icon),
-              ),
-              const SizedBox(width: 6),
-            ],
+            ),
           ),
-        ),
+          Semantics(
+            button: true,
+            expanded: open,
+            label: open ? 'Tutup menu ${w.name}' : 'Buka menu ${w.name}',
+            excludeSemantics: true,
+            onTap: onToggle,
+            child: _Hoverable(
+              onTap: onToggle,
+              child: SizedBox(
+                width: height,
+                height: height,
+                child: Center(child: _Chevron(open: open)),
+              ),
+            ),
+          ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Hoverable extends StatefulWidget {
@@ -626,33 +1026,29 @@ class _VoiceBar extends StatelessWidget {
   }
 }
 
-class _ProfileButton extends StatelessWidget {
-  const _ProfileButton({required this.session, required this.onNavigate});
+/// Identitas akun yang sedang masuk. Pengaturan dan Keluar ada di halaman Pengaturan.
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard({required this.session});
   final Session session;
-  final VoidCallback onNavigate;
 
   @override
-  Widget build(BuildContext context) {
-    final u = session.user;
-    if (u == null) return const SizedBox.shrink();
-    return MenuAnchor(
-      style: MenuStyle(
-        backgroundColor: const WidgetStatePropertyAll(C.surface),
-        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(S.rMd),
-            side: const BorderSide(color: C.border),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session,
+    builder: (context, _) {
+      final u = session.user;
+      if (u == null) return const SizedBox.shrink();
+      return Semantics(
+        label: 'Masuk sebagai ${u.displayName}, ${accountHandle(u.email)}',
+        excludeSemantics: true,
+        child: Container(
+          padding: const EdgeInsets.all(S.s2),
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: C.border)),
           ),
-        ),
-      ),
-      menuChildren: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
           child: Row(
             children: [
               Avatar(u.displayName, size: 32),
-              const SizedBox(width: S.s2),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -673,72 +1069,9 @@ class _ProfileButton extends StatelessWidget {
             ],
           ),
         ),
-        const Divider(height: 1),
-        MenuItemButton(
-          leadingIcon: const Icon(Icons.edit_outlined, size: 18),
-          onPressed: () {
-            onNavigate();
-            _showRenameDialog(context, session);
-          },
-          child: Text('Ubah nama tampilan', style: T.body),
-        ),
-        MenuItemButton(
-          leadingIcon: const Icon(Icons.settings_outlined, size: 18),
-          onPressed: () {
-            onNavigate();
-            context.go('/akun');
-          },
-          child: Text('Pengaturan', style: T.body),
-        ),
-        const Divider(height: 1),
-        MenuItemButton(
-          leadingIcon: const Icon(Icons.logout, size: 18, color: C.danger),
-          onPressed: () {
-            AppScope.of(context).voice.leave();
-            AppScope.of(context).home.clear();
-            session.signOut();
-          },
-          child: Text('Keluar', style: T.body.copyWith(color: C.danger)),
-        ),
-      ],
-      builder: (context, ctl, _) => Semantics(
-        button: true,
-        label: 'Menu profil ${u.displayName}',
-        excludeSemantics: true,
-        onTap: () => ctl.isOpen ? ctl.close() : ctl.open(),
-        child: _Hoverable(
-          onTap: () => ctl.isOpen ? ctl.close() : ctl.open(),
-          child: Padding(
-            padding: const EdgeInsets.all(S.s2),
-            child: Row(
-              children: [
-                Avatar(u.displayName, size: 32),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        u.displayName,
-                        style: T.smallStrong,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        accountHandle(u.email),
-                        style: T.small.copyWith(fontSize: 12),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.expand_more, size: 18, color: C.icon),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+      );
+    },
+  );
 }
 
 class _SearchTrigger extends StatelessWidget {
@@ -829,7 +1162,7 @@ class _SearchModalState extends State<_SearchModal> {
       const (
         icon: Icons.calendar_today_outlined,
         title: 'Kalender saya',
-        meta: 'Semua workspace',
+        meta: 'Jadwal dari semua workspace',
         path: '/kalender',
       ),
       const (
@@ -840,8 +1173,8 @@ class _SearchModalState extends State<_SearchModal> {
       ),
       const (
         icon: Icons.settings_outlined,
-        title: 'Pengaturan akun',
-        meta: 'Profil dan notifikasi',
+        title: 'Pengaturan',
+        meta: 'Profil, tampilan, dan notifikasi',
         path: '/akun',
       ),
       if (d != null) ...[
@@ -849,14 +1182,15 @@ class _SearchModalState extends State<_SearchModal> {
           (
             icon: Icons.folder_outlined,
             title: w.name,
-            meta: 'Workspace · ${w.completedTasks}/${w.totalTasks} tugas',
+            meta:
+                'Workspace, ${w.completedTasks} dari ${w.totalTasks} tugas selesai',
             path: '/w/${w.id}',
           ),
         for (final t in d.myTasks)
           (
             icon: Icons.check_circle_outline,
             title: t.title,
-            meta: '${t.workspaceName} · ${t.status.label}',
+            meta: '${t.status.label} di ${t.workspaceName}',
             path: '/w/${t.workspaceId}/tugas?t=${t.id}',
           ),
         for (final s in d.schedules)
@@ -864,7 +1198,7 @@ class _SearchModalState extends State<_SearchModal> {
             icon: Icons.event_outlined,
             title: s.title,
             meta:
-                '${dayMonth(s.startsAt)} ${hhmm(s.startsAt)} · ${s.workspaceName}',
+                '${dayMonth(s.startsAt)} pukul ${hhmm(s.startsAt)} di ${s.workspaceName}',
             path: '/w/${s.workspaceId}/kalender',
           ),
       ],
@@ -935,60 +1269,4 @@ class _SearchModalState extends State<_SearchModal> {
       ],
     );
   }
-}
-
-Future<void> _showRenameDialog(BuildContext context, Session session) async {
-  final nameCtl = TextEditingController(text: session.user?.displayName ?? '');
-  final form = GlobalKey<FormState>();
-  var busy = false;
-  await showCooraDialog<void>(
-    context,
-    title: 'Ubah nama tampilan',
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, set) => Form(
-        key: form,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const FieldLabel('Nama tampilan'),
-            TextFormField(
-              controller: nameCtl,
-              autofocus: true,
-              maxLength: 60,
-              style: T.body,
-              decoration: const InputDecoration(counterText: ''),
-              validator: (v) =>
-                  (v ?? '').trim().isEmpty ? 'Nama wajib diisi.' : null,
-            ),
-            const SizedBox(height: S.s4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                Btn('Batal', onPressed: () => Navigator.of(ctx).pop()),
-                const SizedBox(width: S.s2),
-                Btn(
-                  'Simpan',
-                  kind: BtnKind.primary,
-                  busy: busy,
-                  onPressed: () async {
-                    if (!form.currentState!.validate()) return;
-                    set(() => busy = true);
-                    try {
-                      await session.rename(nameCtl.text.trim());
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                      if (context.mounted) toast(context, 'Nama diperbarui.');
-                    } catch (e) {
-                      set(() => busy = false);
-                      if (context.mounted) toast(context, errorText(e));
-                    }
-                  },
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-  nameCtl.dispose();
 }

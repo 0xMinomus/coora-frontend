@@ -78,7 +78,6 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   Widget _content(BuildContext context) {
     final p = _page;
-    final compact = isCompact(context);
     if (p == null && _error == null) {
       return const DelayedReveal(child: SkeletonPage());
     }
@@ -95,10 +94,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            header: true,
-            child: Text('Notifikasi', style: compact ? T.title : T.display),
-          ),
+          Semantics(header: true, child: Text('Notifikasi', style: T.title)),
           const SizedBox(height: S.s2),
           Row(
             children: [
@@ -117,26 +113,14 @@ class _NotificationsPageState extends State<NotificationsPage> {
           const SizedBox(height: S.s4),
           Align(
             alignment: Alignment.centerLeft,
-            child: Wrap(
-              spacing: S.s2,
-              children: [
-                Btn(
-                  'Semua',
-                  kind: _unreadOnly ? BtnKind.ghost : BtnKind.secondary,
-                  onPressed: () {
-                    setState(() => _unreadOnly = false);
-                    _load();
-                  },
-                ),
-                Btn(
-                  'Belum dibaca ${p.unread}',
-                  kind: _unreadOnly ? BtnKind.secondary : BtnKind.ghost,
-                  onPressed: () {
-                    setState(() => _unreadOnly = true);
-                    _load();
-                  },
-                ),
-              ],
+            child: SegmentedTabs(
+              labels: const ['Semua', 'Belum dibaca'],
+              counts: [null, p.unread],
+              selected: _unreadOnly ? 1 : 0,
+              onSelect: (i) {
+                setState(() => _unreadOnly = i == 1);
+                _load();
+              },
             ),
           ),
           const SizedBox(height: S.s4),
@@ -145,9 +129,14 @@ class _NotificationsPageState extends State<NotificationsPage> {
               padding: const EdgeInsets.only(top: S.s7),
               child: StateView(
                 icon: Icons.notifications_none,
-                title: _unreadOnly ? 'Semua sudah dibaca' : 'Belum ada notifikasi',
+                title: _unreadOnly
+                    ? 'Semua sudah dibaca'
+                    : 'Belum ada notifikasi',
                 body: 'Notifikasi tentang tugas, jadwal, dan hambatan akan muncul di sini.',
-                action: Btn('Kembali ke Beranda', onPressed: () => context.go('/')),
+                action: Btn(
+                  'Kembali ke Beranda',
+                  onPressed: () => context.go('/'),
+                ),
               ),
             )
           else
