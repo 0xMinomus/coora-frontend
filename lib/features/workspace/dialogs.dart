@@ -8,13 +8,17 @@ import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../shared/ui.dart';
 
-/// F-04. Mengembalikan id workspace baru.
-Future<String?> showCreateWorkspace(BuildContext context) =>
-    showCooraDialog<String>(
-      context,
-      title: 'Buat workspace',
-      builder: (_) => const _CreateWorkspace(),
-    );
+/// F-04. Mengembalikan id workspace baru setelah link undangan ditawarkan.
+Future<String?> showCreateWorkspace(BuildContext context) async {
+  final w = await showCooraDialog<Workspace>(
+    context,
+    title: 'Buat workspace',
+    builder: (_) => const _CreateWorkspace(),
+  );
+  if (w == null || !context.mounted) return w?.id;
+  await showInvite(context, w, justCreated: true);
+  return w.id;
+}
 
 class _CreateWorkspace extends StatefulWidget {
   const _CreateWorkspace();
@@ -49,7 +53,7 @@ class _CreateWorkspaceState extends State<_CreateWorkspace> {
         _desc.text.trim(),
       );
       await scope.home.refresh();
-      if (mounted) Navigator.of(context).pop(w.id);
+      if (mounted) Navigator.of(context).pop(w);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -73,7 +77,7 @@ class _CreateWorkspaceState extends State<_CreateWorkspace> {
           maxLength: 80,
           style: T.body,
           decoration: const InputDecoration(
-            hintText: 'Contoh: RPL · Kelompok 3',
+            hintText: 'Contoh: RPL Kelompok 3',
             counterText: '',
           ),
           validator: (v) =>
@@ -111,17 +115,22 @@ class _CreateWorkspaceState extends State<_CreateWorkspace> {
   );
 }
 
-/// F-05. Token hanya dikembalikan sekali, jadi link dibuat saat dialog dibuka.
-Future<void> showInvite(BuildContext context, Workspace w) =>
-    showCooraDialog<void>(
-      context,
-      title: 'Undang anggota',
-      builder: (_) => _Invite(w: w),
-    );
+/// F-05. Token hanya dikembalikan sekali, jadi link dibuat atas tindakan pengguna.
+/// [justCreated] dipakai tepat setelah workspace dibuat: link 3 hari langsung dibuat.
+Future<void> showInvite(
+  BuildContext context,
+  Workspace w, {
+  bool justCreated = false,
+}) => showCooraDialog<void>(
+  context,
+  title: justCreated ? 'Workspace siap, undang anggota' : 'Undang anggota',
+  builder: (_) => _Invite(w: w, justCreated: justCreated),
+);
 
 class _Invite extends StatefulWidget {
-  const _Invite({required this.w});
+  const _Invite({required this.w, this.justCreated = false});
   final Workspace w;
+  final bool justCreated;
   @override
   State<_Invite> createState() => _InviteState();
 }
@@ -140,7 +149,15 @@ class _InviteState extends State<_Invite> {
   bool _copied = false;
   bool _busy = false;
 
-  // Dibuat atas tindakan pengguna: tiap panggilan menambah undangan aktif di server.
+  @override
+  void initState() {
+    super.initState();
+    if (widget.justCreated) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _create());
+    }
+  }
+
+  // Tiap panggilan menambah undangan aktif di server.
   Future<void> _create() async {
     final scope = AppScope.of(context);
     setState(() {
@@ -196,50 +213,46 @@ class _InviteState extends State<_Invite> {
       );
     }
     final link = _link;
+    final expiry = _durations.firstWhere((d) => d.$1 == _hours).$2;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Siapa pun yang punya link ini bisa bergabung selama link masih berlaku. Bagikan ke grup kelompokmu saja.',
+          widget.justCreated
+              ? '${widget.w.name} sudah dibuat. Bagikan link ini ke grup kelompokmu supaya anggota bisa bergabung.'
+              : 'Siapa pun yang punya link ini bisa bergabung selama link masih berlaku. Bagikan ke grup kelompokmu saja.',
           style: T.body.copyWith(color: C.textSecondary),
         ),
         const SizedBox(height: S.s4),
-        const FieldLabel('Berlaku selama'),
-        Wrap(
-          spacing: S.s2,
-          runSpacing: S.s2,
-          children: [
-            for (final (h, label) in _durations)
-              ChoiceChip(
-                label: Text(label),
-                selected: _hours == h,
-                selectedColor: C.accentSubtle,
-                backgroundColor: C.subtle,
-                labelStyle: T.smallStrong.copyWith(
-                  color: _hours == h ? C.accentText : C.text,
+        if (link == null && !widget.justCreated) ...[
+          const FieldLabel('Berlaku selama'),
+          Wrap(
+            spacing: S.s2,
+            runSpacing: S.s2,
+            children: [
+              for (final (h, label) in _durations)
+                ChoicePill(
+                  label: label,
+                  selected: _hours == h,
+                  onTap: () => setState(() => _hours = h),
                 ),
-                side: BorderSide(
-                  color: _hours == h ? C.primary : C.border,
-                ),
-                showCheckmark: false,
-                onSelected: (_) => setState(() {
-                  _hours = h;
-                  _link = null;
-                }),
-              ),
-          ],
-        ),
-        const SizedBox(height: S.s4),
-        if (link == null)
+            ],
+          ),
+          const SizedBox(height: S.s4),
           Btn(
             'Buat link undangan',
             kind: BtnKind.primary,
             expand: true,
             busy: _busy,
             onPressed: _create,
+          ),
+        ] else if (link == null)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: S.s3),
+            child: DelayedSpinner(),
           )
         else ...[
-          const FieldLabel('Link undangan'),
+          FieldLabel('Link undangan, berlaku $expiry'),
           Row(
             children: [
               Expanded(
@@ -254,27 +267,26 @@ class _InviteState extends State<_Invite> {
               Btn(
                 _copied ? 'Tersalin' : 'Salin link',
                 kind: BtnKind.primary,
-                icon: _copied ? Icons.check : null,
+                icon: _copied ? Icons.check : Icons.copy,
                 onPressed: _copy,
               ),
             ],
           ),
           const SizedBox(height: S.s3),
-          Wrap(
-            spacing: S.s2,
-            runSpacing: S.s2,
+          Row(
             children: [
               Btn(
                 'Bagikan ke WhatsApp',
                 icon: Icons.share_outlined,
                 onPressed: _shareWhatsApp,
               ),
-              Btn(
-                'Buat link baru',
-                kind: BtnKind.ghost,
-                busy: _busy,
-                onPressed: _create,
-              ),
+              const Spacer(),
+              if (widget.justCreated)
+                Btn(
+                  'Buka workspace',
+                  kind: BtnKind.ghost,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
             ],
           ),
         ],
@@ -344,6 +356,25 @@ class _TaskFormState extends State<_TaskForm> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _title.addListener(_changed);
+    _desc.addListener(_changed);
+  }
+
+  void _changed() => setState(() {});
+
+  /// Tugas baru selalu bisa dibuat; tugas lama hanya disimpan bila berubah.
+  bool get _dirty {
+    final t = widget.task;
+    if (t == null) return true;
+    return _title.text.trim() != t.title ||
+        _desc.text.trim() != t.description ||
+        _assignee != t.assigneeId ||
+        _due != t.dueAt;
+  }
+
+  @override
   void dispose() {
     _title.dispose();
     _desc.dispose();
@@ -393,7 +424,8 @@ class _TaskFormState extends State<_TaskForm> {
     );
     if (t != null) {
       setState(
-        () => _due = DateTime(base.year, base.month, base.day, t.hour, t.minute),
+        () =>
+            _due = DateTime(base.year, base.month, base.day, t.hour, t.minute),
       );
     }
   }
@@ -463,6 +495,11 @@ class _TaskFormState extends State<_TaskForm> {
         DropdownButtonFormField<String?>(
           initialValue: _assignee,
           style: T.body,
+          dropdownColor: C.surface,
+          borderRadius: BorderRadius.circular(S.rMd),
+          elevation: 2,
+          menuMaxHeight: 320,
+          icon: const Icon(Icons.expand_more, size: 20, color: C.icon),
           items: [
             const DropdownMenuItem(
               value: null,
@@ -484,7 +521,7 @@ class _TaskFormState extends State<_TaskForm> {
                     ),
                     const SizedBox(width: S.s2),
                     Text(
-                      m.role == 'owner' ? '· Koordinator' : '· Anggota',
+                      m.role == 'owner' ? 'Koordinator' : 'Anggota',
                       style: T.small,
                     ),
                   ],
@@ -543,7 +580,7 @@ class _TaskFormState extends State<_TaskForm> {
             widget.task == null ? 'Buat tugas' : 'Simpan perubahan',
             kind: BtnKind.primary,
             busy: _busy,
-            onPressed: _submit,
+            onPressed: _dirty ? _submit : null,
           ),
         ),
       ],

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/scope.dart';
 import '../../app/theme.dart';
+import '../../core/api.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../shared/blocks.dart';
@@ -68,17 +69,7 @@ class HomePage extends StatelessWidget {
     if (!d.hasWorkspace) {
       return '$today. Akunmu sudah siap. Mulai dari kelompok pertamamu, atau gabung lewat link dari temanmu.';
     }
-    final n = d.myTasks.length;
-    if (n == 0) return '$today. Tidak ada tugas aktif atas namamu.';
-    final late = d.myTasks.where((t) => t.urgency == 'overdue').length;
-    final soon = d.myTasks.where((t) => t.urgency == 'due_soon').length;
-    final parts = [
-      if (late > 0) '$late terlambat',
-      if (soon > 0) '$soon segera jatuh tempo',
-    ];
-    return parts.isEmpty
-        ? '$today. Ada $n tugas aktif atas namamu.'
-        : '$today. Ada $n tugasmu: ${parts.join(' dan ')}.';
+    return '$today. Ini yang perlu kamu kerjakan dan pantau di kelompokmu.';
   }
 }
 
@@ -109,7 +100,6 @@ class _NextUp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (due, _) = dueChip(t.dueAt);
     final compact = isCompact(context);
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -130,7 +120,7 @@ class _NextUp extends StatelessWidget {
         ),
         const SizedBox(height: S.s2),
         Text(
-          '$due · ${t.workspaceName} · ${t.status.label}',
+          '${_dueSentence(t)} di ${t.workspaceName}. Status: ${t.status.label.toLowerCase()}.',
           style: T.body.copyWith(color: C.accentSubtle, fontSize: 14),
           overflow: TextOverflow.ellipsis,
         ),
@@ -454,67 +444,80 @@ class _Running extends StatelessWidget {
             onTap: () => context.go('/w/${firstWorkspace.id}/tugas'),
           );
 
-    return _twoCol(
-      context,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (showSetup) ...[_Checklist(d: d), const SizedBox(height: S.s4)],
-          if (next != null)
-            _NextUp(next)
-          else
-            SectionCard(
-              title: 'Tugasmu',
-              action: allTasks,
-              child: EmptyNote(
-                icon: Icons.check_circle_outline,
-                title: 'Belum ada tugas atas namamu',
-                body:
-                    'Ambil satu atau buat tugas baru di papan tugas kelompok.',
-                action: firstWorkspace == null
-                    ? null
-                    : Btn(
-                        'Buka papan tugas',
-                        onPressed: () =>
-                            context.go('/w/${firstWorkspace.id}/tugas'),
-                      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _twoCol(
+          context,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showSetup) ...[
+                _Checklist(d: d),
+                const SizedBox(height: S.s4),
+              ],
+              if (next != null)
+                _NextUp(next)
+              else
+                SectionCard(
+                  title: 'Tugasmu',
+                  action: allTasks,
+                  child: EmptyNote(
+                    icon: Icons.check_circle_outline,
+                    title: 'Belum ada tugas atas namamu',
+                    body: 'Ambil satu atau buat tugas baru di papan tugas kelompok.',
+                    action: firstWorkspace == null
+                        ? null
+                        : Btn(
+                            'Buka papan tugas',
+                            onPressed: () =>
+                                context.go('/w/${firstWorkspace.id}/tugas'),
+                          ),
+                  ),
+                ),
+              if (rest.isNotEmpty) ...[
+                const SizedBox(height: S.s4),
+                SectionCard(
+                  title: 'Tugas lainnya',
+                  count: rest.length,
+                  action: allTasks,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: withDividers(rest.map(_TaskRow.new)),
+                  ),
+                ),
+              ],
+              const SizedBox(height: S.s4),
+              SectionCard(
+                title: 'Workspace-mu',
+                count: d.workspaces.length,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: withDividers(d.workspaces.map(_WorkspaceCard.new)),
+                ),
               ),
-            ),
-          if (rest.isNotEmpty) ...[
-            const SizedBox(height: S.s4),
-            SectionCard(
-              title: 'Tugas lainnya',
-              count: rest.length,
-              action: allTasks,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: withDividers(rest.map(_TaskRow.new)),
-              ),
-            ),
-          ],
-          const SizedBox(height: S.s4),
-          SectionCard(
-            title: 'Workspace-mu',
-            count: d.workspaces.length,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: withDividers(d.workspaces.map(_WorkspaceCard.new)),
-            ),
+            ],
           ),
-        ],
-      ),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (d.voice.isNotEmpty) ...[
-            _VoiceNow(d.voice.first),
-            const SizedBox(height: S.s4),
-          ],
-          _CalendarCard(schedules: d.schedules, tasks: d.myTasks),
-          const SizedBox(height: S.s4),
-          _Attention(d.attention),
-        ],
-      ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (d.voice.isNotEmpty) ...[
+                _VoiceNow(d.voice.first),
+                const SizedBox(height: S.s4),
+              ],
+              _CalendarCard(schedules: d.schedules, tasks: d.myTasks),
+              const SizedBox(height: S.s4),
+              _Attention(d.attention),
+            ],
+          ),
+        ),
+        const SizedBox(height: S.s4),
+        _twoCol(
+          context,
+          const _RecentActivity(),
+          _Guide(workspaceId: firstWorkspace?.id),
+        ),
+      ],
     );
   }
 }
@@ -543,7 +546,7 @@ class _TaskRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  '${t.workspaceName} · ${t.status.label}',
+                  '${t.status.label} di ${t.workspaceName}',
                   style: T.small,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -595,7 +598,7 @@ class _WorkspaceCard extends StatelessWidget {
                   '${w.completedTasks} dari ${w.totalTasks} selesai',
                   '${w.memberCount} anggota',
                   if (w.openBlockers > 0) '${w.openBlockers} hambatan',
-                ].join(' · '),
+                ].join(', '),
                 style: T.small,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -791,7 +794,7 @@ class ScheduleRow extends StatelessWidget {
                       s.workspaceName
                     else if (s.location.isNotEmpty)
                       s.location,
-                  ].join(' · '),
+                  ].join(', '),
                   style: T.small,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -812,6 +815,7 @@ class _Attention extends StatelessWidget {
   Widget build(BuildContext context) => SectionCard(
     title: 'Butuh perhatian',
     count: items.isEmpty ? null : items.length,
+    alert: true,
     child: items.isEmpty
         ? const EmptyNote(
             icon: Icons.check,
@@ -852,7 +856,7 @@ class _Attention extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 Text(
-                                  '${a.taskTitle} · ${a.workspaceName}',
+                                  '${a.taskTitle} di ${a.workspaceName}',
                                   style: T.small,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -870,3 +874,214 @@ class _Attention extends StatelessWidget {
 
 /// Dipakai juga di Ringkasan workspace.
 Future<void> openConnectGoogle(BuildContext c) => connectGoogle(c);
+
+String _dueSentence(HomeTask t) {
+  final d = t.dueAt;
+  if (d == null) return 'Belum ada tenggat';
+  final n = daysFromToday(d);
+  if (n < 0) return 'Terlambat ${-n} hari';
+  if (n == 0) return 'Tenggat hari ini';
+  if (n == 1) return 'Tenggat besok';
+  return 'Tenggat ${dayMonth(d)}';
+}
+
+/// Pembaruan terbaru dari semua kelompok, diambil dari notifikasi.
+class _RecentActivity extends StatefulWidget {
+  const _RecentActivity();
+  @override
+  State<_RecentActivity> createState() => _RecentActivityState();
+}
+
+class _RecentActivityState extends State<_RecentActivity> {
+  List<AppNotification>? _items;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final p = await AppScope.of(context).session.api.notifications();
+      final list = [...p.items]
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      if (mounted) setState(() => _items = list.take(5).toList());
+    } on ApiError {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  IconData _icon(String kind) {
+    if (kind.contains('blocker')) return Icons.flag_outlined;
+    if (kind.contains('deadline') || kind.contains('reminder')) {
+      return Icons.event_outlined;
+    }
+    return Icons.check_circle_outline;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _items;
+    return SectionCard(
+      title: 'Aktivitas terbaru',
+      action: TextLink('Lihat semua', onTap: () => context.go('/notifikasi')),
+      child: _failed
+          ? EmptyNote(
+              icon: Icons.cloud_off_outlined,
+              title: 'Aktivitas belum bisa dimuat',
+              body: 'Periksa koneksimu, lalu coba lagi.',
+              action: Btn(
+                'Coba lagi',
+                onPressed: () {
+                  setState(() => _failed = false);
+                  _load();
+                },
+              ),
+            )
+          : items == null
+          ? const Padding(
+              padding: EdgeInsets.all(S.s4 + 4),
+              child: SkeletonBar(height: 44),
+            )
+          : items.isEmpty
+          ? const EmptyNote(
+              icon: Icons.notifications_none,
+              title: 'Belum ada aktivitas',
+              body: 'Pembaruan tugas, jadwal, dan hambatan dari kelompokmu akan muncul di sini.',
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: withDividers(
+                items.map(
+                  (n) => ListRow(
+                    label: '${n.title}. ${n.body}',
+                    onTap: () => context.go(
+                      n.taskId == null
+                          ? '/w/${n.workspaceId}'
+                          : '/w/${n.workspaceId}/tugas?t=${n.taskId}',
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Icon(
+                            _icon(n.kind),
+                            size: 18,
+                            color: n.kind.contains('blocker')
+                                ? C.warning
+                                : C.icon,
+                          ),
+                        ),
+                        const SizedBox(width: S.s3),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                n.title,
+                                style: T.bodyStrong,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                n.body,
+                                style: T.small,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: S.s2),
+                        Text(
+                          relativeTime(n.createdAt),
+                          style: T.small.copyWith(fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+/// Langkah kerja inti Coora, masing-masing langsung membuka halamannya.
+class _Guide extends StatelessWidget {
+  const _Guide({required this.workspaceId});
+  final String? workspaceId;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = workspaceId == null ? null : '/w/$workspaceId';
+    final steps = [
+      (
+        Icons.check,
+        'Bagi tugas dengan pemilik dan tenggat',
+        'Satu tugas, satu penanggung jawab, supaya tidak saling menunggu.',
+        '/tugas',
+      ),
+      (
+        Icons.show_chart,
+        'Kirim check-in progres',
+        'Persentase dan catatan singkat. Tandai hambatan kalau butuh bantuan.',
+        '/tugas',
+      ),
+      (
+        Icons.event_outlined,
+        'Jadwalkan rapat kelompok',
+        'Semua anggota melihat jam yang sama di kalender bersama.',
+        '/kalender',
+      ),
+      (
+        Icons.insert_drive_file_outlined,
+        'Tautkan file kelompok',
+        'Docs, Sheets, dan Slides terbuka dari satu tempat.',
+        '/file',
+      ),
+    ];
+    return SectionCard(
+      title: 'Cara kerja di Coora',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: withDividers(
+          steps.map(
+            (s) => ListRow(
+              label: '${s.$2}. ${s.$3}',
+              onTap: () => context.go(base == null ? '/' : '$base${s.$4}'),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: C.accentSubtle,
+                      borderRadius: BorderRadius.circular(S.rSm),
+                    ),
+                    child: Icon(s.$1, size: 18, color: C.accentText),
+                  ),
+                  const SizedBox(width: S.s3),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(s.$2, style: T.bodyStrong),
+                        Text(s.$3, style: T.small),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, size: 18, color: C.icon),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

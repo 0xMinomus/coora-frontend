@@ -45,9 +45,16 @@ class _SettingsState extends State<_Settings> {
   CooraApi get _api => AppScope.of(context).session.api;
   bool get _owner => widget.w.isOwner;
 
+  /// Tombol simpan hanya aktif bila isian berbeda dari data tersimpan.
+  bool get _dirty =>
+      _name.text.trim() != widget.w.name ||
+      _desc.text.trim() != widget.w.description;
+
   @override
   void initState() {
     super.initState();
+    _name.addListener(() => setState(() {}));
+    _desc.addListener(() => setState(() {}));
     if (_owner) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadInvites());
     }
@@ -259,7 +266,7 @@ class _SettingsState extends State<_Settings> {
                   'Simpan perubahan',
                   kind: BtnKind.primary,
                   busy: _saving,
-                  onPressed: _save,
+                  onPressed: _dirty ? _save : null,
                 ),
               ),
             ],
@@ -317,7 +324,7 @@ class _SettingsState extends State<_Settings> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Anggota · ${widget.members.length}', style: T.heading),
+          PanelHead('Anggota', count: widget.members.length),
           const SizedBox(height: S.s3),
           for (final m in widget.members)
             Padding(

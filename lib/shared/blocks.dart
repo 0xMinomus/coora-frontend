@@ -11,11 +11,15 @@ class SectionCard extends StatelessWidget {
     required this.child,
     this.count,
     this.action,
+    this.alert = false,
   });
   final String title;
   final int? count;
   final Widget? action;
   final Widget child;
+
+  /// Angka berwarna merah karena perlu ditindaklanjuti.
+  final bool alert;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -55,7 +59,7 @@ class SectionCard extends StatelessWidget {
                         ),
                         if (count != null) ...[
                           const SizedBox(width: S.s2),
-                          CountPill(count!),
+                          CountPill(count!, alert: alert),
                         ],
                       ],
                     ),

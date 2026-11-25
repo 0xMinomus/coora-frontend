@@ -46,7 +46,11 @@ class _Week extends StatefulWidget {
 }
 
 class _WeekState extends State<_Week> {
-  DateTime _start = _monday(DateTime.now());
+  /// Tanggal acuan. Minggu dan Bulan sama-sama diturunkan dari sini, jadi
+  /// berganti tampilan tidak menggeser periode.
+  DateTime _anchor = DateTime.now();
+  DateTime get _start =>
+      _monthView ? DateTime(_anchor.year, _anchor.month, 1) : _monday(_anchor);
   bool _monthView = false;
   List<Schedule> _items = const [];
   List<Task> _tasks = const [];
@@ -198,10 +202,11 @@ class _WeekState extends State<_Week> {
   void _step(int dir) {
     setState(() {
       if (_monthView) {
-        final next = DateTime(_start.year, _start.month + dir, 1);
-        _start = next;
+        final next = DateTime(_anchor.year, _anchor.month + dir, 1);
+        final now = DateTime.now();
+        _anchor = next.year == now.year && next.month == now.month ? now : next;
       } else {
-        _start = _start.add(Duration(days: 7 * dir));
+        _anchor = _anchor.add(Duration(days: 7 * dir));
       }
     });
   }
@@ -226,39 +231,12 @@ class _WeekState extends State<_Week> {
         ),
         Btn(
           'Hari ini',
-          onPressed: () => setState(
-            () => _start = _monthView
-                ? DateTime(DateTime.now().year, DateTime.now().month, 1)
-                : _monday(DateTime.now()),
-          ),
+          onPressed: () => setState(() => _anchor = DateTime.now()),
         ),
-        Container(
-          padding: const EdgeInsets.all(2),
-          decoration: BoxDecoration(
-            color: C.subtle,
-            borderRadius: BorderRadius.circular(S.rSm),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _ViewBtn(
-                'Minggu',
-                !_monthView,
-                () => setState(() {
-                  _monthView = false;
-                  _start = _monday(_start);
-                }),
-              ),
-              _ViewBtn(
-                'Bulan',
-                _monthView,
-                () => setState(() {
-                  _monthView = true;
-                  _start = DateTime(_start.year, _start.month, 1);
-                }),
-              ),
-            ],
-          ),
+        SegmentedTabs(
+          labels: const ['Minggu', 'Bulan'],
+          selected: _monthView ? 1 : 0,
+          onSelect: (i) => setState(() => _monthView = i == 1),
         ),
       ],
     );
@@ -385,34 +363,6 @@ const _monthFull = [
   'November',
   'Desember',
 ];
-
-class _ViewBtn extends StatelessWidget {
-  const _ViewBtn(this.label, this.active, this.onTap);
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => TextButton(
-    onPressed: onTap,
-    style: ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll(Size(0, 32)),
-      padding: const WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: 12),
-      ),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      backgroundColor: WidgetStatePropertyAll(active ? C.surface : C.clear),
-      foregroundColor: WidgetStatePropertyAll(
-        active ? C.text : C.textSecondary,
-      ),
-      textStyle: WidgetStatePropertyAll(T.smallStrong),
-      shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-      ),
-    ),
-    child: Text(label),
-  );
-}
 
 class _Grid extends StatefulWidget {
   const _Grid({
@@ -1596,19 +1546,15 @@ class _ScheduleFormState extends State<_ScheduleForm> {
           spacing: S.s2,
           runSpacing: S.s1,
           children: [
-            ActionChip(
-              label: const Text('Voice room kelompok'),
-              backgroundColor: _place.text == 'voice room'
-                  ? C.accentSubtle
-                  : C.subtle,
-              onPressed: () => setState(() => _place.text = 'voice room'),
+            ChoicePill(
+              label: 'Voice room kelompok',
+              selected: _place.text == 'voice room',
+              onTap: () => setState(() => _place.text = 'voice room'),
             ),
-            ActionChip(
-              label: const Text('Perpustakaan'),
-              backgroundColor: _place.text == 'Perpustakaan'
-                  ? C.accentSubtle
-                  : C.subtle,
-              onPressed: () => setState(() => _place.text = 'Perpustakaan'),
+            ChoicePill(
+              label: 'Perpustakaan',
+              selected: _place.text == 'Perpustakaan',
+              onTap: () => setState(() => _place.text = 'Perpustakaan'),
             ),
           ],
         ),
@@ -1724,28 +1670,24 @@ class _MyCalendarPageState extends State<MyCalendarPage> {
               ),
               if (data.workspaces.isNotEmpty) ...[
                 const SizedBox(height: S.s4),
-                Wrap(
-                  spacing: S.s2,
-                  runSpacing: S.s2,
-                  children: [
-                    ChoiceChip(
-                      label: Text('Semua (${data.items.length})'),
-                      selected: _wsId == null,
-                      selectedColor: C.accentSubtle,
-                      backgroundColor: C.subtle,
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() => _wsId = null),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SegmentedTabs(
+                    labels: ['Semua', for (final w in data.workspaces) w.name],
+                    counts: [
+                      data.items.length,
+                      for (final w in data.workspaces)
+                        data.items
+                            .where((e) => e.$1.workspaceId == w.id)
+                            .length,
+                    ],
+                    selected: _wsId == null
+                        ? 0
+                        : data.workspaces.indexWhere((w) => w.id == _wsId) + 1,
+                    onSelect: (i) => setState(
+                      () => _wsId = i == 0 ? null : data.workspaces[i - 1].id,
                     ),
-                    for (final w in data.workspaces)
-                      ChoiceChip(
-                        label: Text(w.name),
-                        selected: _wsId == w.id,
-                        selectedColor: C.accentSubtle,
-                        backgroundColor: C.subtle,
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() => _wsId = w.id),
-                      ),
-                  ],
+                  ),
                 ),
               ],
               const SizedBox(height: S.s5),
@@ -1809,7 +1751,7 @@ class _MyCalendarPageState extends State<MyCalendarPage> {
                           ),
                           title: Text(s.title, style: T.bodyStrong),
                           subtitle: Text(
-                            '${hhmm(s.startsAt)}-${hhmm(s.endsAt)} · $name${s.location.isEmpty ? '' : ' · ${s.location}'}',
+                            '${hhmm(s.startsAt)} sampai ${hhmm(s.endsAt)} di $name${s.location.isEmpty ? '' : ', ${s.location}'}',
                             style: T.small,
                           ),
                           onTap: () =>

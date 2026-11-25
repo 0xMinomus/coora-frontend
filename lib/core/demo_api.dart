@@ -94,6 +94,7 @@ class DemoApi implements CooraApi {
         color: 'biru',
       ),
     );
+    _seedNotifications(now);
   }
 
   /// Reset data simulasi ke kondisi awal (atau kosong bila `empty: true`).
@@ -159,8 +160,52 @@ class DemoApi implements CooraApi {
           color: 'biru',
         ),
       );
+      _seedNotifications(now);
     }
     _save();
+  }
+
+  /// Notifikasi contoh yang sesuai dengan tugas, check-in, dan hambatan di atas.
+  void _seedNotifications(DateTime now) {
+    final erd = _tasks.firstWhere((t) => t.title == 'Susun ERD awal');
+    final aktor = _tasks.firstWhere(
+      (t) => t.title == 'Daftar aktor dan use case',
+    );
+    final slide = _tasks.firstWhere(
+      (t) => t.title == 'Slide presentasi bagian 1',
+    );
+    _notifications.addAll([
+      AppNotification(
+        id: 'n-seed-1',
+        workspaceId: _wsId,
+        taskId: erd.id,
+        kind: 'blocker',
+        title: 'Raka butuh bantuan di Susun ERD awal',
+        body: 'Butuh contoh ERD dari kelas lalu.',
+        isRead: false,
+        createdAt: now.subtract(const Duration(hours: 2)),
+      ),
+      AppNotification(
+        id: 'n-seed-2',
+        workspaceId: _wsId,
+        taskId: aktor.id,
+        kind: 'deadline',
+        title: 'Tenggat besok: Daftar aktor dan use case',
+        body: 'Tugas ini atas namamu dan jatuh tempo besok pukul 23.59.',
+        isRead: false,
+        createdAt: now.subtract(const Duration(hours: 4)),
+      ),
+      AppNotification(
+        id: 'n-seed-3',
+        workspaceId: _wsId,
+        taskId: slide.id,
+        kind: 'checkin',
+        title: 'Sinta memperbarui Slide presentasi bagian 1',
+        body: 'Progres 60 persen. Slide pembuka dan latar belakang selesai.',
+        isRead: true,
+        createdAt: now.subtract(const Duration(hours: 5)),
+      ),
+    ]);
   }
 
   static const _wsId = 'demo-rpl';
@@ -174,7 +219,7 @@ class DemoApi implements CooraApi {
   );
   Workspace _ws = Workspace(
     id: _wsId,
-    name: 'RPL · Kelompok 3',
+    name: 'RPL Kelompok 3',
     description: 'Rekayasa Perangkat Lunak, kelas B',
     myRole: 'owner',
   );
@@ -322,7 +367,9 @@ class DemoApi implements CooraApi {
     _checkins.addAll(rows('checkins').map(Checkin.fromJson));
     _schedules.addAll(rows('schedules').map(Schedule.fromJson));
     if (j['notifications'] is List) {
-      _notifications.addAll(rows('notifications').map(AppNotification.fromJson));
+      _notifications.addAll(
+        rows('notifications').map(AppNotification.fromJson),
+      );
     }
     for (final m in rows('messages')) {
       final message = ChatMessage.fromJson(m);

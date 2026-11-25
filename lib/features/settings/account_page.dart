@@ -7,10 +7,11 @@ import '../../app/theme.dart';
 import '../../core/demo_api.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
+import '../../shared/blocks.dart';
 import '../../shared/ui.dart';
 import '../workspace/dialogs.dart';
 
-/// F-23: pengaturan akun, preferensi notifikasi, zona waktu, dan koneksi Google.
+/// F-23: profil, tampilan, notifikasi, koneksi Google, dan keluar dari akun.
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key});
   @override
@@ -33,11 +34,23 @@ class _AccountPageState extends State<AccountPage> {
     super.initState();
     _name = TextEditingController(
       text: AppScope.of(context).session.user?.displayName,
-    );
+    )..addListener(() => setState(() {}));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadGoogle();
       _loadPrefs();
     });
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  bool get _nameChanged {
+    final current = AppScope.of(context).session.user?.displayName ?? '';
+    final next = _name.text.trim();
+    return next.isNotEmpty && next != current;
   }
 
   Future<void> _loadPrefs() async {
@@ -68,12 +81,6 @@ class _AccountPageState extends State<AccountPage> {
       );
       context.go('/');
     }
-  }
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
   }
 
   Future<void> _loadGoogle() async {
@@ -114,134 +121,178 @@ class _AccountPageState extends State<AccountPage> {
     if (mounted) setState(() => _googleBusy = false);
   }
 
+  void _signOut() {
+    final scope = AppScope.of(context);
+    scope.voice.leave();
+    scope.home.clear();
+    scope.session.signOut();
+  }
+
+  Widget _switch({
+    required String title,
+    required String body,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) => SwitchListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: S.s4 + 4),
+    title: Text(title, style: T.bodyStrong),
+    subtitle: Text(body, style: T.small),
+    value: value,
+    onChanged: onChanged,
+  );
+
+  Widget _info(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(
+      children: [
+        SizedBox(width: 120, child: Text(label, style: T.small)),
+        Expanded(
+          child: Text(
+            value,
+            style: T.bodyStrong,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final u = AppScope.of(context).session.user;
-    final compact = isCompact(context);
+    final handle = accountHandle(u?.email ?? '');
     return SingleChildScrollView(
       padding: pagePadding(context),
       child: Align(
         alignment: Alignment.topLeft,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
+          constraints: const BoxConstraints(maxWidth: 720),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Semantics(
                 header: true,
-                child: Text(
-                  'Pengaturan akun',
-                  style: compact ? T.title : T.display,
-                ),
+                child: Text('Pengaturan', style: T.title),
+              ),
+              const SizedBox(height: S.s2),
+              Text(
+                'Atur profil, tampilan, dan pemberitahuan untuk akunmu.',
+                style: T.body.copyWith(color: C.textSecondary, fontSize: 16),
               ),
               const SizedBox(height: S.s5),
-              Panel(
-                child: Form(
-                  key: _form,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Avatar(u?.displayName ?? '', size: 48),
-                          const SizedBox(width: S.s3),
-                          Expanded(
-                            child: Text(
-                              accountHandle(u?.email ?? ''),
-                              style: T.bodyStrong,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: S.s4),
-                      const FieldLabel('Nama tampilan'),
-                      TextFormField(
-                        controller: _name,
-                        style: T.body,
-                        maxLength: 60,
-                        decoration: const InputDecoration(counterText: ''),
-                        validator: (v) => (v ?? '').trim().isEmpty
-                            ? 'Nama wajib diisi.'
-                            : null,
-                      ),
-                      const SizedBox(height: S.s4),
-                      const FieldLabel('Username & zona waktu'),
-                      Container(
-                        padding: const EdgeInsets.all(S.s3),
-                        decoration: BoxDecoration(
-                          color: C.canvas,
-                          borderRadius: BorderRadius.circular(S.rSm),
-                        ),
-                        child: Row(
+              SectionCard(
+                title: 'Profil',
+                child: Padding(
+                  padding: const EdgeInsets.all(S.s4 + 4),
+                  child: Form(
+                    key: _form,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
                           children: [
+                            Avatar(u?.displayName ?? '', size: 48),
+                            const SizedBox(width: S.s3),
                             Expanded(
-                              child: Text(
-                                accountHandle(u?.email ?? ''),
-                                style: T.bodyStrong,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    u?.displayName ?? '',
+                                    style: T.section,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(handle, style: T.small),
+                                ],
                               ),
-                            ),
-                            Text(
-                              'Zona: ${DateTime.now().timeZoneName}',
-                              style: T.small,
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(height: S.s4),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Btn(
-                          'Simpan nama',
-                          kind: BtnKind.primary,
-                          busy: _saving,
-                          onPressed: _save,
+                        const SizedBox(height: S.s4),
+                        const FieldLabel('Nama tampilan'),
+                        TextFormField(
+                          controller: _name,
+                          style: T.body,
+                          maxLength: 60,
+                          decoration: const InputDecoration(counterText: ''),
+                          validator: (v) => (v ?? '').trim().isEmpty
+                              ? 'Nama wajib diisi.'
+                              : null,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: S.s3),
+                        _info('Username', handle),
+                        _info('Zona waktu', DateTime.now().timeZoneName),
+                        const SizedBox(height: S.s3),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Btn(
+                            'Simpan perubahan',
+                            kind: BtnKind.primary,
+                            busy: _saving,
+                            onPressed: _nameChanged ? _save : null,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
               const SizedBox(height: S.s4),
-              Panel(
+              SectionCard(
+                title: 'Tampilan',
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Notifikasi', style: T.heading),
-                    const SizedBox(height: S.s2),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text('Pengingat deadline', style: T.bodyStrong),
-                      subtitle: Text(
-                        'Untuk tugas yang kamu pegang, sebelum jatuh tempo.',
-                        style: T.small,
+                    ValueListenableBuilder(
+                      valueListenable: Prefs.reduceMotion,
+                      builder: (context, v, _) => _switch(
+                        title: 'Kurangi animasi',
+                        body: 'Matikan gerakan transisi dan efek masuk di seluruh aplikasi.',
+                        value: v,
+                        onChanged: Prefs.setReduceMotion,
                       ),
+                    ),
+                    const Divider(height: 1),
+                    ValueListenableBuilder(
+                      valueListenable: Prefs.sidebarHidden,
+                      builder: (context, v, _) => _switch(
+                        title: 'Ringkas sidebar',
+                        body: 'Tampilkan menu kiri sebagai ikon saja di layar lebar.',
+                        value: v,
+                        onChanged: Prefs.setSidebarHidden,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: S.s4),
+              SectionCard(
+                title: 'Notifikasi',
+                child: Column(
+                  children: [
+                    _switch(
+                      title: 'Pengingat tenggat',
+                      body:
+                          'Untuk tugas yang kamu pegang, sebelum jatuh tempo.',
                       value: _notifDeadline,
                       onChanged: (v) {
                         setState(() => _notifDeadline = v);
                         _setPref(_kNotifDeadline, v);
                       },
                     ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text('Check-in dan hambatan', style: T.bodyStrong),
-                      subtitle: Text(
-                        'Saat anggota menandai hambatan di tugas yang kamu koordinasi.',
-                        style: T.small,
-                      ),
+                    const Divider(height: 1),
+                    _switch(
+                      title: 'Check-in dan hambatan',
+                      body: 'Saat anggota menandai hambatan di tugas yang kamu koordinasi.',
                       value: _notifBlocker,
                       onChanged: (v) {
                         setState(() => _notifBlocker = v);
                         _setPref(_kNotifBlocker, v);
                       },
                     ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text('Pesan chat baru', style: T.bodyStrong),
-                      subtitle: Text(
-                        'Ringkasan pesan yang belum dibaca.',
-                        style: T.small,
-                      ),
+                    const Divider(height: 1),
+                    _switch(
+                      title: 'Pesan chat baru',
+                      body: 'Ringkasan pesan yang belum dibaca.',
                       value: _notifChat,
                       onChanged: (v) {
                         setState(() => _notifChat = v);
@@ -251,72 +302,95 @@ class _AccountPageState extends State<AccountPage> {
                   ],
                 ),
               ),
-              if (demoMode) ...[
+              if (!demoMode) ...[
                 const SizedBox(height: S.s4),
-                Panel(
-                  color: C.subtle,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Mode uji lokal', style: T.heading),
-                      const SizedBox(height: S.s1),
-                      Text(
-                        'Coba tampilan saat data masih kosong atau kembalikan data contoh.',
-                        style: T.small,
-                      ),
-                      const SizedBox(height: S.s3),
-                      Wrap(
-                        spacing: S.s2,
-                        runSpacing: S.s2,
-                        children: [
-                          Btn(
-                            'Kosongkan data uji',
-                            onPressed: () => _resetDemo(empty: true),
+                SectionCard(
+                  title: 'Google Drive',
+                  child: Padding(
+                    padding: const EdgeInsets.all(S.s4 + 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _google == null
+                                ? 'Memeriksa koneksi...'
+                                : _google!
+                                ? 'Terhubung untuk file kelompok.'
+                                : 'Opsional, hanya untuk Docs, Sheets, dan Slides.',
+                            style: T.body.copyWith(color: C.textSecondary),
                           ),
-                          Btn(
-                            'Reset ke data contoh',
-                            onPressed: () => _resetDemo(empty: false),
-                          ),
-                        ],
-                      ),
-                    ],
+                        ),
+                        const SizedBox(width: S.s3),
+                        Btn(
+                          _google == true ? 'Putuskan' : 'Hubungkan',
+                          kind: _google == true
+                              ? BtnKind.danger
+                              : BtnKind.secondary,
+                          busy: _googleBusy,
+                          onPressed: _google == null ? null : _toggleGoogle,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
-              if (!demoMode) const SizedBox(height: S.s4),
-              if (!demoMode)
-                Panel(
+              if (demoMode) ...[
+                const SizedBox(height: S.s4),
+                SectionCard(
+                  title: 'Mode uji lokal',
+                  child: Padding(
+                    padding: const EdgeInsets.all(S.s4 + 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Coba tampilan saat data masih kosong, atau kembalikan data contoh.',
+                          style: T.body.copyWith(color: C.textSecondary),
+                        ),
+                        const SizedBox(height: S.s3),
+                        Wrap(
+                          spacing: S.s2,
+                          runSpacing: S.s2,
+                          children: [
+                            Btn(
+                              'Kosongkan data uji',
+                              onPressed: () => _resetDemo(empty: true),
+                            ),
+                            Btn(
+                              'Reset ke data contoh',
+                              onPressed: () => _resetDemo(empty: false),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: S.s4),
+              SectionCard(
+                title: 'Akun',
+                child: Padding(
+                  padding: const EdgeInsets.all(S.s4 + 4),
                   child: Row(
                     children: [
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Google Drive', style: T.heading),
-                            const SizedBox(height: S.s1),
-                            Text(
-                              _google == null
-                                  ? 'Memeriksa koneksi...'
-                                  : _google!
-                                  ? 'Terhubung untuk file kelompok.'
-                                  : 'Opsional, hanya untuk Docs, Sheets, dan Slides.',
-                              style: T.small,
-                            ),
-                          ],
+                        child: Text(
+                          'Keluar dari Coora di perangkat ini. Data workspace tetap tersimpan.',
+                          style: T.body.copyWith(color: C.textSecondary),
                         ),
                       ),
                       const SizedBox(width: S.s3),
                       Btn(
-                        _google == true ? 'Putuskan' : 'Hubungkan',
-                        kind: _google == true
-                            ? BtnKind.danger
-                            : BtnKind.secondary,
-                        busy: _googleBusy,
-                        onPressed: _google == null ? null : _toggleGoogle,
+                        'Keluar',
+                        kind: BtnKind.danger,
+                        icon: Icons.logout,
+                        onPressed: _signOut,
                       ),
                     ],
                   ),
                 ),
+              ),
             ],
           ),
         ),

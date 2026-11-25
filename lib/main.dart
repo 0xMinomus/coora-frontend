@@ -25,6 +25,7 @@ Future<void> main() async {
     });
   });
   InputMode.install();
+  await Prefs.load();
   final session = await Session.load();
   runApp(CooraApp(session: session));
 }
@@ -54,6 +55,19 @@ class _CooraAppState extends State<CooraApp> {
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       routerConfig: _router,
+      // Preferensi "Kurangi animasi" ikut mematikan transisi di semua layar.
+      builder: (context, child) => ValueListenableBuilder(
+        valueListenable: Prefs.reduceMotion,
+        builder: (context, reduce, _) {
+          final mq = MediaQuery.of(context);
+          return MediaQuery(
+            data: mq.copyWith(
+              disableAnimations: mq.disableAnimations || reduce,
+            ),
+            child: child!,
+          );
+        },
+      ),
     ),
   );
 }

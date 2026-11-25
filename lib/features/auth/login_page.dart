@@ -121,7 +121,7 @@ class _AnswerPanel extends StatelessWidget {
             label: 'Papan tugas',
             badge: 'Sedang dikerjakan',
             title: 'Query agregasi penjualan',
-            meta: 'Raka · besok · Check-in: butuh akses dataset',
+            meta: 'Raka, tenggat besok. Check-in: butuh akses dataset.',
           ),
           const _QA(
             order: 2,
@@ -131,7 +131,7 @@ class _AnswerPanel extends StatelessWidget {
             label: 'Kalender bersama',
             badge: 'Sab 21',
             title: 'Rapat progres mingguan',
-            meta: 'Sabtu, 19.00–20.00 · voice room kelompok',
+            meta: 'Sabtu, 19.00 sampai 20.00 di voice room kelompok',
           ),
           const _QA(
             order: 3,
@@ -141,7 +141,7 @@ class _AnswerPanel extends StatelessWidget {
             label: 'File Google',
             badge: 'Docs',
             title: 'Laporan akhir Basis Data',
-            meta: 'Google Docs · diedit Sinta 5 menit lalu',
+            meta: 'Google Docs, diedit Sinta 5 menit lalu',
           ),
         ],
       ),

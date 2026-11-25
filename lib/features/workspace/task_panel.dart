@@ -406,7 +406,7 @@ class _TaskPanelState extends State<_TaskPanel> {
         : n > 0
         ? '$n hari lagi'
         : 'terlambat ${-n} hari';
-    return '${longDate(d)} · $rel';
+    return '${longDate(d)}, $rel';
   }
 }
 
@@ -779,19 +779,10 @@ class _CheckinFormState extends State<_CheckinForm> {
           runSpacing: S.s1,
           children: [
             for (final pct in const [0, 25, 50, 75, 100])
-              ChoiceChip(
-                label: Text('$pct%'),
+              ChoicePill(
+                label: '$pct%',
                 selected: _progress.round() == pct,
-                selectedColor: C.accentSubtle,
-                backgroundColor: C.surface,
-                labelStyle: T.smallStrong.copyWith(
-                  color: _progress.round() == pct ? C.accentText : C.text,
-                ),
-                side: BorderSide(
-                  color: _progress.round() == pct ? C.primary : C.border,
-                ),
-                showCheckmark: false,
-                onSelected: (_) => setState(() => _progress = pct.toDouble()),
+                onTap: () => setState(() => _progress = pct.toDouble()),
               ),
           ],
         ),
