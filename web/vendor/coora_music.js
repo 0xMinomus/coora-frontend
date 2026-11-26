@@ -186,6 +186,7 @@
           ready = true;
           var p = ev && ev.target ? ev.target : player;
           if (!p) return;
+          applyVolume(p);
           try {
             if (mute && typeof p.mute === 'function') {
               p.mute();
@@ -313,6 +314,25 @@
     } catch (e) {}
   }
 
+  // Volume dari slider Coora (0-100). Slider bawaan YouTube di pemutar
+  // sempit berupa popover vertikal yang cepat hilang, jadi Coora punya
+  // slider sendiri; nilainya dipasang ulang setiap pemutar baru siap.
+  var desiredVolume = null;
+
+  function applyVolume(p) {
+    if (desiredVolume == null || !p) return;
+    try {
+      if (typeof p.setVolume === 'function') p.setVolume(desiredVolume);
+    } catch (e) {}
+  }
+
+  function setVolume(volume) {
+    var v = Math.round(Number(volume));
+    if (!isFinite(v)) return;
+    desiredVolume = Math.max(0, Math.min(100, v));
+    if (player && ready) applyVolume(player);
+  }
+
   function setMuted(muted) {
     if (!player || !ready) return;
     try {
@@ -383,6 +403,7 @@
     load: load,
     setPlaying: setPlaying,
     setMuted: setMuted,
+    setVolume: setVolume,
     seekTo: seekTo,
     getCurrentTime: getCurrentTime,
     getPlayerState: getPlayerState,

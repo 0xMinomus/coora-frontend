@@ -52,6 +52,9 @@ external void _jsSetPlaying(JSBoolean playing);
 @JS('CooraMusic.setMuted')
 external void _jsSetMuted(JSBoolean muted);
 
+@JS('CooraMusic.setVolume')
+external void _jsSetVolume(JSNumber volume);
+
 @JS('CooraMusic.seekTo')
 external void _jsSeekTo(JSNumber seconds);
 
@@ -193,6 +196,13 @@ abstract final class YouTubePlayerBridge {
   static void setMuted(bool muted) {
     if (!_loaded) return;
     _jsSetMuted(muted.toJS);
+  }
+
+  /// Volume pemutar 0-100; disimpan di JS dan dipasang ulang saat pemutar
+  /// baru siap.
+  static void setVolume(int volume) {
+    if (!_loaded) return;
+    _jsSetVolume(volume.clamp(0, 100).toDouble().toJS);
   }
 
   static void seekTo(num seconds) {

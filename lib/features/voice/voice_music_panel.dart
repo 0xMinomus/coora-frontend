@@ -68,6 +68,9 @@ class _VoiceMusicPanelState extends State<VoiceMusicPanel> {
   List<VoiceTrack> _recent = [];
   _MusicTab _tab = _MusicTab.recent;
   String? _error;
+  // Volume pemutar milik Coora (0-100), disimpan per browser.
+  static const _volumeKey = 'coora.music.volume';
+  int _volume = 100;
   String _previewKey = '';
   String? _previewTitle;
   bool _previewLoading = false;
@@ -413,8 +416,64 @@ class _VoiceMusicPanelState extends State<VoiceMusicPanel> {
     }
     if (!mounted || myMount != _mountSeq) return;
     _playerMounted = true;
+    YouTubePlayerBridge.setVolume(_volume);
     _syncPlayerToState();
   }
+
+  void _setVolume(double v) {
+    final next = v.round().clamp(0, 100);
+    if (next == _volume) return;
+    setState(() => _volume = next);
+    YouTubePlayerBridge.setVolume(next);
+  }
+
+  Future<void> _saveVolume() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setInt(_volumeKey, _volume);
+  }
+
+  /// Slider volume Coora. Popover volume bawaan YouTube di pemutar sempit
+  /// vertikal dan langsung hilang saat kursor bergerak, jadi kontrolnya
+  /// dipindah ke luar iframe.
+  Widget _volumeRow() => Row(
+    children: [
+      Icon(
+        _volume == 0 ? Icons.volume_off_outlined : Icons.volume_up_outlined,
+        size: 18,
+        color: C.icon,
+      ),
+      Expanded(
+        child: Semantics(
+          label: tr('Volume musik', 'Music volume'),
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3,
+              activeTrackColor: C.primary,
+              inactiveTrackColor: C.border,
+              thumbColor: C.primary,
+              overlayColor: C.primary.withValues(alpha: .12),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+            ),
+            child: Slider(
+              value: _volume.toDouble(),
+              min: 0,
+              max: 100,
+              onChanged: _setVolume,
+              onChangeEnd: (_) => _saveVolume(),
+            ),
+          ),
+        ),
+      ),
+      SizedBox(
+        width: 34,
+        child: Text(
+          '$_volume',
+          textAlign: TextAlign.right,
+          style: T.small,
+        ),
+      ),
+    ],
+  );
 
   void _syncPlayerToState() {
     final jam = widget.inThisVoice ? widget.voice.jam : null;
@@ -739,6 +798,8 @@ class _VoiceMusicPanelState extends State<VoiceMusicPanel> {
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
     if (!mounted) return;
+    _volume = (p.getInt(_volumeKey) ?? 100).clamp(0, 100);
+    YouTubePlayerBridge.setVolume(_volume);
 
     var loadedQueue = <VoiceTrack>[];
     VoiceTrack? loadedCurrent;
@@ -1096,7 +1157,9 @@ class _VoiceMusicPanelState extends State<VoiceMusicPanel> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: S.s2),
+                  const SizedBox(height: S.s1),
+                  _volumeRow(),
+                  const SizedBox(height: S.s1),
                   Wrap(
                     spacing: S.s1,
                     runSpacing: S.s1,
