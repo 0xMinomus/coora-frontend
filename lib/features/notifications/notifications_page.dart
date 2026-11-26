@@ -16,7 +16,12 @@ class NotificationsPage extends StatefulWidget {
 class _NotificationsPageState extends State<NotificationsPage> {
   NotificationPage? _page;
   bool _unreadOnly = false;
+  bool _loading = false;
   Object? _error;
+  MentionNotificationStore? _mentions;
+  HomeStore? _home;
+  int _lastHomeEpoch = 0;
+  int? _lastHomeUnread;
 
   @override
   void initState() {
@@ -24,10 +29,62 @@ class _NotificationsPageState extends State<NotificationsPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scope = AppScope.of(context);
+    if (_mentions != scope.mentions) {
+      _mentions?.removeListener(_onMentionsChanged);
+      _mentions = scope.mentions;
+      scope.mentions.addListener(_onMentionsChanged);
+    }
+    if (_home != scope.home) {
+      _home?.removeListener(_onHomeChanged);
+      _home = scope.home;
+      _lastHomeEpoch = scope.home.notificationEpoch;
+      _lastHomeUnread = scope.home.data?.unread;
+      scope.home.addListener(_onHomeChanged);
+    }
+  }
+
+  void _onMentionsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onHomeChanged() {
+    final home = _home;
+    if (!mounted || home == null) return;
+    final epoch = home.notificationEpoch;
+    final unread = home.data?.unread;
+    final epochChanged = epoch != _lastHomeEpoch;
+    final unreadIncreased =
+        unread != null && _lastHomeUnread != null && unread > _lastHomeUnread!;
+    _lastHomeEpoch = epoch;
+    if (unread != null) _lastHomeUnread = unread;
+    if ((epochChanged || unreadIncreased) && !_loading) {
+      _load().ignore();
+    }
+  }
+
+  @override
+  void dispose() {
+    _mentions?.removeListener(_onMentionsChanged);
+    _home?.removeListener(_onHomeChanged);
+    super.dispose();
+  }
+
   Future<void> _load() async {
+    _loading = true;
     final scope = AppScope.of(context);
     try {
+      await scope.mentions
+          .syncFromWorkspaces(
+            scope.home.data?.workspaces ?? const [],
+            force: true,
+          )
+          .catchError((_) {});
       final p = await scope.session.api.notifications(unreadOnly: _unreadOnly);
+      _lastHomeUnread = p.unread;
       if (mounted) {
         setState(() {
           _page = p;
@@ -37,34 +94,49 @@ class _NotificationsPageState extends State<NotificationsPage> {
       scope.home.refresh().ignore();
     } catch (e) {
       if (mounted) setState(() => _error = e);
+    } finally {
+      _loading = false;
     }
   }
 
   Future<void> _readAll() async {
+    final scope = AppScope.of(context);
     try {
-      await AppScope.of(context).session.api.markAllRead();
+      await Future.wait([
+        scope.session.api.markAllRead(),
+        scope.mentions.markAllRead(),
+      ]);
+      scope.home.markAllNotificationsReadLocal();
       await _load();
+      await scope.home.refresh();
     } catch (e) {
       if (mounted) toast(context, errorText(e));
     }
   }
 
   Future<void> _open(AppNotification n) async {
-    final api = AppScope.of(context).session.api;
+    final scope = AppScope.of(context);
+    if (n.kind == 'chat_mention') {
+      await scope.mentions.markRead(n.id);
+      if (mounted) context.go('/w/${n.workspaceId}/chat');
+      return;
+    }
     if (!n.isRead) {
       try {
-        await api.markRead(n.id);
+        await scope.session.api.markRead(n.id);
+        scope.home.markNotificationReadLocal();
       } on ApiError {
         // Tetap buka tujuan walau status baca gagal disimpan.
       }
     }
     if (!mounted) return;
-    AppScope.of(context).home.refresh().ignore();
-    final q = n.taskId == null ? '' : '/tugas?t=${n.taskId}';
+    scope.home.refresh().ignore();
+    final q = n.taskId == null ? '' : '/tasks?t=${n.taskId}';
     context.go('/w/${n.workspaceId}$q');
   }
 
   IconData _icon(String kind) {
+    if (kind == 'chat_mention') return Icons.alternate_email;
     if (kind.contains('blocker')) return Icons.flag_outlined;
     if (kind.contains('deadline') || kind.contains('reminder')) {
       return Icons.calendar_today_outlined;
@@ -78,44 +150,73 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   Widget _content(BuildContext context) {
     final p = _page;
+    final mentions = _mentions ?? AppScope.of(context).mentions;
     if (p == null && _error == null) {
       return const DelayedReveal(child: SkeletonPage());
     }
     if (p == null) {
       return StateView(
         icon: Icons.cloud_off_outlined,
-        title: 'Gagal memuat notifikasi',
+        title: tr('Gagal memuat notifikasi', 'Failed to load notifications'),
         body: errorText(_error!),
-        action: Btn('Coba lagi', onPressed: _load),
+        action: Btn(tr('Coba lagi', 'Try again'), onPressed: _load),
       );
     }
+    final mentionItems = mentions.items(unreadOnly: _unreadOnly);
+    final serverMentionKeys = {
+      for (final s in p.items)
+        if (s.kind == 'chat_mention') '${s.workspaceId}|${s.body}',
+    };
+    final extraMentions = [
+      for (final m in mentionItems)
+        if (!serverMentionKeys.contains('${m.workspaceId}|${m.body}')) m,
+    ];
+    final mergedItems = [...extraMentions, ...p.items]
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final extraUnreadMentions = mentions
+        .items(unreadOnly: true)
+        .where((m) => !serverMentionKeys.contains('${m.workspaceId}|${m.body}'))
+        .length;
+    final totalUnread = p.unread + extraUnreadMentions;
     return SingleChildScrollView(
       padding: pagePadding(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(header: true, child: Text('Notifikasi', style: T.title)),
+          Semantics(
+            header: true,
+            child: Text(tr('Notifikasi', 'Notifications'), style: T.title),
+          ),
           const SizedBox(height: S.s2),
           Row(
             children: [
               Expanded(
                 child: Text(
-                  p.unread == 0
-                      ? 'Semua sudah dibaca.'
-                      : '${p.unread} belum dibaca dari semua workspace.',
+                  totalUnread == 0
+                      ? tr('Semua sudah dibaca.', 'All caught up.')
+                      : tr(
+                          '$totalUnread belum dibaca dari semua workspace.',
+                          '$totalUnread unread across all workspaces.',
+                        ),
                   style: T.body.copyWith(color: C.textSecondary, fontSize: 16),
                 ),
               ),
-              if (p.unread > 0)
-                TextLink('Tandai semua dibaca', onTap: _readAll),
+              if (totalUnread > 0)
+                TextLink(
+                  tr('Tandai semua dibaca', 'Mark all as read'),
+                  onTap: _readAll,
+                ),
             ],
           ),
           const SizedBox(height: S.s4),
           Align(
             alignment: Alignment.centerLeft,
             child: SegmentedTabs(
-              labels: const ['Semua', 'Belum dibaca'],
-              counts: [null, p.unread],
+              labels: [
+                tr('Semua', 'All'),
+                tr('Belum dibaca', 'Unread'),
+              ],
+              counts: [null, totalUnread],
               selected: _unreadOnly ? 1 : 0,
               onSelect: (i) {
                 setState(() => _unreadOnly = i == 1);
@@ -124,23 +225,26 @@ class _NotificationsPageState extends State<NotificationsPage> {
             ),
           ),
           const SizedBox(height: S.s4),
-          if (p.items.isEmpty)
+          if (mergedItems.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: S.s7),
               child: StateView(
                 icon: Icons.notifications_none,
                 title: _unreadOnly
-                    ? 'Semua sudah dibaca'
-                    : 'Belum ada notifikasi',
-                body: 'Notifikasi tentang tugas, jadwal, dan hambatan akan muncul di sini.',
+                    ? tr('Semua sudah dibaca', 'All caught up')
+                    : tr('Belum ada notifikasi', 'No notifications yet'),
+                body: tr(
+                  'Notifikasi tentang tugas, jadwal, mention, dan masalah akan muncul di sini.',
+                  'Updates on tasks, schedules, mentions, and problems will appear here.',
+                ),
                 action: Btn(
-                  'Kembali ke Beranda',
+                  tr('Kembali ke Beranda', 'Back to Home'),
                   onPressed: () => context.go('/'),
                 ),
               ),
             )
           else
-            ..._grouped(p.items),
+            ..._grouped(mergedItems),
         ],
       ),
     );
@@ -153,8 +257,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
     for (final n in sorted) {
       final d = daysFromToday(n.createdAt);
       final label = d == 0
-          ? 'Hari ini'
-          : (d == -1 ? 'Kemarin' : longDate(n.createdAt));
+          ? tr('Hari ini', 'Today')
+          : (d == -1 ? tr('Kemarin', 'Yesterday') : longDate(n.createdAt));
       groups.putIfAbsent(label, () => []).add(n);
     }
     return [
@@ -187,7 +291,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
                     ),
                     leading: Icon(
                       _icon(n.kind),
-                      color: n.kind.contains('blocker') ? C.warning : C.icon,
+                      color: n.kind == 'chat_mention'
+                          ? C.primary
+                          : (n.kind.contains('blocker') ? C.warning : C.icon),
                     ),
                     title: Text(n.title, style: T.bodyStrong),
                     subtitle: Text(
@@ -198,11 +304,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
                     trailing: n.isRead
                         ? null
                         : Semantics(
-                            label: 'Belum dibaca',
+                            label: tr('Belum dibaca', 'Unread'),
                             child: Container(
                               width: 8,
                               height: 8,
-                              decoration: const BoxDecoration(
+                              decoration: BoxDecoration(
                                 color: C.primary,
                                 shape: BoxShape.circle,
                               ),

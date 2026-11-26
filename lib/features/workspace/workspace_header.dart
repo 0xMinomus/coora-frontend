@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/scope.dart';
 import '../../app/theme.dart';
 import '../../core/models.dart';
 import '../../shared/ui.dart';
@@ -12,14 +13,40 @@ class WorkspaceHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scope = AppScope.maybeOf(context);
+    if (scope == null) {
+      return _buildContent(context, null);
+    }
+    return ListenableBuilder(
+      listenable: Listenable.merge([scope.onlinePresence, scope.session]),
+      builder: (context, _) => _buildContent(context, scope),
+    );
+  }
+
+  Widget _buildContent(BuildContext context, AppScope? scope) {
     final compact = isCompact(context);
+    final me = scope?.session.user;
+    final myAvatar = me?.avatarUrl ?? '';
+    final onlinePresence = scope?.onlinePresence;
+    final onlineCount = onlinePresence == null
+        ? 0
+        : onlinePresence.onlineCount(
+            w.id,
+            members.map((m) => m.userId),
+          );
+    final memberText = onlineCount > 0
+        ? tr(
+            '${members.length} anggota · $onlineCount online',
+            '${members.length} members · $onlineCount online',
+          )
+        : tr('${members.length} anggota', '${members.length} members');
     final sub = w.description.isEmpty
-        ? '${members.length} anggota'
-        : '${w.description} (${members.length} anggota)';
+        ? memberText
+        : '${w.description} ($memberText)';
     final shown = members.take(3).toList();
     return Row(
       children: [
-        WorkspaceMark(w.name, size: compact ? 40 : 48),
+        WorkspaceMark(w.name, size: compact ? 40 : 48, url: w.avatarUrl),
         const SizedBox(width: S.s3),
         Expanded(
           child: Column(
@@ -46,7 +73,10 @@ class WorkspaceHeader extends StatelessWidget {
         if (!compact) ...[
           const SizedBox(width: S.s3),
           Semantics(
-            label: 'Anggota: ${members.map((m) => m.displayName).join(', ')}',
+            label: tr(
+              'Anggota: ${members.map((m) => m.displayName).join(', ')}',
+              'Members: ${members.map((m) => m.displayName).join(', ')}',
+            ),
             child: SizedBox(
               width:
                   28.0 +
@@ -58,7 +88,18 @@ class WorkspaceHeader extends StatelessWidget {
                   for (final (i, m) in shown.indexed)
                     Positioned(
                       left: i * 22,
-                      child: _Ringed(Avatar(m.displayName)),
+                      child: _Ringed(
+                        Avatar(
+                          m.displayName,
+                          url: me != null &&
+                                  m.userId == me.id &&
+                                  myAvatar.isNotEmpty
+                              ? myAvatar
+                              : m.avatarUrl,
+                          online: onlinePresence?.isOnline(w.id, m.userId),
+                          ringColor: C.surface,
+                        ),
+                      ),
                     ),
                   if (members.length > 3)
                     Positioned(
@@ -68,7 +109,7 @@ class WorkspaceHeader extends StatelessWidget {
                           width: 28,
                           height: 28,
                           alignment: Alignment.center,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             color: C.subtle,
                             shape: BoxShape.circle,
                           ),
@@ -89,7 +130,7 @@ class WorkspaceHeader extends StatelessWidget {
         ],
         if (w.isOwner) ...[
           const SizedBox(width: S.s3),
-          Btn('Undang', onPressed: () => showInvite(context, w)),
+          Btn(tr('Undang', 'Invite'), onPressed: () => showInvite(context, w)),
         ],
       ],
     );
@@ -103,7 +144,7 @@ class _Ringed extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(1),
-    decoration: const BoxDecoration(color: C.surface, shape: BoxShape.circle),
+    decoration: BoxDecoration(color: C.surface, shape: BoxShape.circle),
     child: child,
   );
 }

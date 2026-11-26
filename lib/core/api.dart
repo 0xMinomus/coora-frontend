@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -12,13 +13,28 @@ const apiBase = String.fromEnvironment(
   defaultValue: 'https://20-205-4-142.sslip.io',
 );
 
+String googleLoginStartUrl({
+  required String redirectTo,
+  String? codeChallenge,
+  String base = apiBase,
+}) => Uri.parse('$base/api/v1/auth/google/start')
+    .replace(
+      queryParameters: {
+        'redirect_to': redirectTo,
+        if (codeChallenge != null && codeChallenge.isNotEmpty) ...{
+          'code_challenge': codeChallenge,
+          'code_challenge_method': 'S256',
+        },
+      },
+    )
+    .toString();
+
 class ApiError implements Exception {
   ApiError(this.status, this.code, this.message);
   final int status;
   final String code, message;
 
   bool get isVersionConflict => code == 'version_conflict';
-  bool get isUnauthenticated => status == 401;
   bool get isForbidden => status == 403;
   bool get isNotFound => status == 404;
   bool get isOffline => status == 0;
@@ -31,7 +47,11 @@ class ApiError implements Exception {
 abstract class CooraApi {
   Future<AuthResult> login(String email, String password);
   Future<AuthResult> register(String email, String password, String name);
-  Future<User> updateMe({String? displayName});
+  Future<User> updateMe({
+    String? displayName,
+    String? username,
+    String? avatarUrl,
+  });
 
   Future<Workspace> updateWorkspace(String id, String name, String description);
   Future<void> deleteWorkspace(String id);
@@ -41,7 +61,32 @@ abstract class CooraApi {
   Future<void> revokeInvite(String id, String invitationId);
 
   Future<List<ChatMessage>> messages(String id, {DateTime? before});
-  Future<ChatMessage> sendMessage(String id, String content);
+  Future<ChatMessage> sendMessage(
+    String id,
+    String content, {
+    String? replyToId,
+  });
+  Future<ChatMessage> sendAttachmentMessage(
+    String id, {
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+    String caption = '',
+    String? replyToId,
+    String channel = 'general',
+  });
+  Future<ChatMessage> sendVoiceNoteMessage(
+    String id, {
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+    required int durationSeconds,
+    String? replyToId,
+    String channel = 'general',
+  });
+  Future<({Uint8List bytes, String mimeType})> fetchProtectedMedia(
+    String urlOrPath,
+  );
   Future<ChatMessage> editMessage(String id, String messageId, String content);
   Future<void> deleteMessage(String id, String messageId);
 
@@ -64,33 +109,59 @@ abstract class CooraApi {
   });
   Future<void> deleteSchedule(String id, String scheduleId);
 
+  Future<List<Availability>> availabilities(String id);
+  Future<Availability> createAvailability(
+    String id, {
+    required DateTime slotStart,
+    required DateTime slotEnd,
+    String status,
+  });
+  Future<void> deleteAvailability(String id, String availabilityId);
+
   Future<NotificationPage> notifications({bool unreadOnly});
   Future<void> markRead(String notificationId);
   Future<void> markAllRead();
+  Future<String> pushVapidPublicKey();
+  Future<void> subscribePush({
+    required String endpoint,
+    required String p256dh,
+    required String auth,
+  });
+  Future<void> unsubscribePush(String endpoint);
+  Future<void> testPush();
 
   Future<VoiceStatus> voiceStatus(String id);
-  Future<VoiceToken> voiceToken(String id);
+  Future<VoiceToken> voiceToken(String id, {String? displayName});
   Future<void> voiceLeave(String id);
+  Future<void> voiceEnd(String id);
   Future<List<String>> onlineUsers(String id);
 
   Future<GoogleFile> createGoogleFile(String id, String title, String type);
-  Future<GoogleFile> linkGoogleFile(String id, String urlOrId);
+  Future<GoogleFile> linkGoogleFile(
+    String id,
+    String urlOrId, {
+    String? type,
+    String? title,
+  });
   Future<void> unlinkGoogleFile(String id, String linkId);
   Future<void> disconnectGoogle();
 
-  Future<AuthResult> exchange(String code);
+  Future<AuthResult> exchange(String code, {String? codeVerifier});
+  Future<String> wsTicket();
   Future<AuthResult> refresh(String refreshToken);
   Future<void> logout(String refreshToken);
   Future<User> me();
+  Future<void> deleteAccount({String? confirmEmail});
 
   Future<HomeData> home();
   Future<Workspace> createWorkspace(String name, String description);
   Future<Workspace> workspace(String id);
   Future<List<Member>> members(String id);
-  Future<String> createInvite(String id, {int hours = 72});
+  Future<CreatedInvite> createInvite(String id, {int hours = 72});
   Future<InvitePreview> invitePreview(String token);
   Future<Workspace> acceptInvite(String token);
 
+  Future<GoogleOAuthStatus> googleStatus();
   Future<bool> googleConnected();
   Future<String> googleAuthUrl();
   Future<List<GoogleFile>> googleFiles(String id);
@@ -155,8 +226,17 @@ class HttpApi implements CooraApi {
     bool auth = true,
     bool retried = false,
   }) async {
-    final uri = Uri.parse('$apiBase/api/v1$path')
-        .replace(queryParameters: query);
+    final effectiveQuery = method == 'GET'
+        ? <String, String>{
+            ...?query,
+            '_ts': '${DateTime.now().millisecondsSinceEpoch}',
+          }
+        : query;
+    final uri = Uri.parse('$apiBase/api/v1$path').replace(
+      queryParameters: (effectiveQuery == null || effectiveQuery.isEmpty)
+          ? null
+          : effectiveQuery,
+    );
     final req = http.Request(method, uri);
     req.headers['Accept'] = 'application/json';
     final t = token();
@@ -184,6 +264,63 @@ class HttpApi implements CooraApi {
           body: body,
           query: query,
           auth: auth,
+          retried: true,
+        );
+      }
+    }
+
+    Map<String, dynamic>? json;
+    try {
+      json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    } catch (_) {}
+
+    if (res.statusCode >= 400) {
+      final e = json?['error'] as Map<String, dynamic>?;
+      throw ApiError(
+        res.statusCode,
+        e?['code'] as String? ?? 'unknown',
+        e?['message'] as String? ?? 'Terjadi kesalahan.',
+      );
+    }
+    return json?['data'];
+  }
+
+  Future<dynamic> _sendMultipart(
+    String path, {
+    required String fieldName,
+    required Uint8List bytes,
+    required String fileName,
+    Map<String, String> fields = const {},
+    bool retried = false,
+  }) async {
+    final uri = Uri.parse('$apiBase/api/v1$path');
+    final req = http.MultipartRequest('POST', uri);
+    req.headers['Accept'] = 'application/json';
+    final t = token();
+    if (t != null) req.headers['Authorization'] = 'Bearer $t';
+    req.fields.addAll(fields);
+    req.files.add(
+      http.MultipartFile.fromBytes(fieldName, bytes, filename: fileName),
+    );
+
+    final http.Response res;
+    try {
+      res = await http.Response.fromStream(
+        await _http.send(req).timeout(const Duration(seconds: 45)),
+      );
+    } catch (_) {
+      throw ApiError(0, 'offline', 'Koneksi terputus. Coba lagi.');
+    }
+
+    if (res.statusCode == 401 && !retried) {
+      final fresh = await onRefresh();
+      if (fresh != null) {
+        return _sendMultipart(
+          path,
+          fieldName: fieldName,
+          bytes: bytes,
+          fileName: fileName,
+          fields: fields,
           retried: true,
         );
       }
@@ -239,8 +376,22 @@ class HttpApi implements CooraApi {
   );
 
   @override
-  Future<User> updateMe({String? displayName}) async => User.fromJson(
-    _m(await _send('PATCH', '/auth/me', body: {'display_name': ?displayName})),
+  Future<User> updateMe({
+    String? displayName,
+    String? username,
+    String? avatarUrl,
+  }) async => User.fromJson(
+    _m(
+      await _send(
+        'PATCH',
+        '/auth/me',
+        body: {
+          'display_name': ?displayName,
+          'username': ?username,
+          'avatar_url': ?avatarUrl,
+        },
+      ),
+    ),
   );
 
   @override
@@ -303,16 +454,148 @@ class HttpApi implements CooraApi {
   );
 
   @override
-  Future<ChatMessage> sendMessage(String id, String content) async =>
-      ChatMessage.fromJson(
+  Future<ChatMessage> sendMessage(
+    String id,
+    String content, {
+    String? replyToId,
+  }) async => ChatMessage.fromJson(
+    _m(
+      await _send(
+        'POST',
+        '/workspaces/$id/messages',
+        body: {
+          'channel': 'general',
+          'content': content,
+          if (replyToId != null && replyToId.isNotEmpty) 'reply_to_id': replyToId,
+        },
+      ),
+    ),
+  );
+
+  @override
+  Future<ChatMessage> sendAttachmentMessage(
+    String id, {
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+    String caption = '',
+    String? replyToId,
+    String channel = 'general',
+  }) async {
+    final fields = <String, String>{
+      'channel': channel,
+      if (caption.trim().isNotEmpty) 'content': caption.trim(),
+      if (replyToId != null && replyToId.isNotEmpty) 'reply_to_id': replyToId,
+    };
+    return ChatMessage.fromJson(
+      _m(
+        await _sendMultipart(
+          '/workspaces/$id/messages/attachment',
+          fieldName: 'file',
+          bytes: bytes,
+          fileName: fileName,
+          fields: fields,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<ChatMessage> sendVoiceNoteMessage(
+    String id, {
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+    required int durationSeconds,
+    String? replyToId,
+    String channel = 'general',
+  }) async {
+    final fields = <String, String>{
+      'channel': channel,
+      if (durationSeconds > 0) 'duration_seconds': '$durationSeconds',
+      if (replyToId != null && replyToId.isNotEmpty) 'reply_to_id': replyToId,
+    };
+    try {
+      return ChatMessage.fromJson(
         _m(
-          await _send(
-            'POST',
-            '/workspaces/$id/messages',
-            body: {'channel': 'general', 'content': content},
+          await _sendMultipart(
+            '/workspaces/$id/messages/voice-note',
+            fieldName: 'file',
+            bytes: bytes,
+            fileName: fileName,
+            fields: fields,
           ),
         ),
       );
+    } on ApiError catch (e) {
+      if (e.status != 404 && e.status != 405) rethrow;
+      return sendAttachmentMessage(
+        id,
+        bytes: bytes,
+        fileName: fileName,
+        mimeType: mimeType,
+        replyToId: replyToId,
+        channel: channel,
+      );
+    }
+  }
+
+  @override
+  Future<({Uint8List bytes, String mimeType})> fetchProtectedMedia(
+    String urlOrPath, {
+    bool retried = false,
+  }) async {
+    final baseUri = Uri.parse(apiBase);
+    final raw = urlOrPath.trim();
+    final target = raw.startsWith('http://') || raw.startsWith('https://')
+        ? Uri.parse(raw)
+        : baseUri.resolve(raw);
+    if (target.origin != baseUri.origin) {
+      throw ApiError(403, 'forbidden', 'Origin media tidak diizinkan.');
+    }
+    final req = http.Request('GET', target);
+    final t = token();
+    if (t != null) req.headers['Authorization'] = 'Bearer $t';
+
+    final http.Response res;
+    try {
+      res = await http.Response.fromStream(
+        await _http.send(req).timeout(const Duration(seconds: 30)),
+      );
+    } catch (_) {
+      throw ApiError(0, 'offline', 'Koneksi terputus. Coba lagi.');
+    }
+
+    if (res.statusCode == 401 && !retried) {
+      final fresh = await onRefresh();
+      if (fresh != null) {
+        return fetchProtectedMedia(urlOrPath, retried: true);
+      }
+    }
+
+    if (res.statusCode >= 400) {
+      Map<String, dynamic>? json;
+      try {
+        json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      } catch (_) {}
+      final e = json?['error'] as Map<String, dynamic>?;
+      throw ApiError(
+        res.statusCode,
+        e?['code'] as String? ?? 'unknown',
+        e?['message'] as String? ?? 'Gagal memuat lampiran.',
+      );
+    }
+    final contentType = (res.headers['content-type'] ?? '')
+        .split(';')
+        .first
+        .trim();
+    return (
+      bytes: res.bodyBytes,
+      mimeType: contentType.isNotEmpty
+          ? contentType
+          : 'application/octet-stream',
+    );
+  }
 
   @override
   Future<ChatMessage> editMessage(
@@ -339,8 +622,11 @@ class HttpApi implements CooraApi {
     DateTime startsAt,
     DateTime endsAt,
     String location,
+    String color,
   ) => {
     'title': title,
+    'description': encodeScheduleColorDescription(color),
+    'color': normalizeScheduleColor(color),
     'starts_at': startsAt.toUtc().toIso8601String(),
     'ends_at': endsAt.toUtc().toIso8601String(),
     'location_or_link': location,
@@ -359,7 +645,7 @@ class HttpApi implements CooraApi {
       await _send(
         'POST',
         '/workspaces/$id/schedules',
-        body: _scheduleBody(title, startsAt, endsAt, location),
+        body: _scheduleBody(title, startsAt, endsAt, location, color),
       ),
     ),
   );
@@ -378,7 +664,7 @@ class HttpApi implements CooraApi {
       await _send(
         'PATCH',
         '/workspaces/$id/schedules/$scheduleId',
-        body: _scheduleBody(title, startsAt, endsAt, location),
+        body: _scheduleBody(title, startsAt, endsAt, location, color),
       ),
     ),
   );
@@ -386,6 +672,37 @@ class HttpApi implements CooraApi {
   @override
   Future<void> deleteSchedule(String id, String scheduleId) async {
     await _send('DELETE', '/workspaces/$id/schedules/$scheduleId');
+  }
+
+  @override
+  Future<List<Availability>> availabilities(String id) async => _l(
+    await _send('GET', '/workspaces/$id/availabilities'),
+    Availability.fromJson,
+  );
+
+  @override
+  Future<Availability> createAvailability(
+    String id, {
+    required DateTime slotStart,
+    required DateTime slotEnd,
+    String status = 'available',
+  }) async => Availability.fromJson(
+    _m(
+      await _send(
+        'POST',
+        '/workspaces/$id/availabilities',
+        body: {
+          'slot_start': slotStart.toUtc().toIso8601String(),
+          'slot_end': slotEnd.toUtc().toIso8601String(),
+          'status': status,
+        },
+      ),
+    ),
+  );
+
+  @override
+  Future<void> deleteAvailability(String id, String availabilityId) async {
+    await _send('DELETE', '/workspaces/$id/availabilities/$availabilityId');
   }
 
   @override
@@ -414,19 +731,69 @@ class HttpApi implements CooraApi {
   }
 
   @override
+  Future<String> pushVapidPublicKey() async {
+    final d = _m(await _send('GET', '/notifications/push/vapid-public-key'));
+    return (d['public_key'] as String? ?? '').trim();
+  }
+
+  @override
+  Future<void> subscribePush({
+    required String endpoint,
+    required String p256dh,
+    required String auth,
+  }) async {
+    await _send(
+      'POST',
+      '/notifications/push/subscribe',
+      body: {
+        'endpoint': endpoint,
+        'keys': {'p256dh': p256dh, 'auth': auth},
+      },
+    );
+  }
+
+  @override
+  Future<void> unsubscribePush(String endpoint) async {
+    await _send(
+      'DELETE',
+      '/notifications/push/subscribe',
+      body: {'endpoint': endpoint},
+    );
+  }
+
+  @override
+  Future<void> testPush() async {
+    await _send('POST', '/notifications/push/test', body: const {});
+  }
+
+  @override
   Future<VoiceStatus> voiceStatus(String id) async => VoiceStatus.fromJson(
     _m(await _send('GET', '/workspaces/$id/voice/active')),
   );
 
   @override
-  Future<VoiceToken> voiceToken(String id) async {
-    final d = _m(await _send('POST', '/workspaces/$id/voice/token'));
+  Future<VoiceToken> voiceToken(String id, {String? displayName}) async {
+    final name = displayName?.trim();
+    final d = _m(
+      await _send(
+        'POST',
+        '/workspaces/$id/voice/token',
+        query: name != null && name.isNotEmpty
+            ? {'display_name': name}
+            : null,
+      ),
+    );
     return VoiceToken(d['livekit_url'] as String, d['token'] as String);
   }
 
   @override
   Future<void> voiceLeave(String id) async {
     await _send('POST', '/workspaces/$id/voice/leave');
+  }
+
+  @override
+  Future<void> voiceEnd(String id) async {
+    await _send('POST', '/workspaces/$id/voice/end');
   }
 
   @override
@@ -451,16 +818,24 @@ class HttpApi implements CooraApi {
   );
 
   @override
-  Future<GoogleFile> linkGoogleFile(String id, String urlOrId) async =>
-      GoogleFile.fromJson(
-        _m(
-          await _send(
-            'POST',
-            '/workspaces/$id/google/files/link',
-            body: {'url_or_id': urlOrId},
-          ),
-        ),
-      );
+  Future<GoogleFile> linkGoogleFile(
+    String id,
+    String urlOrId, {
+    String? type,
+    String? title,
+  }) async => GoogleFile.fromJson(
+    _m(
+      await _send(
+        'POST',
+        '/workspaces/$id/google/files/link',
+        body: {
+          'url_or_id': urlOrId,
+          if (type != null && type.isNotEmpty) 'type': type,
+          if (title != null && title.isNotEmpty) 'title': title,
+        },
+      ),
+    ),
+  );
 
   @override
   Future<void> unlinkGoogleFile(String id, String linkId) async {
@@ -473,16 +848,27 @@ class HttpApi implements CooraApi {
   }
 
   @override
-  Future<AuthResult> exchange(String code) async => AuthResult.fromJson(
-    _m(
-      await _send(
-        'POST',
-        '/auth/google/exchange',
-        body: {'code': code},
-        auth: false,
-      ),
-    ),
-  );
+  Future<AuthResult> exchange(String code, {String? codeVerifier}) async =>
+      AuthResult.fromJson(
+        _m(
+          await _send(
+            'POST',
+            '/auth/google/exchange',
+            body: {
+              'code': code,
+              if (codeVerifier != null && codeVerifier.isNotEmpty)
+                'code_verifier': codeVerifier,
+            },
+            auth: false,
+          ),
+        ),
+      );
+
+  @override
+  Future<String> wsTicket() async {
+    final d = _m(await _send('POST', '/auth/ws-ticket', body: const {}));
+    return (d['ticket'] as String? ?? '').trim();
+  }
 
   @override
   Future<AuthResult> refresh(String refreshToken) async => AuthResult.fromJson(
@@ -510,6 +896,16 @@ class HttpApi implements CooraApi {
   Future<User> me() async => User.fromJson(_m(await _send('GET', '/auth/me')));
 
   @override
+  Future<void> deleteAccount({String? confirmEmail}) async {
+    final email = confirmEmail?.trim();
+    await _send(
+      'DELETE',
+      '/auth/me',
+      body: (email != null && email.isNotEmpty) ? {'confirm_email': email} : null,
+    );
+  }
+
+  @override
   Future<HomeData> home() async =>
       HomeData.fromJson(_m(await _send('GET', '/home')));
 
@@ -534,7 +930,7 @@ class HttpApi implements CooraApi {
       _l(await _send('GET', '/workspaces/$id/members'), Member.fromJson);
 
   @override
-  Future<String> createInvite(String id, {int hours = 72}) async {
+  Future<CreatedInvite> createInvite(String id, {int hours = 72}) async {
     final d = _m(
       await _send(
         'POST',
@@ -542,7 +938,12 @@ class HttpApi implements CooraApi {
         body: {'expires_in_hours': hours},
       ),
     );
-    return d['token'] as String;
+    final inv = d['invitation'];
+    DateTime? expiresAt;
+    if (inv is Map && inv['expires_at'] is String) {
+      expiresAt = DateTime.tryParse(inv['expires_at'] as String)?.toLocal();
+    }
+    return CreatedInvite(token: d['token'] as String, expiresAt: expiresAt);
   }
 
   @override
@@ -564,14 +965,31 @@ class HttpApi implements CooraApi {
   );
 
   @override
-  Future<bool> googleConnected() async {
+  Future<GoogleOAuthStatus> googleStatus() async {
     final d = _m(await _send('GET', '/google/oauth/status'));
-    return d['authorized'] == true && d['has_drive_scope'] == true;
+    final authorized = d['authorized'] == true;
+    final hasDriveScope = d['has_drive_scope'] == true;
+    return GoogleOAuthStatus(
+      connected: authorized && hasDriveScope,
+      configured: d['configured'] != false,
+      googleEmail: (d['google_email'] as String? ?? '').trim(),
+      hasDriveScope: hasDriveScope,
+    );
   }
 
   @override
-  Future<String> googleAuthUrl() async =>
-      _m(await _send('GET', '/google/oauth/url'))['auth_url'] as String;
+  Future<bool> googleConnected() async => (await googleStatus()).connected;
+
+  @override
+  Future<String> googleAuthUrl() async {
+    final d = _m(await _send('POST', '/google/oauth/ticket', body: const {}));
+    final raw = ((d['start_url'] as String?) ?? (d['auth_url'] as String?) ?? '')
+        .trim();
+    if (raw.isEmpty) {
+      throw ApiError(502, 'google_upstream_error', 'URL OAuth Google kosong.');
+    }
+    return Uri.parse(apiBase).resolve(raw).toString();
+  }
 
   @override
   Future<List<GoogleFile>> googleFiles(String id) async => _l(

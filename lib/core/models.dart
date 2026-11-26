@@ -1,3 +1,5 @@
+import 'i18n.dart';
+
 DateTime? _date(Object? v) =>
     v is String && v.isNotEmpty ? DateTime.parse(v).toLocal() : null;
 
@@ -13,28 +15,176 @@ String accountHandle(String email) => email.endsWith('@$usernameDomain')
     ? '@${email.substring(0, email.length - usernameDomain.length - 1)}'
     : email;
 
+final _usernamePattern = RegExp(r'^[a-z0-9_]+(\.[a-z0-9_]+)*$');
+
+String? validateUsername(String? raw) {
+  final v = (raw ?? '').trim().toLowerCase();
+  if (v.length < 3 || v.length > 20) {
+    return tr(
+      'Username 3 sampai 20 karakter.',
+      'Username must be 3 to 20 characters.',
+    );
+  }
+  if (!_usernamePattern.hasMatch(v)) {
+    return tr(
+      'Pakai huruf kecil, angka, titik, atau garis bawah.',
+      'Use lowercase letters, numbers, dots, or underscores.',
+    );
+  }
+  return null;
+}
+
+String suggestUsername(String email, String displayName) {
+  final local = email.split('@').first.trim();
+  var s = (local.isNotEmpty ? local : displayName).trim().toLowerCase();
+  s = s
+      .replaceAll(RegExp(r'[^a-z0-9_.]'), '.')
+      .replaceAll(RegExp(r'\.{2,}'), '.')
+      .replaceAll(RegExp(r'^\.+|\.+$'), '');
+  if (s.length > 20) {
+    s = s.substring(0, 20).replaceAll(RegExp(r'\.+$'), '');
+  }
+  if (s.length < 3) {
+    s = '${s}user';
+    if (s.length > 20) s = s.substring(0, 20);
+  }
+  return s;
+}
+
+const kUsernameCooldown = Duration(days: 7);
+
+Duration? usernameCooldownRemaining(
+  DateTime? lastChangedAt, {
+  DateTime? now,
+}) {
+  if (lastChangedAt == null) return null;
+  final ref = (now ?? DateTime.now()).toUtc();
+  final unlockAt = lastChangedAt.toUtc().add(kUsernameCooldown);
+  final rem = unlockAt.difference(ref);
+  return rem > Duration.zero ? rem : null;
+}
+
+String formatUsernameCooldown(Duration remaining) {
+  if (remaining.inDays >= 1) {
+    final days = remaining.inDays;
+    final hours = remaining.inHours.remainder(24);
+    if (hours > 0) {
+      return tr('$days hari $hours jam', '${days}d ${hours}h');
+    }
+    return tr('$days hari', '${days}d');
+  }
+  if (remaining.inHours >= 1) {
+    return tr('${remaining.inHours} jam', '${remaining.inHours}h');
+  }
+  return tr('kurang dari 1 jam', 'less than 1 hour');
+}
+
+bool isUsernameTakenByOther(
+  String candidate, {
+  required String myUserId,
+  required Iterable<Member> members,
+}) {
+  final clean = candidate.trim().toLowerCase();
+  if (clean.isEmpty) return false;
+  for (final m in members) {
+    if (m.userId == myUserId) continue;
+    final explicit = m.username.trim().toLowerCase();
+    if (explicit.isNotEmpty) {
+      if (explicit == clean) return true;
+      continue;
+    }
+    if (m.email.isNotEmpty) {
+      final derived = suggestUsername(m.email, m.displayName);
+      if (derived == clean) return true;
+      if (m.email.toLowerCase().endsWith('@$usernameDomain')) {
+        final local = m.email
+            .substring(0, m.email.length - usernameDomain.length - 1)
+            .toLowerCase();
+        if (local == clean) return true;
+      }
+    }
+  }
+  return false;
+}
+
 class User {
   User({
     required this.id,
     required this.email,
     required this.displayName,
+    this.username = '',
     this.avatarUrl = '',
+    this.usernameChangedAt,
+    this.createdAt,
+    this.updatedAt,
   });
-  final String id, email, displayName, avatarUrl;
+  final String id, email, displayName, username, avatarUrl;
+  final DateTime? usernameChangedAt, createdAt, updatedAt;
+
+  String get handle => username.trim().isNotEmpty
+      ? '@${username.trim().toLowerCase()}'
+      : accountHandle(email);
+
+  User copyWith({
+    String? displayName,
+    String? username,
+    String? avatarUrl,
+    DateTime? usernameChangedAt,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => User(
+    id: id,
+    email: email,
+    displayName: displayName ?? this.displayName,
+    username: username ?? this.username,
+    avatarUrl: avatarUrl ?? this.avatarUrl,
+    usernameChangedAt: usernameChangedAt ?? this.usernameChangedAt,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
 
   factory User.fromJson(Map<String, dynamic> j) => User(
     id: j['id'] as String,
     email: j['email'] as String? ?? '',
     displayName: j['display_name'] as String? ?? '',
+    username: j['username'] as String? ?? '',
     avatarUrl: j['avatar_url'] as String? ?? '',
+    usernameChangedAt: _date(j['username_changed_at']),
+    createdAt: _date(j['created_at']),
+    updatedAt: _date(j['updated_at']),
   );
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'email': email,
     'display_name': displayName,
+    'username': username,
     'avatar_url': avatarUrl,
+    if (usernameChangedAt != null)
+      'username_changed_at': usernameChangedAt!.toUtc().toIso8601String(),
+    if (createdAt != null) 'created_at': createdAt!.toUtc().toIso8601String(),
+    if (updatedAt != null) 'updated_at': updatedAt!.toUtc().toIso8601String(),
   };
+}
+
+/// Akun baru Google punya `created_at` dan `updated_at` yang identik saat
+/// login pertama; saat login ulang `updated_at` ikut maju sedangkan `created_at`
+/// tetap waktu pendaftaran awal.
+bool isNewlyCreatedUser(User u, {DateTime? now}) {
+  final createdRaw = u.createdAt;
+  if (createdRaw == null) return false;
+  final ref = (now ?? DateTime.now()).toUtc();
+  final created = createdRaw.toUtc();
+  if (ref.difference(created).abs() > const Duration(minutes: 10)) {
+    return false;
+  }
+  final updatedRaw = u.updatedAt;
+  if (updatedRaw != null &&
+      updatedRaw.toUtc().difference(created).abs() >
+          const Duration(seconds: 10)) {
+    return false;
+  }
+  return true;
 }
 
 class AuthResult {
@@ -49,22 +199,64 @@ class AuthResult {
   );
 }
 
+final _workspaceAvatarTag = RegExp(
+  r'\[avatar:((?:data:image\/[a-zA-Z0-9.+_-]+;base64,[A-Za-z0-9+/=]+)|(?:https?:\/\/[^\s\]]+))\]',
+);
+
+({String description, String avatarUrl}) decodeWorkspaceMeta(String raw) {
+  final m = _workspaceAvatarTag.firstMatch(raw);
+  if (m == null) {
+    return (description: raw.trim(), avatarUrl: '');
+  }
+  final avatarUrl = m.group(1) ?? '';
+  final stripped = raw.replaceAll(_workspaceAvatarTag, '').trim();
+  return (description: stripped, avatarUrl: avatarUrl);
+}
+
+String encodeWorkspaceMeta(String description, String avatarUrl) {
+  final cleanDesc = decodeWorkspaceMeta(description).description;
+  final cleanAvatar = avatarUrl.trim();
+  if (cleanAvatar.isEmpty) return cleanDesc;
+  if (cleanDesc.isEmpty) return '[avatar:$cleanAvatar]';
+  return '$cleanDesc\n[avatar:$cleanAvatar]';
+}
+
+class GoogleOAuthStatus {
+  const GoogleOAuthStatus({
+    required this.connected,
+    this.configured = true,
+    this.googleEmail = '',
+    this.hasDriveScope = true,
+  });
+
+  final bool connected, configured, hasDriveScope;
+  final String googleEmail;
+}
+
 class Workspace {
   Workspace({
     required this.id,
     required this.name,
     this.description = '',
+    this.avatarUrl = '',
+    this.createdBy = '',
     this.myRole = 'member',
   });
-  final String id, name, description, myRole;
+  final String id, name, description, avatarUrl, createdBy, myRole;
   bool get isOwner => myRole == 'owner';
 
-  factory Workspace.fromJson(Map<String, dynamic> j) => Workspace(
-    id: j['id'] as String,
-    name: j['name'] as String? ?? '',
-    description: j['description'] as String? ?? '',
-    myRole: j['my_role'] as String? ?? 'member',
-  );
+  factory Workspace.fromJson(Map<String, dynamic> j) {
+    final meta = decodeWorkspaceMeta(j['description'] as String? ?? '');
+    final directAvatar = (j['avatar_url'] as String? ?? '').trim();
+    return Workspace(
+      id: j['id'] as String,
+      name: j['name'] as String? ?? '',
+      description: meta.description,
+      avatarUrl: directAvatar.isNotEmpty ? directAvatar : meta.avatarUrl,
+      createdBy: j['created_by'] as String? ?? '',
+      myRole: j['my_role'] as String? ?? 'member',
+    );
+  }
 }
 
 class Member {
@@ -73,24 +265,104 @@ class Member {
     required this.displayName,
     required this.email,
     required this.role,
+    this.username = '',
+    this.avatarUrl = '',
+    this.joinedAt,
   });
-  final String userId, displayName, email, role;
+  final String userId, displayName, email, role, username, avatarUrl;
+  final DateTime? joinedAt;
 
   factory Member.fromJson(Map<String, dynamic> j) => Member(
     userId: j['user_id'] as String,
     displayName: j['display_name'] as String? ?? '',
     email: j['email'] as String? ?? '',
     role: j['role'] as String? ?? 'member',
+    username: j['username'] as String? ?? '',
+    avatarUrl: j['avatar_url'] as String? ?? '',
+    joinedAt: _date(j['joined_at']),
   );
 }
 
-enum TaskStatus {
-  notStarted('not_started', 'Belum mulai'),
-  inProgress('in_progress', 'Dikerjakan'),
-  completed('completed', 'Selesai');
+List<Member> sortMembersByJoinOrder(List<Member> members) {
+  final indexed = members.indexed.toList();
+  indexed.sort((a, b) {
+    final aj = a.$2.joinedAt?.toUtc();
+    final bj = b.$2.joinedAt?.toUtc();
+    if (aj != null && bj != null) {
+      final cmp = aj.compareTo(bj);
+      if (cmp != 0) return cmp;
+    } else if (aj != null || bj != null) {
+      return aj != null ? -1 : 1;
+    }
+    return a.$1.compareTo(b.$1);
+  });
+  return [for (final item in indexed) item.$2];
+}
 
-  const TaskStatus(this.api, this.label);
-  final String api, label;
+String? resolveWorkspaceOwnerId(Workspace w, List<Member> members) {
+  if (members.isEmpty) {
+    return w.createdBy.isNotEmpty ? w.createdBy : null;
+  }
+  if (w.createdBy.isNotEmpty && members.any((m) => m.userId == w.createdBy)) {
+    return w.createdBy;
+  }
+  final sorted = sortMembersByJoinOrder(members);
+  return (sorted.where((m) => m.role == 'owner').firstOrNull ?? sorted.first)
+      .userId;
+}
+
+Member? nextWorkspaceOwner(String leavingOwnerId, List<Member> members) =>
+    sortMembersByJoinOrder(
+      members.where((m) => m.userId != leavingOwnerId).toList(),
+    ).firstOrNull;
+
+String workspaceRoleLabel(Member m, String? ownerId) {
+  if (ownerId != null && m.userId == ownerId) return 'Owner';
+  if (m.role == 'owner') return tr('Koordinator', 'Coordinator');
+  return tr('Anggota', 'Member');
+}
+
+/// Hanya Owner workspace yang boleh menurunkan Koordinator menjadi Anggota.
+bool canDemoteMember({
+  required String? actorId,
+  required String? ownerId,
+  required Member target,
+}) =>
+    actorId != null &&
+    ownerId != null &&
+    actorId == ownerId &&
+    target.userId != ownerId &&
+    target.role == 'owner';
+
+/// Owner tidak bisa dikeluarkan siapa pun; Koordinator hanya bisa dikeluarkan oleh Owner.
+bool canRemoveOtherMember({
+  required String? actorId,
+  required String? ownerId,
+  required bool actorIsManager,
+  required Member target,
+}) {
+  if (actorId == null || !actorIsManager || target.userId == actorId) {
+    return false;
+  }
+  if (ownerId != null && target.userId == ownerId) return false;
+  if (target.role == 'owner') {
+    return ownerId != null && actorId == ownerId;
+  }
+  return true;
+}
+
+enum TaskStatus {
+  notStarted('not_started'),
+  inProgress('in_progress'),
+  completed('completed');
+
+  const TaskStatus(this.api);
+  final String api;
+  String get label => switch (this) {
+    notStarted => tr('Belum mulai', 'Not started'),
+    inProgress => tr('Dikerjakan', 'In progress'),
+    completed => tr('Selesai', 'Completed'),
+  };
   static TaskStatus parse(String? v) =>
       values.firstWhere((s) => s.api == v, orElse: () => notStarted);
 }
@@ -188,6 +460,26 @@ class Checkin {
   );
 }
 
+const _scheduleColors = {'biru', 'hijau', 'ungu', 'merah-muda', 'abu'};
+final _scheduleColorTag = RegExp(r'^\[color:([a-z-]+)\]\s*');
+
+String normalizeScheduleColor(String? raw) =>
+    raw != null && _scheduleColors.contains(raw) ? raw : 'biru';
+
+String encodeScheduleColorDescription(String color) =>
+    '[color:${normalizeScheduleColor(color)}]';
+
+String parseScheduleColor(Map<String, dynamic> j) {
+  final direct = j['color'] as String?;
+  if (direct != null && _scheduleColors.contains(direct)) return direct;
+  final desc = j['description'] as String? ?? '';
+  final m = _scheduleColorTag.firstMatch(desc.trim());
+  if (m != null && _scheduleColors.contains(m.group(1))) {
+    return m.group(1)!;
+  }
+  return 'biru';
+}
+
 class Schedule {
   Schedule({
     required this.id,
@@ -210,8 +502,60 @@ class Schedule {
     startsAt: _date(j['starts_at'])!,
     endsAt: _date(j['ends_at'])!,
     location: j['location_or_link'] as String? ?? '',
-    color: j['color'] as String? ?? 'biru',
+    color: parseScheduleColor(j),
   );
+}
+
+class Availability {
+  Availability({
+    required this.id,
+    required this.workspaceId,
+    required this.userId,
+    this.userName = '',
+    required this.slotStart,
+    required this.slotEnd,
+    this.status = 'available',
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
+
+  final String id, workspaceId, userId, userName, status;
+  final DateTime slotStart, slotEnd, createdAt;
+
+  bool get isAvailable => status == 'available';
+  bool get isMaybe => status == 'maybe';
+  bool get isUnavailable => status == 'unavailable';
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'workspace_id': workspaceId,
+    'user_id': userId,
+    'user_name': userName,
+    'slot_start': slotStart.toUtc().toIso8601String(),
+    'slot_end': slotEnd.toUtc().toIso8601String(),
+    'status': status,
+    'created_at': createdAt.toUtc().toIso8601String(),
+  };
+
+  factory Availability.fromJson(Map<String, dynamic> j) {
+    final rawStatus = (j['status'] as String? ?? 'available')
+        .trim()
+        .toLowerCase();
+    final normalized = switch (rawStatus) {
+      'maybe' => 'maybe',
+      'unavailable' => 'unavailable',
+      _ => 'available',
+    };
+    return Availability(
+      id: j['id'] as String? ?? '',
+      workspaceId: j['workspace_id'] as String? ?? '',
+      userId: j['user_id'] as String? ?? '',
+      userName: j['user_name'] as String? ?? '',
+      slotStart: _date(j['slot_start']) ?? DateTime.now(),
+      slotEnd: _date(j['slot_end']) ?? DateTime.now(),
+      status: normalized,
+      createdAt: _date(j['created_at']) ?? DateTime.now(),
+    );
+  }
 }
 
 class GoogleFile {
@@ -223,13 +567,47 @@ class GoogleFile {
     this.embedUrl = '',
     this.previewUrl = '',
     this.ownerUserId = '',
+    this.sharedAnyone = false,
+    this.shareError = '',
+    this.isLocal = false,
   });
   final String id, title, type, webViewUrl, embedUrl, previewUrl, ownerUserId;
+  final bool sharedAnyone, isLocal;
+  final String shareError;
 
   String get typeLabel => switch (type) {
     'sheet' => 'Google Sheets',
     'slide' => 'Google Slides',
+    'form' => 'Google Forms',
+    'keep' => 'Google Keep',
+    'note' => 'Google Notes',
     _ => 'Google Docs',
+  };
+
+  GoogleFile copyWith({String? title}) => GoogleFile(
+    id: id,
+    title: title ?? this.title,
+    type: type,
+    webViewUrl: webViewUrl,
+    embedUrl: embedUrl,
+    previewUrl: previewUrl,
+    ownerUserId: ownerUserId,
+    sharedAnyone: sharedAnyone,
+    shareError: shareError,
+    isLocal: isLocal,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'file_type': type,
+    'web_view_url': webViewUrl,
+    'embed_url': embedUrl,
+    'preview_url': previewUrl,
+    'owner_user_id': ownerUserId,
+    'shared_anyone': sharedAnyone,
+    'share_error': shareError,
+    'is_local': isLocal,
   };
 
   factory GoogleFile.fromJson(Map<String, dynamic> j) => GoogleFile(
@@ -240,6 +618,9 @@ class GoogleFile {
     embedUrl: j['embed_url'] as String? ?? '',
     previewUrl: j['preview_url'] as String? ?? '',
     ownerUserId: j['owner_user_id'] as String? ?? '',
+    sharedAnyone: j['shared_anyone'] == true,
+    shareError: j['share_error'] as String? ?? '',
+    isLocal: j['is_local'] == true,
   );
 }
 
@@ -249,30 +630,37 @@ class InvitePreview {
     required this.valid,
     required this.workspaceName,
     this.description = '',
+    this.avatarUrl = '',
     this.inviterName = '',
     this.memberCount = 0,
     this.expiresAt,
   });
-  final String status, workspaceName, description, inviterName;
+  final String status, workspaceName, description, avatarUrl, inviterName;
   final bool valid;
   final int memberCount;
   final DateTime? expiresAt;
 
-  factory InvitePreview.fromJson(Map<String, dynamic> j) => InvitePreview(
-    status: j['status'] as String? ?? 'expired',
-    valid: j['valid'] as bool? ?? false,
-    workspaceName: j['workspace_name'] as String? ?? '',
-    description: j['workspace_description'] as String? ?? '',
-    inviterName: j['inviter_name'] as String? ?? '',
-    memberCount: j['member_count'] as int? ?? 0,
-    expiresAt: _date(j['expires_at']),
-  );
+  factory InvitePreview.fromJson(Map<String, dynamic> j) {
+    final meta = decodeWorkspaceMeta(j['workspace_description'] as String? ?? '');
+    final directAvatar = (j['avatar_url'] as String? ?? '').trim();
+    return InvitePreview(
+      status: j['status'] as String? ?? 'expired',
+      valid: j['valid'] as bool? ?? false,
+      workspaceName: j['workspace_name'] as String? ?? '',
+      description: meta.description,
+      avatarUrl: directAvatar.isNotEmpty ? directAvatar : meta.avatarUrl,
+      inviterName: j['inviter_name'] as String? ?? '',
+      memberCount: j['member_count'] as int? ?? 0,
+      expiresAt: _date(j['expires_at']),
+    );
+  }
 }
 
 class WorkspaceSummary {
   WorkspaceSummary({
     required this.id,
     required this.name,
+    this.avatarUrl = '',
     this.memberCount = 0,
     this.totalTasks = 0,
     this.completedTasks = 0,
@@ -282,21 +670,67 @@ class WorkspaceSummary {
     this.myRole = 'member',
   });
   final String myRole;
-  final String id, name;
+  final String id, name, avatarUrl;
   final int memberCount, totalTasks, completedTasks, progress;
   final int openBlockers, activeVoice;
 
-  factory WorkspaceSummary.fromJson(Map<String, dynamic> j) => WorkspaceSummary(
-    id: j['id'] as String,
-    name: j['name'] as String? ?? '',
-    memberCount: j['member_count'] as int? ?? 0,
-    totalTasks: j['total_tasks'] as int? ?? 0,
-    completedTasks: j['completed_tasks'] as int? ?? 0,
-    progress: j['progress_percent'] as int? ?? 0,
-    openBlockers: j['open_blockers'] as int? ?? 0,
-    activeVoice: j['active_voice_count'] as int? ?? 0,
-    myRole: j['my_role'] as String? ?? 'member',
-  );
+  factory WorkspaceSummary.fromJson(Map<String, dynamic> j) {
+    final meta = decodeWorkspaceMeta(j['description'] as String? ?? '');
+    final directAvatar = (j['avatar_url'] as String? ?? '').trim();
+    return WorkspaceSummary(
+      id: j['id'] as String,
+      name: j['name'] as String? ?? '',
+      avatarUrl: directAvatar.isNotEmpty ? directAvatar : meta.avatarUrl,
+      memberCount: j['member_count'] as int? ?? 0,
+      totalTasks: j['total_tasks'] as int? ?? 0,
+      completedTasks: j['completed_tasks'] as int? ?? 0,
+      progress: j['progress_percent'] as int? ?? 0,
+      openBlockers: j['open_blockers'] as int? ?? 0,
+      activeVoice: j['active_voice_count'] as int? ?? 0,
+      myRole: j['my_role'] as String? ?? 'member',
+    );
+  }
+}
+
+List<WorkspaceSummary> orderWorkspaces(
+  List<WorkspaceSummary> items, {
+  required Set<String> pinned,
+  required List<String> order,
+}) {
+  if (items.isEmpty) return const [];
+  final rank = <String, int>{
+    for (final (i, id) in order.indexed) id: i,
+  };
+  final orig = <String, int>{
+    for (final (i, w) in items.indexed) w.id: i,
+  };
+  final out = List<WorkspaceSummary>.of(items);
+  out.sort((a, b) {
+    final ap = pinned.contains(a.id);
+    final bp = pinned.contains(b.id);
+    if (ap != bp) return ap ? -1 : 1;
+    final ar = rank[a.id];
+    final br = rank[b.id];
+    if (ar != null && br != null) return ar.compareTo(br);
+    if (ar != null || br != null) return ar != null ? -1 : 1;
+    return orig[a.id]!.compareTo(orig[b.id]!);
+  });
+  return out;
+}
+
+List<String> reorderWorkspaceIds(
+  List<String> currentVisibleIds,
+  String draggedId,
+  String targetId,
+) {
+  if (draggedId == targetId) return currentVisibleIds;
+  final next = List<String>.of(currentVisibleIds);
+  final from = next.indexOf(draggedId);
+  final to = next.indexOf(targetId);
+  if (from < 0 || to < 0) return currentVisibleIds;
+  final item = next.removeAt(from);
+  next.insert(to, item);
+  return next;
 }
 
 class HomeTask {
@@ -378,12 +812,18 @@ class HomeData {
   final List<AttentionItem> attention;
   final int unread;
 
-  int get stepsDone => [
-    hasWorkspace,
-    hasInvited,
-    googleConnected,
-    hasTask,
-  ].where((b) => b).length;
+  HomeData copyWith({int? unread}) => HomeData(
+    hasWorkspace: hasWorkspace,
+    hasInvited: hasInvited,
+    googleConnected: googleConnected,
+    hasTask: hasTask,
+    workspaces: workspaces,
+    myTasks: myTasks,
+    schedules: schedules,
+    voice: voice,
+    attention: attention,
+    unread: unread ?? this.unread,
+  );
 
   factory HomeData.fromJson(Map<String, dynamic> j) {
     final o = Map<String, dynamic>.from(j['onboarding'] as Map? ?? const {});
@@ -401,3 +841,10 @@ class HomeData {
     );
   }
 }
+
+bool canSubmitCheckin({
+  required int progress,
+  required int initial,
+  bool loading = false,
+  bool busy = false,
+}) => !loading && !busy && progress != initial;

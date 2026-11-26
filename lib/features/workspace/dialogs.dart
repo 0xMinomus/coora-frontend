@@ -5,6 +5,7 @@ import 'package:web/web.dart' as web;
 import '../../app/scope.dart';
 import '../../app/theme.dart';
 import '../../core/models.dart';
+import '../../core/page_cache.dart';
 import '../../core/session.dart';
 import '../../shared/ui.dart';
 
@@ -12,7 +13,7 @@ import '../../shared/ui.dart';
 Future<String?> showCreateWorkspace(BuildContext context) async {
   final w = await showCooraDialog<Workspace>(
     context,
-    title: 'Buat workspace',
+    title: tr('Buat workspace', 'Create workspace'),
     builder: (_) => const _CreateWorkspace(),
   );
   if (w == null || !context.mounted) return w?.id;
@@ -70,28 +71,32 @@ class _CreateWorkspaceState extends State<_CreateWorkspace> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const FieldLabel('Nama workspace'),
+        FieldLabel(tr('Nama workspace', 'Workspace name')),
         TextFormField(
           controller: _name,
-          autofocus: true,
+          autofocus: allowAutofocus,
           maxLength: 80,
           style: T.body,
-          decoration: const InputDecoration(
-            hintText: 'Contoh: RPL Kelompok 3',
+          decoration: InputDecoration(
+            hintText: tr('Contoh: RPL Kelompok 3', 'Example: SE Group 3'),
             counterText: '',
           ),
-          validator: (v) =>
-              (v ?? '').trim().isEmpty ? 'Nama workspace wajib diisi.' : null,
+          validator: (v) => (v ?? '').trim().isEmpty
+              ? tr('Nama workspace wajib diisi.', 'Workspace name is required.')
+              : null,
           onFieldSubmitted: (_) => _submit(),
         ),
         const SizedBox(height: S.s4),
-        const FieldLabel('Deskripsi (opsional)'),
+        FieldLabel(tr('Deskripsi (opsional)', 'Description (optional)')),
         TextFormField(
           controller: _desc,
           maxLength: 200,
           style: T.body,
-          decoration: const InputDecoration(
-            hintText: 'Mata kuliah atau proyeknya',
+          decoration: InputDecoration(
+            hintText: tr(
+              'Mata kuliah atau proyeknya',
+              'Course or project details',
+            ),
             counterText: '',
           ),
           onFieldSubmitted: (_) => _submit(),
@@ -104,8 +109,9 @@ class _CreateWorkspaceState extends State<_CreateWorkspace> {
         Align(
           alignment: Alignment.centerRight,
           child: Btn(
-            'Buat workspace',
+            tr('Buat workspace', 'Create workspace'),
             kind: BtnKind.primary,
+            icon: Icons.add,
             busy: _busy,
             onPressed: _submit,
           ),
@@ -123,7 +129,9 @@ Future<void> showInvite(
   bool justCreated = false,
 }) => showCooraDialog<void>(
   context,
-  title: justCreated ? 'Workspace siap, undang anggota' : 'Undang anggota',
+  title: justCreated
+      ? tr('Workspace siap, undang anggota', 'Workspace ready, invite members')
+      : tr('Undang anggota', 'Invite members'),
   builder: (_) => _Invite(w: w, justCreated: justCreated),
 );
 
@@ -136,15 +144,16 @@ class _Invite extends StatefulWidget {
 }
 
 class _InviteState extends State<_Invite> {
-  static const _durations = [
-    (24, '1 hari'),
-    (72, '3 hari'),
-    (168, '7 hari'),
-    (720, '30 hari'),
+  List<(int, String)> get _durations => [
+    (24, tr('1 hari', '1 day')),
+    (72, tr('3 hari', '3 days')),
+    (168, tr('7 hari', '7 days')),
+    (720, tr('30 hari', '30 days')),
   ];
 
   int _hours = 72;
   String? _link;
+  DateTime? _expiresAt;
   String? _error;
   bool _copied = false;
   bool _busy = false;
@@ -166,14 +175,15 @@ class _InviteState extends State<_Invite> {
       _busy = true;
     });
     try {
-      final token = await scope.session.api.createInvite(
+      final created = await scope.session.api.createInvite(
         widget.w.id,
         hours: _hours,
       );
-      final q = Uri(queryParameters: {'token': token}).query;
+      final q = Uri(queryParameters: {'token': created.token}).query;
       if (mounted) {
         setState(() {
-          _link = '${web.window.location.origin}/undangan?$q';
+          _link = '${web.window.location.origin}/invite?$q';
+          _expiresAt = created.expiresAt;
           _busy = false;
         });
       }
@@ -195,9 +205,12 @@ class _InviteState extends State<_Invite> {
 
   void _shareWhatsApp() {
     final text = Uri.encodeComponent(
-      'Gabung ke workspace "${widget.w.name}" di Coora: $_link',
+      tr(
+        'Gabung ke workspace "${widget.w.name}" di Coora: $_link',
+        'Join workspace "${widget.w.name}" on Coora: $_link',
+      ),
     );
-    web.window.open('https://wa.me/?text=$text', '_blank');
+    openExternalTab('https://wa.me/?text=$text');
   }
 
   @override
@@ -208,7 +221,7 @@ class _InviteState extends State<_Invite> {
         children: [
           Text(_error!, style: T.body.copyWith(color: C.danger)),
           const SizedBox(height: S.s4),
-          Btn('Coba lagi', onPressed: _create),
+          Btn(tr('Coba lagi', 'Try again'), onPressed: _create),
         ],
       );
     }
@@ -219,13 +232,19 @@ class _InviteState extends State<_Invite> {
       children: [
         Text(
           widget.justCreated
-              ? '${widget.w.name} sudah dibuat. Bagikan link ini ke grup kelompokmu supaya anggota bisa bergabung.'
-              : 'Siapa pun yang punya link ini bisa bergabung selama link masih berlaku. Bagikan ke grup kelompokmu saja.',
+              ? tr(
+                  '${widget.w.name} sudah dibuat. Bagikan link ini ke grup kelompokmu supaya anggota bisa bergabung.',
+                  '${widget.w.name} has been created. Share this link with your group so members can join.',
+                )
+              : tr(
+                  'Siapa pun yang punya link ini bisa bergabung selama link masih berlaku. Bagikan ke grup kelompokmu saja.',
+                  'Anyone with this link can join while it is active. Share only with your group.',
+                ),
           style: T.body.copyWith(color: C.textSecondary),
         ),
         const SizedBox(height: S.s4),
         if (link == null && !widget.justCreated) ...[
-          const FieldLabel('Berlaku selama'),
+          FieldLabel(tr('Berlaku selama', 'Valid for')),
           Wrap(
             spacing: S.s2,
             runSpacing: S.s2,
@@ -240,8 +259,9 @@ class _InviteState extends State<_Invite> {
           ),
           const SizedBox(height: S.s4),
           Btn(
-            'Buat link undangan',
+            tr('Buat link undangan', 'Create invite link'),
             kind: BtnKind.primary,
+            icon: Icons.add,
             expand: true,
             busy: _busy,
             onPressed: _create,
@@ -252,7 +272,17 @@ class _InviteState extends State<_Invite> {
             child: DelayedSpinner(),
           )
         else ...[
-          FieldLabel('Link undangan, berlaku $expiry'),
+          FieldLabel(
+            _expiresAt != null
+                ? tr(
+                    'Link undangan, berlaku sampai ${longDate(_expiresAt!)}, ${hhmm(_expiresAt!)}',
+                    'Invite link, valid until ${longDate(_expiresAt!)}, ${hhmm(_expiresAt!)}',
+                  )
+                : tr(
+                    'Link undangan, berlaku $expiry',
+                    'Invite link, valid for $expiry',
+                  ),
+          ),
           Row(
             children: [
               Expanded(
@@ -265,25 +295,33 @@ class _InviteState extends State<_Invite> {
               ),
               const SizedBox(width: S.s2),
               Btn(
-                _copied ? 'Tersalin' : 'Salin link',
+                _copied ? tr('Tersalin', 'Copied') : tr('Salin link', 'Copy link'),
                 kind: BtnKind.primary,
                 icon: _copied ? Icons.check : Icons.copy,
                 onPressed: _copy,
               ),
             ],
           ),
+          const SizedBox(height: S.s2),
+          Text(
+            tr(
+              'Link ini bisa dipakai berkali-kali oleh anggota kelompok selama masa berlaku aktif (bisa dicabut kapan saja di Pengaturan workspace).',
+              'This link can be used multiple times by group members while active (you can revoke it anytime in Workspace settings).',
+            ),
+            style: T.small,
+          ),
           const SizedBox(height: S.s3),
           Row(
             children: [
               Btn(
-                'Bagikan ke WhatsApp',
+                tr('Bagikan ke WhatsApp', 'Share to WhatsApp'),
                 icon: Icons.share_outlined,
                 onPressed: _shareWhatsApp,
               ),
               const Spacer(),
               if (widget.justCreated)
                 Btn(
-                  'Buka workspace',
+                  tr('Buka workspace', 'Open workspace'),
                   kind: BtnKind.ghost,
                   onPressed: () => Navigator.of(context).pop(),
                 ),
@@ -305,7 +343,7 @@ Future<void> connectGoogle(BuildContext context) async {
     if (tab != null) tab.location.href = url;
     await scope.home.refresh();
     if (context.mounted && demoMode) {
-      toast(context, 'Google terhubung (simulasi).');
+      toast(context, tr('Google terhubung (simulasi).', 'Google connected (demo).'));
     }
   } catch (e) {
     tab?.close();
@@ -318,14 +356,18 @@ Future<Task?> showTaskForm(
   BuildContext context, {
   required String workspaceId,
   required List<Member> members,
+  String? ownerId,
   Task? task,
   TaskStatus status = TaskStatus.notStarted,
 }) => showCooraDialog<Task>(
   context,
-  title: task == null ? 'Tugas baru' : 'Edit tugas',
+  title: task == null
+      ? tr('Tugas baru', 'New task')
+      : tr('Edit tugas', 'Edit task'),
   builder: (_) => _TaskForm(
     workspaceId: workspaceId,
     members: members,
+    ownerId: ownerId,
     task: task,
     status: status,
   ),
@@ -335,11 +377,13 @@ class _TaskForm extends StatefulWidget {
   const _TaskForm({
     required this.workspaceId,
     required this.members,
+    this.ownerId,
     this.task,
     required this.status,
   });
   final String workspaceId;
   final List<Member> members;
+  final String? ownerId;
   final Task? task;
   final TaskStatus status;
   @override
@@ -348,12 +392,34 @@ class _TaskForm extends StatefulWidget {
 
 class _TaskFormState extends State<_TaskForm> {
   final _form = GlobalKey<FormState>();
+  final _ownerMenu = MenuController();
   late final _title = TextEditingController(text: widget.task?.title);
   late final _desc = TextEditingController(text: widget.task?.description);
   late String? _assignee = widget.task?.assigneeId;
   late DateTime? _due = widget.task?.dueAt;
   bool _busy = false;
   String? _error;
+
+  List<Member> _sortedMembers() {
+    final ownerId = widget.ownerId;
+    final list = List<Member>.from(widget.members);
+    int rank(Member m) {
+      if (ownerId != null && m.userId == ownerId) return 0;
+      if (m.role == 'owner') return 1;
+      return 2;
+    }
+
+    list.sort((a, b) {
+      final r = rank(a).compareTo(rank(b));
+      if (r != 0) return r;
+      final byName = a.displayName.toLowerCase().compareTo(
+        b.displayName.toLowerCase(),
+      );
+      if (byName != 0) return byName;
+      return a.userId.compareTo(b.userId);
+    });
+    return list;
+  }
 
   @override
   void initState() {
@@ -388,9 +454,9 @@ class _TaskFormState extends State<_TaskForm> {
       initialDate: _due ?? now,
       firstDate: DateTime(now.year - 1),
       lastDate: DateTime(now.year + 3),
-      helpText: 'Pilih deadline',
-      cancelText: 'Batal',
-      confirmText: 'Pilih',
+      helpText: tr('Pilih deadline', 'Select deadline'),
+      cancelText: tr('Batal', 'Cancel'),
+      confirmText: tr('Pilih', 'Select'),
     );
     if (d != null) {
       final prev = _due;
@@ -414,9 +480,9 @@ class _TaskFormState extends State<_TaskForm> {
         hour: _due?.hour ?? 23,
         minute: _due?.minute ?? 59,
       ),
-      helpText: 'Jam deadline',
-      cancelText: 'Batal',
-      confirmText: 'Pilih',
+      helpText: tr('Jam deadline', 'Deadline time'),
+      cancelText: tr('Batal', 'Cancel'),
+      confirmText: tr('Pilih', 'Select'),
       builder: (c, child) => MediaQuery(
         data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: true),
         child: child!,
@@ -459,7 +525,8 @@ class _TaskFormState extends State<_TaskForm> {
               dueAt: _due,
               clearDueAt: _due == null && t.dueAt != null,
             );
-      scope.home.refresh().ignore();
+      invalidateWorkspaceCache(widget.workspaceId);
+      await scope.home.refresh().catchError((_) => HomeData.fromJson(const {}));
       if (mounted) Navigator.of(context).pop(saved);
     } catch (e) {
       if (mounted) {
@@ -472,71 +539,217 @@ class _TaskFormState extends State<_TaskForm> {
   }
 
   @override
-  Widget build(BuildContext context) => Form(
-    key: _form,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const FieldLabel('Judul tugas'),
-        TextFormField(
-          controller: _title,
-          autofocus: true,
-          maxLength: 160,
-          style: T.body,
-          decoration: const InputDecoration(
-            hintText: 'Contoh: Susun ERD awal',
-            counterText: '',
-          ),
-          validator: (v) =>
-              (v ?? '').trim().isEmpty ? 'Judul tugas wajib diisi.' : null,
-        ),
-        const SizedBox(height: S.s4),
-        const FieldLabel('Pemilik'),
-        DropdownButtonFormField<String?>(
-          initialValue: _assignee,
-          style: T.body,
-          dropdownColor: C.surface,
-          borderRadius: BorderRadius.circular(S.rMd),
-          elevation: 2,
-          menuMaxHeight: 320,
-          icon: const Icon(Icons.expand_more, size: 20, color: C.icon),
-          items: [
-            const DropdownMenuItem(
-              value: null,
-              child: Text('Belum ada pemilik'),
+  Widget build(BuildContext context) {
+    final session = AppScope.of(context).session;
+    final me = session.user;
+    final myAvatar = me?.avatarUrl ?? '';
+    String avatarFor(Member m) =>
+        me != null && m.userId == me.id && myAvatar.isNotEmpty
+        ? myAvatar
+        : m.avatarUrl;
+    final sortedMembers = _sortedMembers();
+    final selectedMember = _assignee == null
+        ? null
+        : sortedMembers.where((m) => m.userId == _assignee).firstOrNull;
+
+    return Form(
+      key: _form,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FieldLabel(tr('Judul tugas', 'Task title')),
+          TextFormField(
+            controller: _title,
+            autofocus: allowAutofocus,
+            maxLength: 160,
+            style: T.body,
+            decoration: InputDecoration(
+              hintText: tr(
+                'Contoh: Susun ERD awal',
+                'Example: Draft initial ERD',
+              ),
+              counterText: '',
             ),
-            for (final m in widget.members)
-              DropdownMenuItem(
-                value: m.userId,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Avatar(m.displayName, size: 22),
-                    const SizedBox(width: S.s2),
-                    Flexible(
-                      child: Text(
-                        m.displayName,
-                        overflow: TextOverflow.ellipsis,
+            validator: (v) => (v ?? '').trim().isEmpty
+                ? tr('Judul tugas wajib diisi.', 'Task title is required.')
+                : null,
+          ),
+          const SizedBox(height: S.s4),
+          FieldLabel(tr('Pemilik', 'Owner')),
+          LayoutBuilder(
+            builder: (context, box) {
+              final menuWidth = box.maxWidth;
+              return MenuAnchor(
+                controller: _ownerMenu,
+                alignmentOffset: const Offset(0, 4),
+                style: MenuStyle(
+                  backgroundColor: WidgetStatePropertyAll(C.surface),
+                  surfaceTintColor: const WidgetStatePropertyAll(
+                    Colors.transparent,
+                  ),
+                  elevation: const WidgetStatePropertyAll(4),
+                  padding: const WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(vertical: 4),
+                  ),
+                  minimumSize: WidgetStatePropertyAll(Size(menuWidth, 0)),
+                  maximumSize: WidgetStatePropertyAll(Size(menuWidth, 320)),
+                  shape: WidgetStatePropertyAll(
+                    RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(S.rMd),
+                      side: BorderSide(color: C.border),
+                    ),
+                  ),
+                ),
+                menuChildren: [
+                  MenuItemButton(
+                    onPressed: () {
+                      setState(() => _assignee = null);
+                      _ownerMenu.close();
+                    },
+                    style: ButtonStyle(
+                      backgroundColor: WidgetStatePropertyAll(
+                        _assignee == null ? C.accentSubtle : Colors.transparent,
                       ),
                     ),
-                    const SizedBox(width: S.s2),
-                    Text(
-                      m.role == 'owner' ? 'Koordinator' : 'Anggota',
-                      style: T.small,
+                    child: SizedBox(
+                      width: (menuWidth - 24).clamp(160.0, 560.0),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              tr('Belum ada pemilik', 'Unassigned'),
+                              style: T.body.copyWith(
+                                fontWeight: _assignee == null
+                                    ? FontWeight.w600
+                                    : null,
+                                color: _assignee == null ? C.primary : C.text,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (_assignee == null)
+                            Icon(Icons.check, size: 18, color: C.primary),
+                        ],
+                      ),
                     ),
-                  ],
+                  ),
+                  for (final m in sortedMembers)
+                    MenuItemButton(
+                      onPressed: () {
+                        setState(() => _assignee = m.userId);
+                        _ownerMenu.close();
+                      },
+                      style: ButtonStyle(
+                        backgroundColor: WidgetStatePropertyAll(
+                          _assignee == m.userId
+                              ? C.accentSubtle
+                              : Colors.transparent,
+                        ),
+                      ),
+                      child: SizedBox(
+                        width: (menuWidth - 24).clamp(160.0, 560.0),
+                        child: Row(
+                          children: [
+                            Avatar(m.displayName, size: 22, url: avatarFor(m)),
+                            const SizedBox(width: S.s2),
+                            Expanded(
+                              child: Text(
+                                m.displayName,
+                                style: T.body.copyWith(
+                                  fontWeight: _assignee == m.userId
+                                      ? FontWeight.w600
+                                      : null,
+                                  color: _assignee == m.userId
+                                      ? C.primary
+                                      : C.text,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: S.s2),
+                            Text(
+                              workspaceRoleLabel(m, widget.ownerId),
+                              style: T.small,
+                            ),
+                            if (_assignee == m.userId) ...[
+                              const SizedBox(width: S.s2),
+                              Icon(Icons.check, size: 18, color: C.primary),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+                builder: (context, controller, _) => InkWell(
+                  borderRadius: BorderRadius.circular(S.rMd),
+                  onTap: () =>
+                      controller.isOpen ? controller.close() : controller.open(),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 46),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: C.surface,
+                      borderRadius: BorderRadius.circular(S.rMd),
+                      border: Border.all(
+                        color: controller.isOpen ? C.primary : C.border,
+                        width: controller.isOpen ? 1.5 : 1,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        if (selectedMember == null)
+                          Expanded(
+                            child: Text(
+                              tr('Belum ada pemilik', 'Unassigned'),
+                              style: T.body,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          )
+                        else ...[
+                          Avatar(
+                            selectedMember.displayName,
+                            size: 22,
+                            url: avatarFor(selectedMember),
+                          ),
+                          const SizedBox(width: S.s2),
+                          Expanded(
+                            child: Text(
+                              selectedMember.displayName,
+                              style: T.body,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: S.s2),
+                          Text(
+                            workspaceRoleLabel(selectedMember, widget.ownerId),
+                            style: T.small,
+                          ),
+                        ],
+                        const SizedBox(width: S.s2),
+                        Icon(
+                          controller.isOpen
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                          size: 20,
+                          color: C.icon,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-          ],
-          onChanged: (v) => setState(() => _assignee = v),
-        ),
+              );
+            },
+          ),
         const SizedBox(height: S.s4),
-        const FieldLabel('Deadline'),
+        FieldLabel(tr('Deadline', 'Deadline')),
         Row(
           children: [
             Expanded(
               child: Btn(
-                _due == null ? 'Pilih tanggal' : longDate(_due!),
+                _due == null ? tr('Pilih tanggal', 'Pick date') : longDate(_due!),
                 icon: Icons.calendar_today_outlined,
                 expand: true,
                 onPressed: _pick,
@@ -545,28 +758,31 @@ class _TaskFormState extends State<_TaskForm> {
             if (_due != null) ...[
               const SizedBox(width: S.s2),
               Btn(
-                'Pukul ${hhmm(_due!)}',
+                tr('Pukul ${hhmm(_due!)}', 'At ${hhmm(_due!)}'),
                 icon: Icons.schedule,
                 onPressed: _pickTime,
               ),
               const SizedBox(width: S.s1),
               IconBtn(
                 Icons.close,
-                label: 'Hapus deadline',
+                label: tr('Hapus deadline', 'Clear deadline'),
                 onTap: () => setState(() => _due = null),
               ),
             ],
           ],
         ),
         const SizedBox(height: S.s4),
-        const FieldLabel('Catatan (opsional)'),
+        FieldLabel(tr('Catatan (opsional)', 'Notes (optional)')),
         TextFormField(
           controller: _desc,
           minLines: 2,
           maxLines: 4,
           style: T.body,
-          decoration: const InputDecoration(
-            hintText: 'Hal yang perlu diketahui pemilik tugas',
+          decoration: InputDecoration(
+            hintText: tr(
+              'Hal yang perlu diketahui pemilik tugas',
+              'Anything the task owner needs to know',
+            ),
           ),
         ),
         if (_error != null) ...[
@@ -577,8 +793,11 @@ class _TaskFormState extends State<_TaskForm> {
         Align(
           alignment: Alignment.centerRight,
           child: Btn(
-            widget.task == null ? 'Buat tugas' : 'Simpan perubahan',
+            widget.task == null
+                ? tr('Buat tugas', 'Create task')
+                : tr('Simpan perubahan', 'Save changes'),
             kind: BtnKind.primary,
+            icon: widget.task == null ? Icons.add : null,
             busy: _busy,
             onPressed: _dirty ? _submit : null,
           ),
@@ -586,4 +805,5 @@ class _TaskFormState extends State<_TaskForm> {
       ],
     ),
   );
+  }
 }

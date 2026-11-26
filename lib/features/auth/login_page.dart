@@ -35,7 +35,10 @@ class LoginPage extends StatelessWidget {
                             borderRadius: BorderRadius.circular(S.rSm),
                           ),
                           child: Text(
-                            'Sesimu berakhir. Masuk lagi untuk lanjut.',
+                            tr(
+                              'Sesimu berakhir. Masuk lagi untuk lanjut.',
+                              'Your session expired. Sign in again to continue.',
+                            ),
                             style: T.smallStrong.copyWith(color: C.warning),
                           ),
                         ),
@@ -103,45 +106,72 @@ class _AnswerPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Nggak perlu tanya ulang di grup chat.', style: T.display),
+          Text(
+            tr(
+              'Nggak perlu tanya ulang di grup chat.',
+              'No need to ask twice in group chat.',
+            ),
+            style: T.display,
+          ),
           const SizedBox(height: S.s3),
           Text(
-            'Tugas, jadwal, dan file kelompok jelas di satu workspace.',
+            tr(
+              'Tugas, jadwal, dan file kelompok jelas di satu workspace.',
+              'Group tasks, schedules, and files clear in one workspace.',
+            ),
             style: T.body.copyWith(
-              color: const Color(0xFF182A63),
+              color: C.dark ? C.text : const Color(0xFF182A63),
               fontSize: 16,
             ),
           ),
           const SizedBox(height: S.s6),
-          const _QA(
+          _QA(
             order: 1,
             who: 'Dewi',
-            ask: 'Bagian query jadi siapa yang pegang? Udah sampai mana?',
+            ask: tr(
+              'Bagian query jadi siapa yang pegang? Udah sampai mana?',
+              'Who is handling the query part? How far along is it?',
+            ),
             icon: Icons.check,
-            label: 'Papan tugas',
-            badge: 'Sedang dikerjakan',
-            title: 'Query agregasi penjualan',
-            meta: 'Raka, tenggat besok. Check-in: butuh akses dataset.',
+            label: tr('Papan tugas', 'Task board'),
+            badge: tr('Sedang dikerjakan', 'In progress'),
+            title: tr('Query agregasi penjualan', 'Sales aggregation query'),
+            meta: tr(
+              'Raka, tenggat besok. Progress: butuh akses dataset.',
+              'Raka, due tomorrow. Progress: need dataset access.',
+            ),
           ),
-          const _QA(
+          _QA(
             order: 2,
             who: 'Sinta',
-            ask: 'Rapat progresnya jadi jam berapa?',
+            ask: tr(
+              'Rapat progresnya jadi jam berapa?',
+              'What time is the progress meeting?',
+            ),
             icon: Icons.calendar_today_outlined,
-            label: 'Kalender bersama',
-            badge: 'Sab 21',
-            title: 'Rapat progres mingguan',
-            meta: 'Sabtu, 19.00 sampai 20.00 di voice room kelompok',
+            label: tr('Kalender bersama', 'Shared calendar'),
+            badge: tr('Sab 21', 'Sat 21'),
+            title: tr('Rapat progres mingguan', 'Weekly progress sync'),
+            meta: tr(
+              'Sabtu, 19.00 sampai 20.00 di voice room kelompok',
+              'Saturday, 19:00 to 20:00 in group voice room',
+            ),
           ),
-          const _QA(
+          _QA(
             order: 3,
             who: 'Bayu',
-            ask: 'Link Docs laporan yang terbaru yang mana ya?',
+            ask: tr(
+              'Link Docs laporan yang terbaru yang mana ya?',
+              'Which Docs link is the latest report?',
+            ),
             icon: Icons.insert_drive_file_outlined,
-            label: 'File Google',
+            label: tr('File Google', 'Google Files'),
             badge: 'Docs',
-            title: 'Laporan akhir Basis Data',
-            meta: 'Google Docs, diedit Sinta 5 menit lalu',
+            title: tr('Laporan akhir Basis Data', 'Database final report'),
+            meta: tr(
+              'Google Docs, diedit Sinta 5 menit lalu',
+              'Google Docs, edited by Sinta 5m ago',
+            ),
           ),
         ],
       ),
@@ -236,6 +266,10 @@ class _QA extends StatelessWidget {
 /// Dipakai setelah login: gabung ke undangan yang tertunda bila ada.
 Future<void> finishSignIn(BuildContext context) async {
   final scope = AppScope.of(context);
+  if (scope.session.needsProfileSetup) {
+    if (context.mounted) context.go('/complete-profile');
+    return;
+  }
   final invite = scope.session.pendingInvite;
   if (invite == null) {
     if (context.mounted) context.go('/');
@@ -247,12 +281,18 @@ Future<void> finishSignIn(BuildContext context) async {
     await scope.home.refresh();
     if (context.mounted) {
       context.go('/w/${w.id}');
-      toast(context, 'Kamu sudah bergabung ke ${w.name}.');
+      toast(
+        context,
+        tr('Kamu sudah bergabung ke ${w.name}.', 'You joined ${w.name}.'),
+      );
     }
   } catch (e) {
     if (context.mounted) {
       context.go('/');
-      toast(context, 'Gagal bergabung: ${errorText(e)}');
+      toast(
+        context,
+        tr('Gagal bergabung: ${errorText(e)}', 'Failed to join: ${errorText(e)}'),
+      );
     }
   }
 }

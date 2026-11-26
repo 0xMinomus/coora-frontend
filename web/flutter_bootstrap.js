@@ -2,7 +2,17 @@
 {{flutter_build_config}}
 
 (function () {
-  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+  var ua = navigator.userAgent || '';
+  var vendor = navigator.vendor || '';
+  var isApple =
+    /iPhone|iPad|iPod|Macintosh/i.test(ua) || vendor === 'Apple Computer, Inc.';
+  var isBlink = vendor === 'Google Inc.' || ua.indexOf('Edg/') !== -1;
+  if (
+    !isApple &&
+    isBlink &&
+    typeof Intl !== 'undefined' &&
+    typeof Intl.Segmenter === 'function'
+  ) {
     Intl.v8BreakIterator = function V8BreakIteratorShim(locales, options) {
       var type = (options && options.type) || 'word';
       var gran =

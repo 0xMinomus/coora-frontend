@@ -3,3 +3,5 @@
 **/AGENTS.md @0xMinomus
 **/AGENTS.override.md @0xMinomus
 /.github/CODEOWNERS @0xMinomus
+/.github/workflows/ @0xMinomus
+/web/vercel.json @0xMinomus

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,6 +23,7 @@ class DemoApi implements CooraApi {
         _tasks.clear();
         _checkins.clear();
         _schedules.clear();
+        _availabilities.clear();
         _messages.clear();
         _files.clear();
         _fileWorkspace.clear();
@@ -94,6 +96,28 @@ class DemoApi implements CooraApi {
         color: 'biru',
       ),
     );
+    _availabilities.addAll([
+      Availability(
+        id: 'av1',
+        workspaceId: _wsId,
+        userId: 'dewi',
+        userName: 'Dewi',
+        slotStart: DateTime(now.year, now.month, now.day + 1, 19),
+        slotEnd: DateTime(now.year, now.month, now.day + 1, 21),
+        status: 'available',
+        createdAt: now.subtract(const Duration(hours: 3)),
+      ),
+      Availability(
+        id: 'av2',
+        workspaceId: _wsId,
+        userId: 'raka',
+        userName: 'Raka',
+        slotStart: DateTime(now.year, now.month, now.day + 1, 19),
+        slotEnd: DateTime(now.year, now.month, now.day + 1, 20, 30),
+        status: 'available',
+        createdAt: now.subtract(const Duration(hours: 2)),
+      ),
+    ]);
     _seedNotifications(now);
   }
 
@@ -104,6 +128,7 @@ class DemoApi implements CooraApi {
     _tasks.clear();
     _checkins.clear();
     _schedules.clear();
+    _availabilities.clear();
     _messages.clear();
     _messageWorkspace.clear();
     _notifications.clear();
@@ -160,6 +185,28 @@ class DemoApi implements CooraApi {
           color: 'biru',
         ),
       );
+      _availabilities.addAll([
+        Availability(
+          id: 'av1',
+          workspaceId: _wsId,
+          userId: 'dewi',
+          userName: 'Dewi',
+          slotStart: DateTime(now.year, now.month, now.day + 1, 19),
+          slotEnd: DateTime(now.year, now.month, now.day + 1, 21),
+          status: 'available',
+          createdAt: now.subtract(const Duration(hours: 3)),
+        ),
+        Availability(
+          id: 'av2',
+          workspaceId: _wsId,
+          userId: 'raka',
+          userName: 'Raka',
+          slotStart: DateTime(now.year, now.month, now.day + 1, 19),
+          slotEnd: DateTime(now.year, now.month, now.day + 1, 20, 30),
+          status: 'available',
+          createdAt: now.subtract(const Duration(hours: 2)),
+        ),
+      ]);
       _seedNotifications(now);
     }
     _save();
@@ -221,12 +268,14 @@ class DemoApi implements CooraApi {
     id: _wsId,
     name: 'RPL Kelompok 3',
     description: 'Rekayasa Perangkat Lunak, kelas B',
+    createdBy: 'dewi',
     myRole: 'owner',
   );
   final _extra = <Workspace>[];
   final _tasks = <Task>[];
   final _checkins = <Checkin>[];
   final _schedules = <Schedule>[];
+  final _availabilities = <Availability>[];
   final _fileWorkspace = <String, String>{};
   bool _mainDeleted = false;
   bool _invited = false;
@@ -237,7 +286,9 @@ class DemoApi implements CooraApi {
   Map<String, dynamic> _workspaceJson(Workspace w) => {
     'id': w.id,
     'name': w.name,
-    'description': w.description,
+    'description': encodeWorkspaceMeta(w.description, w.avatarUrl),
+    'avatar_url': w.avatarUrl,
+    'created_by': w.createdBy,
     'my_role': w.myRole,
   };
 
@@ -257,7 +308,9 @@ class DemoApi implements CooraApi {
               'user_id': m.userId,
               'display_name': m.displayName,
               'email': m.email,
+              'avatar_url': m.avatarUrl,
               'role': m.role,
+              'joined_at': _iso(m.joinedAt),
             },
         ],
         'tasks': [
@@ -307,6 +360,7 @@ class DemoApi implements CooraApi {
               'color': s.color,
             },
         ],
+        'availabilities': [for (final a in _availabilities) a.toJson()],
         'notifications': [
           for (final n in _notifications)
             {
@@ -366,6 +420,9 @@ class DemoApi implements CooraApi {
     _tasks.addAll(rows('tasks').map(Task.fromJson));
     _checkins.addAll(rows('checkins').map(Checkin.fromJson));
     _schedules.addAll(rows('schedules').map(Schedule.fromJson));
+    if (j['availabilities'] is List) {
+      _availabilities.addAll(rows('availabilities').map(Availability.fromJson));
+    }
     if (j['notifications'] is List) {
       _notifications.addAll(
         rows('notifications').map(AppNotification.fromJson),
@@ -385,15 +442,33 @@ class DemoApi implements CooraApi {
   }
 
   /// Akun statis memakai data contoh dengan identitas yang diketik tester.
-  Future<AuthResult> _enter(String email, String name) {
-    _user = User(id: _user.id, email: email, displayName: name);
+  Future<AuthResult> _enter(String email, String name, {bool keepExistingName = false}) {
+    final nextName =
+        keepExistingName &&
+            _user.email == email &&
+            _user.displayName.trim().isNotEmpty
+        ? _user.displayName
+        : name;
+    _user = User(
+      id: _user.id,
+      email: email,
+      displayName: nextName,
+      username: _user.username,
+      avatarUrl: _user.avatarUrl,
+      createdAt: _user.createdAt,
+      updatedAt: _user.updatedAt,
+      usernameChangedAt: _user.usernameChangedAt,
+    );
     final i = _members.indexWhere((m) => m.userId == _user.id);
     if (i >= 0) {
       _members[i] = Member(
         userId: _user.id,
-        displayName: name,
+        displayName: nextName,
         email: email,
+        username: _user.username,
+        avatarUrl: _user.avatarUrl,
         role: _members[i].role,
+        joinedAt: _members[i].joinedAt,
       );
     }
     return exchange('static');
@@ -405,24 +480,28 @@ class DemoApi implements CooraApi {
       displayName: 'Dewi',
       email: 'dewi@contoh.example',
       role: 'owner',
+      joinedAt: DateTime.utc(2026, 1, 1, 8, 0),
     ),
     Member(
       userId: 'raka',
       displayName: 'Raka',
       email: 'raka@contoh.example',
       role: 'member',
+      joinedAt: DateTime.utc(2026, 1, 1, 8, 5),
     ),
     Member(
       userId: 'sinta',
       displayName: 'Sinta',
       email: 'sinta@contoh.example',
       role: 'member',
+      joinedAt: DateTime.utc(2026, 1, 1, 8, 10),
     ),
     Member(
       userId: 'bayu',
       displayName: 'Bayu',
       email: 'bayu@contoh.example',
       role: 'member',
+      joinedAt: DateTime.utc(2026, 1, 1, 8, 15),
     ),
   ];
 
@@ -455,17 +534,55 @@ class DemoApi implements CooraApi {
   final _files = <GoogleFile>[];
   final _invites = <Invitation>[];
   final _messageWorkspace = <String, String>{};
+  final _mediaStore = <String, ({Uint8List bytes, String mimeType})>{};
 
   // Sandi tidak disimpan dan tidak dikirim ke mana pun di mode statis.
   @override
   Future<AuthResult> login(String email, String password) =>
-      _enter(email, email.split('@').first);
+      _enter(email, email.split('@').first, keepExistingName: true);
   @override
   Future<AuthResult> register(String email, String password, String name) =>
       _enter(email, name);
   @override
-  Future<User> updateMe({String? displayName}) async {
+  Future<User> updateMe({
+    String? displayName,
+    String? username,
+    String? avatarUrl,
+  }) async {
+    final cleanUsername = username?.trim().toLowerCase() ?? '';
+    if (cleanUsername.isNotEmpty &&
+        cleanUsername != _user.username.trim().toLowerCase() &&
+        isUsernameTakenByOther(
+          cleanUsername,
+          myUserId: _user.id,
+          members: _members,
+        )) {
+      throw ApiError(409, 'username_taken', 'Username already in use.');
+    }
     await _enter(_user.email, displayName ?? _user.displayName);
+    final changedUsername =
+        cleanUsername.isNotEmpty &&
+        cleanUsername != _user.username.trim().toLowerCase();
+    _user = _user.copyWith(
+      username: cleanUsername.isNotEmpty ? cleanUsername : _user.username,
+      usernameChangedAt: changedUsername
+          ? DateTime.now().toUtc()
+          : _user.usernameChangedAt,
+      avatarUrl: avatarUrl ?? _user.avatarUrl,
+    );
+    final i = _members.indexWhere((m) => m.userId == _user.id);
+    if (i >= 0) {
+      _members[i] = Member(
+        userId: _user.id,
+        displayName: _user.displayName,
+        email: _user.email,
+        username: _user.username,
+        avatarUrl: _user.avatarUrl,
+        role: _members[i].role,
+        joinedAt: _members[i].joinedAt,
+      );
+    }
+    await _later(null);
     return _user;
   }
 
@@ -475,11 +592,15 @@ class DemoApi implements CooraApi {
     String name,
     String description,
   ) {
+    final prev = _find(id);
+    final meta = decodeWorkspaceMeta(description);
     final w = Workspace(
       id: id,
       name: name,
-      description: description,
-      myRole: 'owner',
+      description: meta.description,
+      avatarUrl: meta.avatarUrl,
+      createdBy: prev.createdBy,
+      myRole: prev.myRole,
     );
     if (id == _wsId) {
       _ws = w;
@@ -502,6 +623,7 @@ class DemoApi implements CooraApi {
     _tasks.removeWhere((t) => t.workspaceId == id);
     _checkins.removeWhere((c) => taskIds.contains(c.taskId));
     _schedules.removeWhere((s) => s.workspaceId == id);
+    _availabilities.removeWhere((a) => a.workspaceId == id);
     _messages.removeWhere((m) => _messageWorkspace[m.id] == id);
     _files.removeWhere((f) => _fileWorkspace[f.id] == id);
   }
@@ -522,6 +644,7 @@ class DemoApi implements CooraApi {
         displayName: m.displayName,
         email: m.email,
         role: role,
+        joinedAt: m.joinedAt,
       );
     }
     return _later(null);
@@ -552,17 +675,109 @@ class DemoApi implements CooraApi {
         : const [],
   );
   @override
-  Future<ChatMessage> sendMessage(String id, String content) {
+  Future<ChatMessage> sendMessage(
+    String id,
+    String content, {
+    String? replyToId,
+  }) {
     final m = ChatMessage(
       id: 'm${_seq++}',
       senderId: _user.id,
       senderName: _user.displayName,
       content: content,
+      replyToId: replyToId,
       createdAt: DateTime.now(),
     );
     _messages.add(m);
     _messageWorkspace[m.id] = id;
     return _later(m);
+  }
+
+  @override
+  Future<ChatMessage> sendAttachmentMessage(
+    String id, {
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+    String caption = '',
+    String? replyToId,
+    String channel = 'general',
+  }) {
+    final attId = 'att-${_seq++}';
+    final lowerMime = mimeType.toLowerCase();
+    final kind = lowerMime.startsWith('image/')
+        ? 'image'
+        : (lowerMime.startsWith('audio/') ? 'audio' : 'document');
+    final mediaUrl = '/api/v1/workspaces/$id/attachments/$attId';
+    _mediaStore[mediaUrl] = (bytes: bytes, mimeType: mimeType);
+    final m = ChatMessage(
+      id: 'm${_seq++}',
+      senderId: _user.id,
+      senderName: _user.displayName,
+      content: caption.trim(),
+      replyToId: replyToId,
+      createdAt: DateTime.now(),
+      messageType: kind,
+      attachment: ChatServerAttachment(
+        id: attId,
+        kind: kind,
+        fileName: fileName,
+        fileUrl: mediaUrl,
+        mimeType: mimeType,
+        sizeBytes: bytes.length,
+      ),
+    );
+    _messages.add(m);
+    _messageWorkspace[m.id] = id;
+    return _later(m);
+  }
+
+  @override
+  Future<ChatMessage> sendVoiceNoteMessage(
+    String id, {
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+    required int durationSeconds,
+    String? replyToId,
+    String channel = 'general',
+  }) {
+    final vnId = 'vn-${_seq++}';
+    final mediaUrl = '/api/v1/workspaces/$id/voice-notes/$vnId';
+    _mediaStore[mediaUrl] = (bytes: bytes, mimeType: mimeType);
+    final m = ChatMessage(
+      id: 'm${_seq++}',
+      senderId: _user.id,
+      senderName: _user.displayName,
+      content: '',
+      replyToId: replyToId,
+      createdAt: DateTime.now(),
+      messageType: 'voice_note',
+      attachment: ChatServerAttachment(
+        id: vnId,
+        kind: 'audio',
+        fileName: fileName,
+        fileUrl: mediaUrl,
+        mimeType: mimeType,
+        sizeBytes: bytes.length,
+        durationSeconds: durationSeconds,
+        isVoiceNote: true,
+      ),
+    );
+    _messages.add(m);
+    _messageWorkspace[m.id] = id;
+    return _later(m);
+  }
+
+  @override
+  Future<({Uint8List bytes, String mimeType})> fetchProtectedMedia(
+    String urlOrPath,
+  ) {
+    final stored = _mediaStore[urlOrPath];
+    if (stored == null) {
+      throw ApiError(404, 'not_found', 'Lampiran tidak ditemukan.');
+    }
+    return _later(stored);
   }
 
   @override
@@ -574,8 +789,11 @@ class DemoApi implements CooraApi {
       senderId: o.senderId,
       senderName: o.senderName,
       content: content,
+      replyToId: o.replyToId,
       createdAt: o.createdAt,
       editedAt: DateTime.now(),
+      messageType: o.messageType,
+      attachment: o.attachment,
     );
     _messages[i] = m;
     return _later(m);
@@ -604,7 +822,7 @@ class DemoApi implements CooraApi {
       startsAt: startsAt,
       endsAt: endsAt,
       location: location,
-      color: color,
+      color: normalizeScheduleColor(color),
     );
     _schedules.add(s);
     return _later(s);
@@ -628,7 +846,7 @@ class DemoApi implements CooraApi {
       startsAt: startsAt,
       endsAt: endsAt,
       location: location,
-      color: color,
+      color: normalizeScheduleColor(color),
     );
     _schedules[_schedules.indexWhere((x) => x.id == scheduleId)] = s;
     return _later(s);
@@ -637,6 +855,38 @@ class DemoApi implements CooraApi {
   @override
   Future<void> deleteSchedule(String id, String scheduleId) {
     _schedules.removeWhere((s) => s.id == scheduleId);
+    return _later(null);
+  }
+
+  @override
+  Future<List<Availability>> availabilities(String id) =>
+      _later(_availabilities.where((a) => a.workspaceId == id).toList());
+
+  @override
+  Future<Availability> createAvailability(
+    String id, {
+    required DateTime slotStart,
+    required DateTime slotEnd,
+    String status = 'available',
+  }) {
+    final a = Availability(
+      id: 'av${_seq++}',
+      workspaceId: id,
+      userId: _user.id,
+      userName: _user.displayName,
+      slotStart: slotStart,
+      slotEnd: slotEnd,
+      status: status,
+    );
+    _availabilities.add(a);
+    return _later(a);
+  }
+
+  @override
+  Future<void> deleteAvailability(String id, String availabilityId) {
+    _availabilities.removeWhere(
+      (a) => a.workspaceId == id && a.id == availabilityId && a.userId == _user.id,
+    );
     return _later(null);
   }
 
@@ -687,16 +937,31 @@ class DemoApi implements CooraApi {
   }
 
   @override
+  Future<String> pushVapidPublicKey() => _later('');
+  @override
+  Future<void> subscribePush({
+    required String endpoint,
+    required String p256dh,
+    required String auth,
+  }) => _later(null);
+  @override
+  Future<void> unsubscribePush(String endpoint) => _later(null);
+  @override
+  Future<void> testPush() => _later(null);
+
+  @override
   Future<VoiceStatus> voiceStatus(String id) =>
       _later(VoiceStatus(configured: false, participants: const []));
   @override
-  Future<VoiceToken> voiceToken(String id) => throw ApiError(
+  Future<VoiceToken> voiceToken(String id, {String? displayName}) => throw ApiError(
     503,
     'livekit_unconfigured',
     'Voice belum tersedia di versi uji.',
   );
   @override
   Future<void> voiceLeave(String id) => _later(null);
+  @override
+  Future<void> voiceEnd(String id) => _later(null);
   @override
   Future<List<String>> onlineUsers(String id) => _later([_user.id]);
 
@@ -714,25 +979,43 @@ class DemoApi implements CooraApi {
   }
 
   @override
-  Future<GoogleFile> linkGoogleFile(String id, String urlOrId) {
+  Future<GoogleFile> linkGoogleFile(
+    String id,
+    String urlOrId, {
+    String? type,
+    String? title,
+  }) {
     final uri = Uri.tryParse(urlOrId.trim());
-    if (uri == null || uri.scheme != 'https' || uri.host != 'docs.google.com') {
+    final host = uri?.host.toLowerCase() ?? '';
+    final isGoogleHost = host == 'docs.google.com' ||
+        host == 'drive.google.com' ||
+        host == 'keep.google.com' ||
+        host == 'forms.gle';
+    if (uri == null || uri.scheme != 'https' || !isGoogleHost) {
       throw ApiError(
         400,
         'validation_error',
-        'Tempel link https://docs.google.com yang lengkap.',
+        'Tempel link Google Workspace yang lengkap.',
       );
     }
     final first = uri.pathSegments.firstOrNull;
-    final (type, label) = switch (first) {
+    final (inferredType, fallbackTitle) = switch (first) {
       'spreadsheets' => ('sheet', 'Google Sheets tertaut'),
       'presentation' => ('slide', 'Google Slides tertaut'),
-      _ => ('doc', 'Google Docs tertaut'),
+      'forms' => ('form', 'Google Forms tertaut'),
+      _ => host == 'keep.google.com'
+          ? ('note', 'Google Keep tertaut')
+          : host == 'forms.gle'
+          ? ('form', 'Google Forms tertaut')
+          : ('doc', 'Google Docs tertaut'),
     };
+    final effectiveType = (type != null && type.isNotEmpty) ? type : inferredType;
     final f = GoogleFile(
       id: 'f${_seq++}',
-      title: label,
-      type: type,
+      title: (title != null && title.trim().isNotEmpty)
+          ? title.trim()
+          : fallbackTitle,
+      type: effectiveType,
       webViewUrl: uri.toString(),
     );
     _files.add(f);
@@ -750,14 +1033,19 @@ class DemoApi implements CooraApi {
   Future<void> disconnectGoogle() => _later(null);
 
   @override
-  Future<AuthResult> exchange(String code) =>
+  Future<AuthResult> exchange(String code, {String? codeVerifier}) =>
       _later(AuthResult('demo-access', 'demo-refresh', _user));
+  @override
+  Future<String> wsTicket() => _later('demo-ws-ticket');
   @override
   Future<AuthResult> refresh(String refreshToken) => exchange('demo');
   @override
   Future<void> logout(String refreshToken) => _later(null);
   @override
   Future<User> me() => _later(_user);
+
+  @override
+  Future<void> deleteAccount({String? confirmEmail}) => resetDemo(empty: true);
 
   @override
   Future<HomeData> home() {
@@ -796,6 +1084,7 @@ class DemoApi implements CooraApi {
       return WorkspaceSummary(
         id: w.id,
         name: w.name,
+        avatarUrl: w.avatarUrl,
         myRole: w.myRole,
         memberCount: w.id == _wsId ? _members.length : 1,
         totalTasks: ts.length,
@@ -843,6 +1132,7 @@ class DemoApi implements CooraApi {
       id: 'demo-${_seq++}',
       name: name,
       description: description,
+      createdBy: _user.id,
       myRole: 'owner',
     );
     _extra.add(w);
@@ -860,20 +1150,17 @@ class DemoApi implements CooraApi {
               userId: _user.id,
               displayName: _user.displayName,
               email: _user.email,
+              avatarUrl: _user.avatarUrl,
               role: 'owner',
             ),
           ],
   );
   @override
-  Future<String> createInvite(String id, {int hours = 72}) {
+  Future<CreatedInvite> createInvite(String id, {int hours = 72}) {
     _invited = true;
-    _invites.add(
-      Invitation(
-        id: 'i${_seq++}',
-        expiresAt: DateTime.now().add(Duration(hours: hours)),
-      ),
-    );
-    return _later(validInvite);
+    final exp = DateTime.now().add(Duration(hours: hours));
+    _invites.add(Invitation(id: 'i${_seq++}', expiresAt: exp));
+    return _later(CreatedInvite(token: validInvite, expiresAt: exp));
   }
 
   @override
@@ -885,6 +1172,7 @@ class DemoApi implements CooraApi {
           valid: true,
           workspaceName: _ws.name,
           description: _ws.description,
+          avatarUrl: _ws.avatarUrl,
           inviterName: _user.displayName,
           memberCount: _members.length,
           expiresAt: DateTime.now().add(const Duration(days: 3)),
@@ -902,6 +1190,15 @@ class DemoApi implements CooraApi {
   @override
   Future<Workspace> acceptInvite(String token) => _later(_ws);
 
+  @override
+  Future<GoogleOAuthStatus> googleStatus() => _later(
+    const GoogleOAuthStatus(
+      connected: true,
+      configured: true,
+      googleEmail: 'dewi.demo@gmail.com',
+      hasDriveScope: true,
+    ),
+  );
   @override
   Future<bool> googleConnected() => _later(true);
   @override

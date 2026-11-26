@@ -1,37 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../core/models.dart';
+import '../core/home_store.dart';
+import '../core/mention_notifications.dart';
+import '../core/online_presence.dart';
 import '../core/realtime.dart';
 import '../core/session.dart';
+import '../features/files/files_keepalive.dart';
 import '../features/voice/voice_controller.dart';
+import '../features/voice/voice_presence.dart';
 
-/// Data Beranda dipakai bersama oleh sidebar dan halaman.
-class HomeStore extends ChangeNotifier {
-  HomeStore(this.session);
-  final Session session;
-  HomeData? data;
-  Object? error;
-
-  Future<HomeData> refresh() async {
-    try {
-      final d = await session.api.home();
-      data = d;
-      error = null;
-      notifyListeners();
-      return d;
-    } catch (e) {
-      error = e;
-      notifyListeners();
-      rethrow;
-    }
-  }
-
-  void clear() {
-    data = null;
-    error = null;
-    notifyListeners();
-  }
-}
+export '../core/home_store.dart';
+export '../core/mention_notifications.dart';
+export '../core/online_presence.dart';
 
 class AppScope extends InheritedWidget {
   const AppScope({
@@ -40,15 +20,26 @@ class AppScope extends InheritedWidget {
     required this.home,
     required this.realtime,
     required this.voice,
+    required this.voicePresence,
+    required this.onlinePresence,
+    required this.mentions,
+    required this.fileWorkspaces,
     required super.child,
   });
   final Session session;
   final HomeStore home;
   final Realtime realtime;
   final VoiceController voice;
+  final VoicePresenceStore voicePresence;
+  final OnlinePresenceStore onlinePresence;
+  final MentionNotificationStore mentions;
+  final KeepAliveWorkspaceStore fileWorkspaces;
 
   static AppScope of(BuildContext c) =>
       c.getInheritedWidgetOfExactType<AppScope>()!;
+
+  static AppScope? maybeOf(BuildContext c) =>
+      c.getInheritedWidgetOfExactType<AppScope>();
 
   @override
   bool updateShouldNotify(AppScope old) => false;

@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#3D63DD">
-  <meta name="description" content="Workspace kerja kelompok mahasiswa: tugas, jadwal, chat, voice, dan file Google di satu tempat.">
+  <meta name="description" content="Student group workspace: tasks, schedules, chat, voice, and Google files in one place.">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -17,10 +17,8 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png">
 
-  <title>Coora: Workspace Kerja Kelompok Mahasiswa</title>
+  <title>Coora: Student Group Workspace</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="preload" href="canvaskit/skwasm.wasm" as="fetch" crossorigin>
-  <link rel="preload" href="main.dart.wasm" as="fetch" crossorigin>
 
   <style>
     *, *::before, *::after { box-sizing: border-box; }
@@ -33,24 +31,28 @@
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
+    input, textarea, [contenteditable] {
+      -webkit-user-select: text;
+      user-select: text;
+    }
     #coora-shell {
       position: fixed;
       inset: 0;
       z-index: 10;
-      background: #FFFFFF;
+      background: #F4F6FB;
       display: flex;
+      align-items: center;
+      justify-content: center;
       padding: 24px;
-      transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1);
+      transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
     }
     #coora-shell.is-leaving { opacity: 0; pointer-events: none; }
-    @media (prefers-reduced-motion: reduce) {
-      #coora-shell { transition: none; }
-    }
-    .coora-left {
-      flex: 1;
+    .coora-splash {
       display: flex;
       flex-direction: column;
-      min-width: 0;
+      align-items: center;
+      gap: 16px;
+      text-align: center;
     }
     .coora-brand {
       display: flex;
@@ -58,219 +60,105 @@
       gap: 10px;
     }
     .coora-mark {
-      width: 28px;
-      height: 28px;
+      width: 32px;
+      height: 32px;
       border-radius: 8px;
       background: #1B1B1A;
       color: #FFFFFF;
       font-weight: 600;
-      font-size: 15px;
+      font-size: 17px;
       display: flex;
       align-items: center;
       justify-content: center;
     }
     .coora-name {
-      font-size: 20px;
+      font-size: 22px;
       font-weight: 500;
-      letter-spacing: -0.3px;
+      letter-spacing: -0.4px;
       color: #1B1B1A;
     }
-    .coora-center {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .coora-form-box {
-      width: 100%;
-      max-width: 400px;
-    }
-    .coora-title {
-      margin: 0 0 12px 0;
-      font-size: 40px;
-      line-height: 1.1;
-      font-weight: 500;
-      letter-spacing: -1.2px;
-      color: #1B1B1A;
-    }
-    .coora-desc {
-      margin: 0 0 24px 0;
-      font-size: 16px;
-      line-height: 1.45;
-      color: #5E5E59;
-    }
-    .coora-field-label {
-      font-size: 13px;
-      font-weight: 500;
-      color: #1B1B1A;
-      margin-bottom: 6px;
-    }
-    .coora-field-box {
-      height: 44px;
-      border: 1px solid #92928C;
-      border-radius: 8px;
-      padding: 0 12px;
-      display: flex;
-      align-items: center;
-      font-size: 15px;
-      color: #6B6B65;
-      margin-bottom: 16px;
-      background: #FFFFFF;
-    }
-    .coora-btn-box {
-      height: 40px;
-      border-radius: 8px;
-      background: #3D63DD;
-      color: #FFFFFF;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 15px;
-      font-weight: 500;
-      margin-top: 8px;
-      margin-bottom: 12px;
+    .coora-spinner {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid #DEE2EC;
+      border-top-color: #3D63DD;
+      animation: coora-spin 700ms linear infinite;
     }
     .coora-status {
-      text-align: center;
       font-size: 13px;
       color: #5E5E59;
     }
-    .coora-right { display: none; }
-    .coora-app { display: none; }
-    .authed .coora-left, .authed .coora-right { display: none; }
-    .authed #coora-shell { background: #F4F6FB; padding: 12px; gap: 12px; }
-    .authed .coora-app { display: contents; }
-    .coora-side { display: none; width: 248px; flex: none; padding: 16px 8px; }
-    .coora-main { flex: 1; min-width: 0; background: #EFF2FA; border-radius: 16px; padding: 32px; }
-    .coora-bar { background: #E3E7F1; border-radius: 6px; height: 14px; margin-bottom: 14px; }
-    @media (min-width: 900px) { .coora-side { display: block; } }
-    @media (min-width: 1000px) {
-      #coora-shell {
-        background: #F4F6FB;
-        padding: 12px;
-        gap: 12px;
-      }
-      .coora-left {
-        background: #FFFFFF;
-        border: 1px solid #DEE2EC;
-        border-radius: 20px;
-        padding: 24px;
-      }
-      .coora-right {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        background: #BACAF7;
-        border-radius: 20px;
-        padding: 48px;
-      }
-      .coora-right h2 {
-        margin: 0 0 12px 0;
-        font-size: 40px;
-        line-height: 1.1;
-        font-weight: 500;
-        letter-spacing: -1.2px;
-        color: #1B1B1A;
-      }
-      .coora-right p {
-        margin: 0 0 28px 0;
-        font-size: 16px;
-        line-height: 1.45;
-        color: #182A63;
-      }
-      .coora-preview {
-        background: #FFFFFF;
-        border-radius: 12px;
-        padding: 14px 16px;
-        margin-bottom: 14px;
-      }
-      .coora-preview-label {
-        font-size: 13px;
-        font-weight: 500;
-        color: #2A47A8;
-        margin-bottom: 4px;
-      }
-      .coora-preview-title {
-        font-size: 15px;
-        font-weight: 500;
-        color: #1B1B1A;
-      }
-      .coora-preview-meta {
-        font-size: 13px;
-        color: #5E5E59;
-      }
+    @keyframes coora-spin {
+      to { transform: rotate(360deg); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #coora-shell { transition: none; }
+      .coora-spinner { animation: none; border-color: #3D63DD; }
     }
   </style>
 </head>
 <body>
   <script>
-    try {
-      if (localStorage.getItem('flutter.coora.access')) {
-        document.documentElement.classList.add('authed');
-      }
-    } catch (e) {}
+    (function () {
+      try {
+        var access = localStorage.getItem('flutter.coora.access') || '';
+        if (access.indexOf('demo-access') !== -1) {
+          localStorage.removeItem('flutter.coora.access');
+          localStorage.removeItem('flutter.coora.refresh');
+          localStorage.removeItem('flutter.coora.user');
+        }
+      } catch (e) {}
+      try {
+        var swPromise = ('serviceWorker' in navigator)
+          ? navigator.serviceWorker.getRegistrations()
+          : Promise.resolve([]);
+        var cachePromise = ('caches' in window)
+          ? caches.keys()
+          : Promise.resolve([]);
+        Promise.all([swPromise, cachePromise]).then(function (res) {
+          var regs = res[0] || [];
+          var keys = res[1] || [];
+          var ops = [];
+          var removedLegacySw = false;
+          for (var i = 0; i < regs.length; i++) {
+            var r = regs[i];
+            var worker = r.active || r.waiting || r.installing;
+            var scriptUrl = worker && worker.scriptURL ? worker.scriptURL : '';
+            if (scriptUrl.indexOf('flutter_service_worker.js') !== -1) {
+              removedLegacySw = true;
+              ops.push(r.unregister());
+            }
+          }
+          for (var j = 0; j < keys.length; j++) {
+            if (keys[j].indexOf('flutter-') === 0) {
+              ops.push(caches.delete(keys[j]));
+            }
+          }
+          if (ops.length === 0) return;
+          return Promise.all(ops).then(function () {
+            if (removedLegacySw && !sessionStorage.getItem('coora.sw_reloaded')) {
+              sessionStorage.setItem('coora.sw_reloaded', '1');
+              window.location.reload();
+            }
+          });
+        }).catch(function () {});
+      } catch (e) {}
+    })();
   </script>
-  <main id="coora-shell" aria-label="Memuat aplikasi Coora">
-    <div class="coora-app" aria-hidden="true">
-      <div class="coora-side">
-        <div class="coora-brand" style="margin-bottom:24px">
-          <div class="coora-mark">c</div>
-          <span class="coora-name">Coora</span>
-        </div>
-        <div class="coora-bar"></div><div class="coora-bar"></div><div class="coora-bar"></div>
-      </div>
-      <div class="coora-main">
-        <div class="coora-bar" style="width:220px;height:32px"></div>
-        <div class="coora-bar" style="width:min(360px,80%)"></div>
-        <div class="coora-bar" style="height:84px;margin-top:28px"></div>
-        <div class="coora-bar" style="height:220px"></div>
-      </div>
-    </div>
-    <section class="coora-left">
+  <main id="coora-shell" aria-label="Loading Coora">
+    <div class="coora-splash">
       <div class="coora-brand">
         <div class="coora-mark" aria-hidden="true">c</div>
         <span class="coora-name">Coora</span>
       </div>
-      <div class="coora-center">
-        <div class="coora-form-box">
-          <h1 class="coora-title">Masuk ke Coora</h1>
-          <p class="coora-desc">
-            Pakai username dan sandi akun Coora-mu.
-          </p>
-          <div aria-hidden="true">
-            <div class="coora-field-label">Username</div>
-            <div class="coora-field-box">contoh: dewi.a</div>
-            <div class="coora-field-label">Sandi</div>
-            <div class="coora-field-box">Masukkan sandi</div>
-            <div class="coora-btn-box">Masuk</div>
-          </div>
-          <div class="coora-status" role="status">Menyiapkan workspace Coora...</div>
-        </div>
-      </div>
-    </section>
-    <aside class="coora-right" aria-hidden="true">
-      <h2>Nggak perlu tanya ulang di grup chat.</h2>
-      <p>Tugas, jadwal, dan file kelompok jelas di satu workspace.</p>
-      <div class="coora-preview">
-        <div class="coora-preview-label">Papan tugas</div>
-        <div class="coora-preview-title">Query agregasi penjualan</div>
-        <div class="coora-preview-meta">Raka, sedang dikerjakan, tenggat besok</div>
-      </div>
-      <div class="coora-preview">
-        <div class="coora-preview-label">Kalender bersama</div>
-        <div class="coora-preview-title">Rapat progres mingguan</div>
-        <div class="coora-preview-meta">Sabtu, 19.00 sampai 20.00 di voice room kelompok</div>
-      </div>
-      <div class="coora-preview">
-        <div class="coora-preview-label">File Google</div>
-        <div class="coora-preview-title">Laporan akhir Basis Data</div>
-        <div class="coora-preview-meta">Google Docs, diedit Sinta 5 menit lalu</div>
-      </div>
-    </aside>
+      <div class="coora-spinner" aria-hidden="true"></div>
+      <div class="coora-status" role="status">Loading Coora...</div>
+    </div>
   </main>
   <noscript>
     <p style="padding:24px;text-align:center;color:#1B1B1A;">
-      Coora memerlukan JavaScript untuk dijalankan. Aktifkan JavaScript di browser-mu lalu muat ulang halaman.
+      Coora requires JavaScript to run. Enable JavaScript in your browser and reload the page.
     </p>
   </noscript>
   <script src="flutter_bootstrap.js" async></script>

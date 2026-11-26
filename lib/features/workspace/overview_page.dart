@@ -1,15 +1,18 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:web/web.dart' as web;
 
 import '../../app/scope.dart';
 import '../../app/theme.dart';
 import '../../core/api.dart';
 import '../../core/models.dart';
 import '../../core/page_cache.dart';
+import '../../core/realtime.dart';
 import '../../shared/blocks.dart';
 import '../../shared/ui.dart';
 import '../home/home_page.dart';
+import '../files/file_widgets.dart';
 import 'dialogs.dart';
 import 'workspace_frame.dart';
 import 'workspace_header.dart';
@@ -99,144 +102,230 @@ class OverviewPage extends StatelessWidget {
         return d;
       },
       builder: (context, d, reload) {
-        final wide = MediaQuery.sizeOf(context).width >= 1180;
-        final names = {for (final m in d.members) m.userId: m.displayName};
-        final open = _openSorted(d.tasks);
-        final blocked = {for (final b in d.blockers) b.taskId};
+        final scope = AppScope.of(context);
+        return ListenableBuilder(
+          listenable: Listenable.merge([scope.onlinePresence, scope.session]),
+          builder: (context, _) {
+            final wide = MediaQuery.sizeOf(context).width >= 1180;
+            final me = scope.session.user?.id;
+            final myAvatar = scope.session.user?.avatarUrl ?? '';
+            final names = {for (final m in d.members) m.userId: m.displayName};
+            final avatars = {
+              for (final m in d.members) m.userId: m.avatarUrl,
+              if (me != null && myAvatar.isNotEmpty) me: myAvatar,
+            };
+            final open = _openSorted(d.tasks);
+            final blocked = {for (final b in d.blockers) b.taskId};
 
-        final main = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _WeekRoadmap(
-              id: id,
-              schedules: d.schedules,
-              tasks: open,
-              names: names,
-            ),
-            const SizedBox(height: S.s4),
-            _FilesCard(
-              id: id,
-              files: d.files,
-              google: d.google,
-              reload: reload,
-            ),
-          ],
-        );
-
-        final side = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _Workload(members: d.members, tasks: d.tasks),
-            const SizedBox(height: S.s4),
-            SectionCard(
-              title: 'Butuh perhatian',
-              count: d.blockers.isEmpty ? null : d.blockers.length,
-              alert: true,
-              child: d.blockers.isEmpty
-                  ? const EmptyNote(
-                      icon: Icons.check,
-                      tone: Tone.success,
-                      title: 'Belum ada hambatan',
-                      body: 'Hambatan dari check-in anggota muncul di sini.',
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: withDividers(
-                        d.blockers
-                            .take(4)
-                            .map(
-                              (b) => ListRow(
-                                label:
-                                    '${b.authorName}: ${b.blockerText}. ${b.taskTitle}. Bantu',
-                                onTap: () =>
-                                    context.go('/w/$id/tugas?t=${b.taskId}'),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Avatar(b.authorName, size: 28),
-                                    const SizedBox(width: S.s3),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            b.blockerText,
-                                            style: T.bodyStrong,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                          Text(
-                                            '${b.authorName} di ${b.taskTitle}, ${relativeTime(b.createdAt)}',
-                                            style: T.small,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                      ),
-                    ),
-            ),
-          ],
-        );
-
-        return SingleChildScrollView(
-          padding: pagePadding(context),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              WorkspaceHeader(w: d.w, members: d.members),
-              const SizedBox(height: S.s5),
-              if (!d.google) ...[
-                Reveal(
-                  child: _GoogleBanner(
-                    fileCount: d.files.length,
-                    reload: reload,
-                  ),
+            final main = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _WeekRoadmap(
+                  id: id,
+                  schedules: d.schedules,
+                  tasks: open,
+                  names: names,
                 ),
                 const SizedBox(height: S.s4),
-              ],
-              Reveal(
-                child: _TaskRail(
+                _FilesCard(
                   id: id,
-                  open: open,
-                  total: d.tasks.length,
-                  names: names,
-                  progress: d.progress,
-                  blocked: blocked,
+                  files: d.files,
+                  google: d.google,
+                  reload: reload,
+                ),
+              ],
+            );
+
+            final side = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Workload(
+                  workspaceId: id,
+                  members: d.members,
+                  tasks: d.tasks,
+                  avatars: avatars,
+                ),
+                const SizedBox(height: S.s4),
+                SectionCard(
+                  title: tr('Butuh perhatian', 'Needs attention'),
+                  count: d.blockers.isEmpty ? null : d.blockers.length,
+                  alert: true,
+                  child: d.blockers.isEmpty
+                      ? EmptyNote(
+                          icon: Icons.check,
+                          tone: Tone.success,
+                          title: tr('Belum ada masalah', 'No problems yet'),
+                          body: tr(
+                            'Masalah dari progress anggota muncul di sini.',
+                            'Problems reported by members appear here.',
+                          ),
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: withDividers(
+                            d.blockers
+                                .take(4)
+                                .map(
+                                  (b) => ListRow(
+                                    label: tr(
+                                      '${b.authorName}: ${b.blockerText}. ${b.taskTitle}. Bantu',
+                                      '${b.authorName}: ${b.blockerText}. ${b.taskTitle}. Help',
+                                    ),
+                                    onTap: () => context.go(
+                                      '/w/$id/tasks?t=${b.taskId}',
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Avatar(
+                                          b.authorName,
+                                          size: 28,
+                                          url: avatars[b.authorId],
+                                          online: scope.onlinePresence.isOnline(
+                                            id,
+                                            b.authorId,
+                                          ),
+                                        ),
+                                        const SizedBox(width: S.s3),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                b.blockerText,
+                                                style: T.bodyStrong,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                              Text(
+                                                tr(
+                                                  '${b.authorName} di ${b.taskTitle}, ${relativeTime(b.createdAt)}',
+                                                  '${b.authorName} on ${b.taskTitle}, ${relativeTime(b.createdAt)}',
+                                                ),
+                                                style: T.small,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                          ),
+                        ),
+                ),
+              ],
+            );
+
+            return _OverviewRealtime(
+              workspaceId: id,
+              onEvent: reload,
+              child: SingleChildScrollView(
+                padding: pagePadding(context),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    WorkspaceHeader(w: d.w, members: d.members),
+                    const SizedBox(height: S.s5),
+                    if (!d.google) ...[
+                      Reveal(
+                        child: _GoogleBanner(
+                          fileCount: d.files.length,
+                          reload: reload,
+                        ),
+                      ),
+                      const SizedBox(height: S.s4),
+                    ],
+                    Reveal(
+                      child: _TaskRail(
+                        id: id,
+                        open: open,
+                        total: d.tasks.length,
+                        names: names,
+                        avatars: avatars,
+                        progress: d.progress,
+                        blocked: blocked,
+                      ),
+                    ),
+                    const SizedBox(height: S.s4),
+                    Reveal(
+                      order: 1,
+                      child: wide
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(flex: 17, child: main),
+                                const SizedBox(width: S.s4),
+                                Expanded(flex: 10, child: side),
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                main,
+                                const SizedBox(height: S.s4),
+                                side,
+                              ],
+                            ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: S.s4),
-              Reveal(
-                order: 1,
-                child: wide
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 17, child: main),
-                          const SizedBox(width: S.s4),
-                          Expanded(flex: 10, child: side),
-                        ],
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          main,
-                          const SizedBox(height: S.s4),
-                          side,
-                        ],
-                      ),
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
   }
+}
+
+class _OverviewRealtime extends StatefulWidget {
+  const _OverviewRealtime({
+    required this.workspaceId,
+    required this.onEvent,
+    required this.child,
+  });
+
+  final String workspaceId;
+  final VoidCallback onEvent;
+  final Widget child;
+
+  @override
+  State<_OverviewRealtime> createState() => _OverviewRealtimeState();
+}
+
+class _OverviewRealtimeState extends State<_OverviewRealtime> {
+  StreamSubscription<RealtimeEvent>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _sub = AppScope.of(context).realtime.watch(widget.workspaceId).listen((
+        e,
+      ) {
+        if (e.type.startsWith('task.') ||
+            e.type.startsWith('schedule.') ||
+            e.type.startsWith('google.') ||
+            e.type == RealtimeEvent.reconnected) {
+          widget.onEvent();
+        }
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 List<Task> _openSorted(List<Task> tasks) =>
@@ -252,45 +341,57 @@ class _TaskRail extends StatelessWidget {
     required this.open,
     required this.total,
     required this.names,
+    required this.avatars,
     required this.progress,
     required this.blocked,
   });
   final String id;
   final List<Task> open;
   final int total;
-  final Map<String, String> names;
+  final Map<String, String> names, avatars;
   final Map<String, int?> progress;
   final Set<String> blocked;
 
   Widget _tile(BuildContext context, Task t) => _TaskTile(
     task: t,
     owner: names[t.assigneeId],
+    ownerAvatar: avatars[t.assigneeId],
     progress: progress[t.id],
     blocked: blocked.contains(t.id),
-    onTap: () => context.go('/w/$id/tugas?t=${t.id}'),
+    onTap: () => context.go('/w/$id/tasks?t=${t.id}'),
   );
 
   @override
   Widget build(BuildContext context) => SectionCard(
-    title: 'Tugas berjalan',
+    title: tr('Tugas berjalan', 'Active tasks'),
     count: open.length,
     action: TextLink(
-      'Buka papan tugas',
-      onTap: () => context.go('/w/$id/tugas'),
+      tr('Buka papan tugas', 'Open task board'),
+      onTap: () => context.go('/w/$id/tasks'),
     ),
     child: open.isEmpty
         ? EmptyNote(
             icon: Icons.check,
             tone: total == 0 ? Tone.neutral : Tone.success,
             title: total == 0
-                ? 'Belum ada tugas di workspace ini'
-                : 'Semua tugas sudah selesai',
+                ? tr(
+                    'Belum ada tugas di workspace ini',
+                    'No tasks in this workspace yet',
+                  )
+                : tr('Semua tugas sudah selesai', 'All tasks completed'),
             body: total == 0
-                ? 'Buat tugas pertama dari papan tugas supaya pembagian kerja jelas.'
-                : 'Buat tugas baru kalau ada langkah berikutnya.',
+                ? tr(
+                    'Buat tugas pertama dari papan tugas supaya pembagian kerja jelas.',
+                    'Create your first task on the board so responsibilities are clear.',
+                  )
+                : tr(
+                    'Buat tugas baru kalau ada langkah berikutnya.',
+                    'Create a new task for the next step.',
+                  ),
             action: Btn(
-              'Buat tugas',
-              onPressed: () => context.go('/w/$id/tugas'),
+              tr('Buat tugas', 'Create task'),
+              icon: Icons.add,
+              onPressed: () => context.go('/w/$id/tasks'),
             ),
           )
         : LayoutBuilder(
@@ -338,12 +439,13 @@ class _TaskTile extends StatefulWidget {
   const _TaskTile({
     required this.task,
     required this.owner,
+    this.ownerAvatar,
     required this.progress,
     required this.blocked,
     required this.onTap,
   });
   final Task task;
-  final String? owner;
+  final String? owner, ownerAvatar;
   final int? progress;
   final bool blocked;
   final VoidCallback onTap;
@@ -368,7 +470,7 @@ class _TaskTileState extends State<_TaskTile> {
       child: Semantics(
         button: true,
         label:
-            '${t.title}. ${owner ?? 'Belum ada pemilik'}. ${t.status.label}. $due. ${widget.progress == null ? 'Belum ada check-in' : 'Progres $pct persen'}.${widget.blocked ? ' Ada hambatan.' : ''}',
+            '${t.title}. ${owner ?? tr('Belum ada pemilik', 'Unassigned')}. ${t.status.label}. $due. ${widget.progress == null ? tr('Belum ada progress', 'No progress yet') : tr('Progres $pct persen', '$pct percent progress')}.${widget.blocked ? tr(' Ada masalah.', ' Has problem.') : ''}',
         excludeSemantics: true,
         onTap: widget.onTap,
         child: FocusableActionDetector(
@@ -393,7 +495,7 @@ class _TaskTileState extends State<_TaskTile> {
                 color: bg,
                 borderRadius: BorderRadius.circular(S.rMd + 2),
                 boxShadow: _focus
-                    ? const [
+                    ? [
                         BoxShadow(color: C.surface, spreadRadius: 2),
                         BoxShadow(color: C.text, spreadRadius: 4),
                       ]
@@ -407,7 +509,10 @@ class _TaskTileState extends State<_TaskTile> {
                       _TilePill(t.status.label),
                       if (widget.blocked) ...[
                         const SizedBox(width: S.s1),
-                        const _TilePill('Hambatan', icon: Icons.flag_outlined),
+                        _TilePill(
+                          tr('Masalah', 'Problem'),
+                          icon: Icons.flag_outlined,
+                        ),
                       ],
                       const Spacer(),
                       Text(
@@ -435,18 +540,20 @@ class _TaskTileState extends State<_TaskTile> {
                   Row(
                     children: [
                       if (owner != null) ...[
-                        Avatar(owner, size: 24),
+                        Avatar(owner, size: 24, url: widget.ownerAvatar),
                         const SizedBox(width: 6),
                       ],
                       Expanded(
                         child: Text(
-                          owner ?? 'Belum ada pemilik',
+                          owner ?? tr('Belum ada pemilik', 'Unassigned'),
                           style: soft,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       Text(
-                        widget.progress == null ? 'Belum check-in' : '$pct%',
+                        widget.progress == null
+                            ? tr('Belum ada progress', 'No progress')
+                            : '$pct%',
                         style: T.smallStrong.copyWith(color: Colors.white),
                       ),
                     ],
@@ -517,11 +624,13 @@ class _WeekRoadmap extends StatelessWidget {
   final List<Task> tasks;
   final Map<String, String> names;
 
-  static const _days = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+  static const _daysId = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+  static const _daysEn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   static const _rowHeight = 40.0;
 
   @override
   Widget build(BuildContext context) {
+    final days = L10n.isEn ? _daysEn : _daysId;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final monday = today.subtract(Duration(days: today.weekday - 1));
@@ -550,7 +659,7 @@ class _WeekRoadmap extends StatelessWidget {
                   meta: hhmm(s.startsAt),
                   bg: ScheduleColors.of(s.color).meta,
                   fg: Colors.white,
-                  path: '/w/$id/kalender',
+                  path: '/w/$id/calendar',
                   at: s.startsAt,
                 ),
             for (final t in tasks)
@@ -566,21 +675,21 @@ class _WeekRoadmap extends StatelessWidget {
                     fg: names[t.assigneeId] == null
                         ? C.text
                         : tintFor(names[t.assigneeId]!).title,
-                    path: '/w/$id/tugas?t=${t.id}',
+                    path: '/w/$id/tasks?t=${t.id}',
                     at: t.dueAt!,
                   ),
           ]
           ..sort((a, b) => a.at.compareTo(b.at));
 
     final action = TextLink(
-      'Buka kalender',
-      onTap: () => context.go('/w/$id/kalender'),
+      tr('Buka kalender', 'Open calendar'),
+      onTap: () => context.go('/w/$id/calendar'),
     );
 
     if (isCompact(context)) {
       final upcoming = schedules.where((s) => s.endsAt.isAfter(now)).take(3);
       return SectionCard(
-        title: 'Minggu ini',
+        title: tr('Minggu ini', 'This week'),
         action: action,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -597,10 +706,13 @@ class _WeekRoadmap extends StatelessWidget {
             ),
             const Divider(height: 1),
             if (upcoming.isEmpty)
-              const EmptyNote(
+              EmptyNote(
                 icon: Icons.event_outlined,
-                title: 'Belum ada jadwal mendatang',
-                body: 'Atur rapat kelompok dari kalender.',
+                title: tr('Belum ada jadwal mendatang', 'No upcoming events'),
+                body: tr(
+                  'Atur rapat kelompok dari kalender.',
+                  'Schedule group meetings from the calendar.',
+                ),
               ),
             ...withDividers(upcoming.map(ScheduleRow.new)),
           ],
@@ -618,7 +730,7 @@ class _WeekRoadmap extends StatelessWidget {
     final dayFraction = (now.hour + now.minute / 60) / 24;
 
     return SectionCard(
-      title: 'Linimasa minggu ini',
+      title: tr('Linimasa minggu ini', 'This week\'s timeline'),
       action: action,
       child: LayoutBuilder(
         builder: (context, box) {
@@ -643,7 +755,7 @@ class _WeekRoadmap extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              _days[i],
+                              days[i],
                               style: T.small.copyWith(
                                 fontSize: 12,
                                 color: i == todayCol
@@ -668,7 +780,7 @@ class _WeekRoadmap extends StatelessWidget {
                       width: w,
                       top: 0,
                       bottom: 0,
-                      child: const ColoredBox(color: C.accentSubtle),
+                      child: ColoredBox(color: C.accentSubtle),
                     ),
                     for (var i = 1; i < 7; i++)
                       Positioned(
@@ -758,12 +870,20 @@ class _WeekRoadmap extends StatelessWidget {
 
 /// Progres kelompok dan siapa memegang apa, tanpa perlu bertanya di grup chat.
 class _Workload extends StatelessWidget {
-  const _Workload({required this.members, required this.tasks});
+  const _Workload({
+    required this.workspaceId,
+    required this.members,
+    required this.tasks,
+    this.avatars = const {},
+  });
+  final String workspaceId;
   final List<Member> members;
   final List<Task> tasks;
+  final Map<String, String> avatars;
 
   @override
   Widget build(BuildContext context) {
+    final onlinePresence = AppScope.of(context).onlinePresence;
     final done = tasks.where((t) => t.status == TaskStatus.completed).length;
     final doing = tasks.where((t) => t.status == TaskStatus.inProgress).length;
     final late = tasks
@@ -778,7 +898,9 @@ class _Workload extends StatelessWidget {
     final rows = [
       for (final m in members)
         (
+          userId: m.userId,
           name: m.displayName,
+          avatarUrl: avatars[m.userId] ?? m.avatarUrl,
           active: tasks
               .where(
                 (t) =>
@@ -803,8 +925,10 @@ class _Workload extends StatelessWidget {
       (m, r) => r.active + r.done > m ? r.active + r.done : m,
     );
     return SectionCard(
-      title: 'Progres kelompok',
-      action: late > 0 ? Chip2('$late terlambat', tone: Tone.danger) : null,
+      title: tr('Progres kelompok', 'Group progress'),
+      action: late > 0
+          ? Chip2(tr('$late terlambat', '$late overdue'), tone: Tone.danger)
+          : null,
       child: Padding(
         padding: const EdgeInsets.all(S.s4 + 4),
         child: Column(
@@ -816,7 +940,13 @@ class _Workload extends StatelessWidget {
               children: [
                 Text('$pct%', style: T.display.copyWith(fontSize: 34)),
                 const SizedBox(width: S.s2),
-                Text('$done dari ${tasks.length} selesai', style: T.small),
+                Text(
+                  tr(
+                    '$done dari ${tasks.length} selesai',
+                    '$done of ${tasks.length} done',
+                  ),
+                  style: T.small,
+                ),
               ],
             ),
             const SizedBox(height: S.s3),
@@ -830,13 +960,21 @@ class _Workload extends StatelessWidget {
             const SizedBox(height: S.s2),
             for (final r in rows)
               Semantics(
-                label: '${r.name}, ${r.active} aktif, ${r.done} selesai',
+                label: tr(
+                  '${r.name}, ${r.active} aktif, ${r.done} selesai',
+                  '${r.name}, ${r.active} active, ${r.done} done',
+                ),
                 excludeSemantics: true,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 5),
                   child: Row(
                     children: [
-                      Avatar(r.name, size: 26),
+                      Avatar(
+                        r.name,
+                        size: 26,
+                        url: r.avatarUrl,
+                        online: onlinePresence.isOnline(workspaceId, r.userId),
+                      ),
                       const SizedBox(width: S.s2),
                       SizedBox(
                         width: 56,
@@ -859,7 +997,7 @@ class _Workload extends StatelessWidget {
                       SizedBox(
                         width: 48,
                         child: Text(
-                          '${r.active} aktif',
+                          tr('${r.active} aktif', '${r.active} active'),
                           style: T.small.copyWith(fontSize: 12),
                           textAlign: TextAlign.right,
                         ),
@@ -871,7 +1009,10 @@ class _Workload extends StatelessWidget {
             if (unassigned > 0) ...[
               const SizedBox(height: S.s1),
               Text(
-                '$unassigned tugas belum punya pemilik',
+                tr(
+                  '$unassigned tugas belum punya pemilik',
+                  '$unassigned unassigned tasks',
+                ),
                 style: T.smallStrong.copyWith(color: C.warning),
               ),
             ],
@@ -892,24 +1033,24 @@ class _LoadBar extends StatelessWidget {
     child: SizedBox(
       height: 6,
       child: active + done == 0
-          ? const ColoredBox(color: C.selected)
+          ? ColoredBox(color: C.selected)
           : Row(
               children: [
                 if (done > 0)
                   Expanded(
                     flex: done,
-                    child: const ColoredBox(
+                    child: ColoredBox(
                       color: C.success,
-                      child: SizedBox.expand(),
+                      child: const SizedBox.expand(),
                     ),
                   ),
                 if (done > 0 && active > 0) const SizedBox(width: 2),
                 if (active > 0)
                   Expanded(
                     flex: active,
-                    child: const ColoredBox(
+                    child: ColoredBox(
                       color: C.primary,
-                      child: SizedBox.expand(),
+                      child: const SizedBox.expand(),
                     ),
                   ),
               ],
@@ -930,20 +1071,29 @@ class _GoogleBanner extends StatelessWidget {
       children: [
         Text(
           fileCount > 0
-              ? 'File kelompok butuh akses'
-              : 'Hubungkan Google untuk file kelompok',
+              ? tr('File kelompok butuh akses', 'Group files need access')
+              : tr(
+                  'Hubungkan Google untuk file kelompok',
+                  'Connect Google for group files',
+                ),
           style: T.bodyStrong,
         ),
         Text(
           fileCount > 0
-              ? 'Hubungkan akun Google untuk membuka $fileCount file kelompok. Tugas tetap bisa dipakai.'
-              : 'Docs, Sheets, dan Slides kelompok bisa dibuka dari sini. Tugas tetap bisa dipakai tanpa ini.',
+              ? tr(
+                  'Hubungkan akun Google untuk membuka $fileCount file kelompok. Tugas tetap bisa dipakai.',
+                  'Connect your Google account to open $fileCount group files. Tasks still work without this.',
+                )
+              : tr(
+                  'Docs, Sheets, dan Slides kelompok bisa dibuka dari sini. Tugas tetap bisa dipakai tanpa ini.',
+                  'Group Docs, Sheets, and Slides open right here. Tasks still work without this.',
+                ),
           style: T.small,
         ),
       ],
     );
     final btn = Btn(
-      'Hubungkan Google',
+      tr('Hubungkan Google', 'Connect Google'),
       onPressed: () async {
         await connectGoogle(context);
         reload();
@@ -963,7 +1113,7 @@ class _GoogleBanner extends StatelessWidget {
             )
           : Row(
               children: [
-                const Icon(Icons.insert_drive_file_outlined, color: C.warning),
+                Icon(Icons.insert_drive_file_outlined, color: C.warning),
                 const SizedBox(width: S.s3),
                 Expanded(child: text),
                 const SizedBox(width: S.s3),
@@ -988,17 +1138,24 @@ class _FilesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SectionCard(
-    title: 'File kelompok',
+    title: tr('File kelompok', 'Group files'),
     count: files.isEmpty ? null : files.length,
-    action: TextLink('Kelola file', onTap: () => context.go('/w/$id/file')),
+    action: TextLink(
+      tr('Kelola file', 'Manage files'),
+      onTap: () => context.go('/w/$id/files'),
+    ),
     child: files.isEmpty
         ? EmptyNote(
             icon: Icons.insert_drive_file_outlined,
-            title: 'Belum ada file Google',
-            body: 'Tautkan Docs, Sheets, atau Slides yang dipakai kelompok.',
+            title: tr('Belum ada file Google', 'No Google files yet'),
+            body: tr(
+              'Tautkan Docs, Sheets, Slides, Forms, atau Keep yang dipakai kelompok.',
+              'Link Docs, Sheets, Slides, Forms, or Keep used by your group.',
+            ),
             action: Btn(
-              'Tambah file',
-              onPressed: () => context.go('/w/$id/file'),
+              tr('Tambah file', 'Add file'),
+              icon: Icons.add,
+              onPressed: () => context.go('/w/$id/files'),
             ),
           )
         : Column(
@@ -1014,11 +1171,7 @@ class _FilesCard extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          const Icon(
-                            Icons.insert_drive_file_outlined,
-                            size: 20,
-                            color: C.icon,
-                          ),
+                          GoogleFileLogo(type: f.type, size: 24),
                           const SizedBox(width: S.s3),
                           Expanded(
                             child: Column(
@@ -1034,12 +1187,14 @@ class _FilesCard extends StatelessWidget {
                             ),
                           ),
                           if (!google)
-                            const Chip2('Butuh akses', tone: Tone.warning),
+                            Chip2(
+                              tr('Butuh akses', 'Needs access'),
+                              tone: Tone.warning,
+                            ),
                           if (f.webViewUrl.isNotEmpty)
                             TextLink(
-                              'Buka di Google',
-                              onTap: () =>
-                                  web.window.open(f.webViewUrl, '_blank'),
+                              tr('Buka di Google', 'Open in Google'),
+                              onTap: () => openExternalTab(f.webViewUrl),
                             ),
                         ],
                       ),

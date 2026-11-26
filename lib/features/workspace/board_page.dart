@@ -62,9 +62,12 @@ class _BoardPageState extends State<BoardPage> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      final scope = AppScope.of(context);
       _load();
-      _sub = AppScope.of(context).realtime.watch(widget.id).listen((e) {
+      _sub = scope.realtime.watch(widget.id).listen((e) {
         if (e.type.startsWith('task.') || e.type == RealtimeEvent.reconnected) {
+          invalidateWorkspaceCache(widget.id);
+          scope.home.scheduleRefresh();
           _load();
         }
       });
@@ -136,8 +139,16 @@ class _BoardPageState extends State<BoardPage> {
     final run = ++_progressRun;
     final tasks = _tasks;
     final next = <String, int?>{};
+    final pending = <Task>[];
+    for (final t in tasks) {
+      if (t.status == TaskStatus.completed) {
+        next[t.id] = 100;
+      } else {
+        pending.add(t);
+      }
+    }
     await Future.wait(
-      tasks.map((t) async {
+      pending.map((t) async {
         try {
           final list = await _api.checkins(widget.id, t.id);
           if (list.isEmpty) {
@@ -164,14 +175,18 @@ class _BoardPageState extends State<BoardPage> {
     final match = _tasks.where((x) => x.id == t);
     if (match.isEmpty) return;
     _openedFromLink = t;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _open(match.first));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _open(match.first);
+    });
   }
 
   Future<void> _open(Task t) async {
     await showTaskPanel(context, workspace: _w!, members: _members, task: t);
     if (!mounted) return;
     _openedFromLink = null;
-    if (widget.openTaskId != null) context.go('/w/${widget.id}/tugas');
+    if (widget.openTaskId != null) context.go('/w/${widget.id}/tasks');
+    invalidateWorkspaceCache(widget.id);
+    AppScope.of(context).home.refresh().ignore();
     await _load();
   }
 
@@ -186,36 +201,71 @@ class _BoardPageState extends State<BoardPage> {
     final home = AppScope.of(context).home;
     try {
       final saved = await _api.updateTask(widget.id, t, status: to);
+      if (to == TaskStatus.completed &&
+          _w?.isOwner == true &&
+          _blocked.contains(t.id)) {
+        try {
+          final blockers = await _api.blockers(widget.id);
+          for (final b in blockers.where(
+            (c) => c.taskId == t.id && c.isOpenBlocker,
+          )) {
+            await _api.updateBlocker(widget.id, b.id, status: 'resolved');
+          }
+        } on ApiError {
+          // Status tugas tetap tersimpan walau resolusi blocker gagal.
+        }
+      }
       if (!mounted) return;
+      invalidateWorkspaceCache(widget.id);
       setState(
         () => _tasks = [for (final x in _tasks) x.id == saved.id ? saved : x],
       );
+      _remember();
+      if (to == TaskStatus.completed && _blocked.contains(t.id)) {
+        await _load();
+      }
       home.refresh().ignore();
     } on ApiError catch (e) {
       if (!mounted) return;
       if (e.isVersionConflict) {
         toast(
           context,
-          '"${t.title}" baru diubah anggota lain. Papan dimuat ulang.',
+          tr(
+            '"${t.title}" baru diubah anggota lain. Papan dimuat ulang.',
+            '"${t.title}" was just updated by someone else. Board reloaded.',
+          ),
         );
         await _load();
       } else {
         setState(() => _tasks = before);
-        toast(context, 'Gagal memindahkan tugas. ${errorText(e)}');
+        toast(
+          context,
+          tr(
+            'Gagal memindahkan tugas. ${errorText(e)}',
+            'Failed to move task. ${errorText(e)}',
+          ),
+        );
       }
     }
   }
 
   Future<void> _newTask([TaskStatus s = TaskStatus.notStarted]) async {
     final home = AppScope.of(context).home;
+    final w = _w;
     final t = await showTaskForm(
       context,
       workspaceId: widget.id,
       members: _members,
+      ownerId: w == null ? null : resolveWorkspaceOwnerId(w, _members),
       status: s,
     );
     if (t != null && mounted) {
-      setState(() => _tasks = [..._tasks, t]);
+      invalidateWorkspaceCache(widget.id);
+      setState(() {
+        _tasks = [..._tasks, t];
+        _progress[t.id] = null;
+      });
+      _remember();
       home.refresh().ignore();
     }
   }
@@ -241,21 +291,34 @@ class _BoardPageState extends State<BoardPage> {
             ? Icons.lock_outline
             : Icons.cloud_off_outlined,
         title: e is ApiError && e.isForbidden
-            ? 'Kamu bukan anggota workspace ini'
-            : 'Gagal memuat papan',
+            ? tr(
+                'Kamu bukan anggota workspace ini',
+                'You are not a member of this workspace',
+              )
+            : tr('Gagal memuat papan', 'Failed to load board'),
         body: errorText(e),
-        action: Btn('Coba lagi', onPressed: _load),
+        action: Btn(tr('Coba lagi', 'Try again'), onPressed: _load),
       );
     }
-    final me = AppScope.of(context).session.user?.id;
+    final session = AppScope.of(context).session;
+    final me = session.user?.id;
+    final myAvatar = session.user?.avatarUrl ?? '';
     final compact = isCompact(context);
     final names = {for (final m in _members) m.userId: m.displayName};
+    final avatars = {
+      for (final m in _members) m.userId: m.avatarUrl,
+      if (me != null && myAvatar.isNotEmpty) me: myAvatar,
+    };
     final vis = _visible;
 
     final filters = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: SegmentedTabs(
-        labels: const ['Semua', 'Tugasku', 'Ada hambatan'],
+        labels: [
+          tr('Semua', 'All'),
+          tr('Tugasku', 'My tasks'),
+          tr('Masalah', 'Problem'),
+        ],
         counts: [
           _tasks.length,
           _tasks.where((t) => t.assigneeId == me).length,
@@ -274,6 +337,7 @@ class _BoardPageState extends State<BoardPage> {
       tasks: vis.where((t) => t.status == s).toList()
         ..sort((a, b) => a.position - b.position),
       names: names,
+      avatars: avatars,
       blockers: _blockerText,
       progress: _progress,
       onOpen: _open,
@@ -283,8 +347,9 @@ class _BoardPageState extends State<BoardPage> {
 
     final emptyBoard = _tasks.isEmpty;
     final newTask = Btn(
-      'Tugas baru',
+      tr('Tugas baru', 'New task'),
       kind: BtnKind.primary,
+      icon: Icons.add,
       expand: compact,
       onPressed: _newTask,
     );
@@ -310,11 +375,15 @@ class _BoardPageState extends State<BoardPage> {
         : emptyBoard
         ? StateView(
             icon: Icons.check,
-            title: 'Belum ada tugas',
-            body: 'Pecah pekerjaan kelompok jadi tugas kecil, lalu beri pemilik dan deadline.',
+            title: tr('Belum ada tugas', 'No tasks yet'),
+            body: tr(
+              'Pecah pekerjaan kelompok jadi tugas kecil, lalu beri pemilik dan deadline.',
+              'Break group work into small tasks with owners and deadlines.',
+            ),
             action: Btn(
-              'Buat tugas',
+              tr('Buat tugas', 'Create task'),
               kind: BtnKind.primary,
+              icon: Icons.add,
               onPressed: _newTask,
             ),
           )
@@ -324,13 +393,19 @@ class _BoardPageState extends State<BoardPage> {
                 ? Icons.person_outline
                 : Icons.flag_outlined,
             title: _filter == _Filter.mine
-                ? 'Belum ada tugas atas namamu'
-                : 'Tidak ada hambatan terbuka',
+                ? tr('Belum ada tugas atas namamu', 'No tasks assigned to you')
+                : tr('Tidak ada masalah terbuka', 'No open problems'),
             body: _filter == _Filter.mine
-                ? 'Ambil tugas yang belum punya pemilik dari tampilan Semua.'
-                : 'Hambatan yang dilaporkan lewat check-in akan muncul di sini.',
+                ? tr(
+                    'Ambil tugas yang belum punya pemilik dari tampilan Semua.',
+                    'Claim an unassigned task from the All view.',
+                  )
+                : tr(
+                    'Masalah atau butuh bantuan yang dilaporkan lewat progress akan muncul di sini.',
+                    'Problems or help requests reported in task updates will appear here.',
+                  ),
             action: Btn(
-              'Lihat semua tugas',
+              tr('Lihat semua tugas', 'View all tasks'),
               onPressed: () => setState(() => _filter = _Filter.all),
             ),
           )
@@ -390,6 +465,7 @@ class _Column extends StatelessWidget {
     required this.status,
     required this.tasks,
     required this.names,
+    required this.avatars,
     required this.blockers,
     required this.progress,
     required this.onOpen,
@@ -398,7 +474,7 @@ class _Column extends StatelessWidget {
   });
   final TaskStatus status;
   final List<Task> tasks;
-  final Map<String, String> names, blockers;
+  final Map<String, String> names, avatars, blockers;
   final Map<String, int?> progress;
   final void Function(Task) onOpen, onDrop;
   final VoidCallback? onAdd;
@@ -417,7 +493,7 @@ class _Column extends StatelessWidget {
             border: Border.all(color: C.border),
           ),
           child: Text(
-            'Belum ada tugas di kolom ini.',
+            tr('Belum ada tugas di kolom ini.', 'No tasks in this column yet.'),
             style: T.small,
             textAlign: TextAlign.center,
           ),
@@ -428,6 +504,7 @@ class _Column extends StatelessWidget {
           child: _DraggableCard(
             task: t,
             owner: names[t.assigneeId],
+            ownerAvatar: avatars[t.assigneeId],
             blocker: blockers[t.id],
             progressLoaded: progress.containsKey(t.id),
             progress: progress[t.id],
@@ -474,7 +551,10 @@ class _Column extends StatelessWidget {
                   if (canAdd)
                     IconBtn(
                       Icons.add,
-                      label: 'Tambah tugas di ${status.label}',
+                      label: tr(
+                        'Tambah tugas di ${status.label}',
+                        'Add task in ${status.label}',
+                      ),
                       onTap: onAdd!,
                     ),
                 ],
@@ -495,13 +575,14 @@ class _DraggableCard extends StatelessWidget {
   const _DraggableCard({
     required this.task,
     this.owner,
+    this.ownerAvatar,
     this.blocker,
     required this.progressLoaded,
     this.progress,
     required this.onOpen,
   });
   final Task task;
-  final String? owner, blocker;
+  final String? owner, ownerAvatar, blocker;
   final bool progressLoaded;
   final int? progress;
   final VoidCallback onOpen;
@@ -511,6 +592,7 @@ class _DraggableCard extends StatelessWidget {
     final card = _Card(
       task: task,
       owner: owner,
+      ownerAvatar: ownerAvatar,
       blocker: blocker,
       progressLoaded: progressLoaded,
       progress: progress,
@@ -541,6 +623,7 @@ class _DraggableCard extends StatelessWidget {
                 child: _Card(
                   task: task,
                   owner: owner,
+                  ownerAvatar: ownerAvatar,
                   blocker: blocker,
                   progressLoaded: progressLoaded,
                   progress: progress,
@@ -561,13 +644,14 @@ class _Card extends StatefulWidget {
   const _Card({
     required this.task,
     this.owner,
+    this.ownerAvatar,
     this.blocker,
     required this.progressLoaded,
     this.progress,
     required this.onOpen,
   });
   final Task task;
-  final String? owner, blocker;
+  final String? owner, ownerAvatar, blocker;
   final bool progressLoaded;
   final int? progress;
   final VoidCallback onOpen;
@@ -593,17 +677,17 @@ class _CardState extends State<_Card> {
     final known = done || widget.progressLoaded;
     final noCheckin = !done && known && widget.progress == null;
     final progressText = !known
-        ? 'Memuat progres'
+        ? tr('Memuat progres', 'Loading progress')
         : noCheckin
-        ? 'Belum ada check-in'
-        : 'Progres $percent persen';
+        ? tr('Belum ada progress', 'No progress yet')
+        : tr('Progres $percent persen', '$percent percent progress');
     final barColor = done
         ? C.success
         : (widget.blocker != null ? C.warning : C.primary);
     return Semantics(
       button: true,
       label:
-          '${t.title}. ${owner ?? 'Belum ada pemilik'}. $label. $progressText.${widget.blocker != null ? ' Hambatan: ${widget.blocker}.' : ''}',
+          '${t.title}. ${owner ?? tr('Belum ada pemilik', 'Unassigned')}. $label. $progressText.${widget.blocker != null ? tr(' Masalah: ${widget.blocker}.', ' Problem: ${widget.blocker}.') : ''}',
       excludeSemantics: true,
       onTap: widget.onOpen,
       child: FocusableActionDetector(
@@ -629,7 +713,7 @@ class _CardState extends State<_Card> {
               border: Border.all(color: _focus ? C.text : C.border),
               // Ring fokus memakai shadow agar isi kartu tidak bergeser 1px.
               boxShadow: _focus
-                  ? const [BoxShadow(color: C.text, spreadRadius: 1)]
+                  ? [BoxShadow(color: C.text, spreadRadius: 1)]
                   : (_hover ? E.raised : const <BoxShadow>[]),
             ),
             child: Column(
@@ -649,8 +733,8 @@ class _CardState extends State<_Card> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Padding(
-                        padding: EdgeInsets.only(top: 2),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
                         child: Icon(
                           Icons.flag_outlined,
                           size: 14,
@@ -682,8 +766,10 @@ class _CardState extends State<_Card> {
                     const SizedBox(width: S.s2),
                     Text(
                       !known
-                          ? 'Memuat'
-                          : (noCheckin ? 'Belum check-in' : '$percent%'),
+                          ? tr('Memuat', 'Loading')
+                          : (noCheckin
+                                ? tr('Belum ada progress', 'No progress')
+                                : '$percent%'),
                       style: noCheckin || !known
                           ? T.small.copyWith(fontSize: 12)
                           : T.smallStrong.copyWith(fontSize: 12),
@@ -694,19 +780,19 @@ class _CardState extends State<_Card> {
                 Row(
                   children: [
                     if (owner != null) ...[
-                      Avatar(owner, size: 22),
+                      Avatar(owner, size: 22, url: widget.ownerAvatar),
                       const SizedBox(width: 6),
                     ],
                     Expanded(
                       child: Text(
-                        owner ?? 'Belum ada pemilik',
+                        owner ?? tr('Belum ada pemilik', 'Unassigned'),
                         style: T.small,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     const SizedBox(width: S.s1),
                     Chip2(
-                      done ? 'Selesai' : label,
+                      done ? tr('Selesai', 'Done') : label,
                       tone: done ? Tone.success : tone,
                     ),
                   ],

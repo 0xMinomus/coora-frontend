@@ -4,10 +4,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/scope.dart';
 import '../../app/theme.dart';
+import '../../core/api.dart';
 import '../../core/demo_api.dart';
 import '../../core/models.dart';
+import '../../core/page_cache.dart';
 import '../../core/session.dart';
+import '../../core/web_media.dart';
+import '../../core/web_push.dart';
 import '../../shared/blocks.dart';
+import '../../shared/image_crop_dialog.dart';
 import '../../shared/ui.dart';
 import '../workspace/dialogs.dart';
 
@@ -21,36 +26,51 @@ class AccountPage extends StatefulWidget {
 class _AccountPageState extends State<AccountPage> {
   static const _kNotifDeadline = 'coora.pref.notif_deadline';
   static const _kNotifBlocker = 'coora.pref.notif_blocker';
-  static const _kNotifChat = 'coora.pref.notif_chat';
+  static const _kPushEndpoint = 'coora.push.endpoint';
 
   final _form = GlobalKey<FormState>();
   late final TextEditingController _name;
-  bool _saving = false, _googleBusy = false;
-  bool? _google;
-  bool _notifDeadline = true, _notifBlocker = true, _notifChat = false;
+  late final TextEditingController _username;
+  bool _saving = false, _googleBusy = false, _photoBusy = false;
+  bool _pushBusy = false, _pushSupported = false, _pushEnabled = false;
+  bool _pushTestBusy = false;
+  String _pushPermission = 'default';
+  GoogleOAuthStatus? _googleStatus;
+  bool _notifDeadline = true, _notifBlocker = true;
 
   @override
   void initState() {
     super.initState();
-    _name = TextEditingController(
-      text: AppScope.of(context).session.user?.displayName,
-    )..addListener(() => setState(() {}));
+    final u = AppScope.of(context).session.user;
+    _name = TextEditingController(text: u?.displayName);
+    _username = TextEditingController(
+      text: (u?.username.isNotEmpty ?? false)
+          ? u!.username
+          : suggestUsername(u?.email ?? '', u?.displayName ?? ''),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _loadGoogle();
       _loadPrefs();
+      _loadPushState();
     });
   }
 
   @override
   void dispose() {
     _name.dispose();
+    _username.dispose();
     super.dispose();
   }
 
-  bool get _nameChanged {
-    final current = AppScope.of(context).session.user?.displayName ?? '';
-    final next = _name.text.trim();
-    return next.isNotEmpty && next != current;
+  bool get _profileChanged {
+    final u = AppScope.of(context).session.user;
+    final currentName = u?.displayName ?? '';
+    final currentUsername = u?.username ?? '';
+    final nextName = _name.text.trim();
+    final nextUsername = _username.text.trim().toLowerCase();
+    return (nextName.isNotEmpty && nextName != currentName) ||
+        (nextUsername.isNotEmpty && nextUsername != currentUsername);
   }
 
   Future<void> _loadPrefs() async {
@@ -59,13 +79,158 @@ class _AccountPageState extends State<AccountPage> {
     setState(() {
       _notifDeadline = p.getBool(_kNotifDeadline) ?? true;
       _notifBlocker = p.getBool(_kNotifBlocker) ?? true;
-      _notifChat = p.getBool(_kNotifChat) ?? false;
     });
   }
 
   Future<void> _setPref(String key, bool val) async {
     final p = await SharedPreferences.getInstance();
     await p.setBool(key, val);
+  }
+
+  Future<void> _loadPushState() async {
+    final supported = isWebPushSupported();
+    final perm = webPushPermissionState();
+    final existing = await getExistingPushSubscription();
+    if (existing != null) {
+      final p = await SharedPreferences.getInstance();
+      await p.setString(_kPushEndpoint, existing.endpoint);
+    }
+    if (!mounted) return;
+    setState(() {
+      _pushSupported = supported;
+      _pushPermission = perm;
+      _pushEnabled = existing != null && perm == 'granted';
+    });
+  }
+
+  Future<void> _togglePush(bool enable) async {
+    if (_pushBusy) return;
+    final scope = AppScope.of(context);
+    if (demoMode) {
+      setState(() => _pushEnabled = enable);
+      toast(
+        context,
+        enable
+            ? tr(
+                'Notifikasi push aktif (mode uji).',
+                'Push notifications enabled (demo).',
+              )
+            : tr(
+                'Notifikasi push dimatikan (mode uji).',
+                'Push notifications disabled (demo).',
+              ),
+      );
+      return;
+    }
+    if (!_pushSupported) {
+      toast(
+        context,
+        tr(
+          'Browser atau konteks ini belum mendukung Web Push.',
+          'This browser context does not support Web Push.',
+        ),
+      );
+      return;
+    }
+    setState(() => _pushBusy = true);
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (enable) {
+        final vapidKey = await scope.session.api.pushVapidPublicKey();
+        if (vapidKey.isEmpty) {
+          throw ApiError(
+            503,
+            'push_unconfigured',
+            tr(
+              'Kunci Web Push server belum tersedia.',
+              'Server Web Push key is unavailable.',
+            ),
+          );
+        }
+        final sub = await subscribeWebPush(vapidKey);
+        await scope.session.api.subscribePush(
+          endpoint: sub.endpoint,
+          p256dh: sub.p256dh,
+          auth: sub.auth,
+        );
+        await p.setString(_kPushEndpoint, sub.endpoint);
+        if (mounted) {
+          setState(() {
+            _pushEnabled = true;
+            _pushPermission = webPushPermissionState();
+          });
+          toast(
+            context,
+            tr(
+              'Notifikasi taskbar OS diaktifkan untuk perangkat ini.',
+              'OS taskbar notifications enabled for this device.',
+            ),
+          );
+        }
+      } else {
+        final ep = await unsubscribeWebPush();
+        final saved = (ep ?? p.getString(_kPushEndpoint) ?? '').trim();
+        if (saved.isNotEmpty) {
+          await scope.session.api.unsubscribePush(saved);
+        }
+        await p.remove(_kPushEndpoint);
+        if (mounted) {
+          setState(() {
+            _pushEnabled = false;
+            _pushPermission = webPushPermissionState();
+          });
+          toast(
+            context,
+            tr(
+              'Notifikasi taskbar OS dimatikan untuk perangkat ini.',
+              'OS taskbar notifications disabled for this device.',
+            ),
+          );
+        }
+      }
+    } on StateError catch (e) {
+      if (mounted) {
+        setState(() => _pushPermission = webPushPermissionState());
+        toast(
+          context,
+          e.message.startsWith('push_permission_')
+              ? tr(
+                  'Izin notifikasi browser ditolak. Aktifkan di pengaturan situs browser.',
+                  'Browser notification permission denied. Enable it in browser site settings.',
+                )
+              : tr(
+                  'Gagal mengaktifkan Web Push di browser ini.',
+                  'Could not enable Web Push in this browser.',
+                ),
+        );
+      }
+    } catch (e) {
+      if (mounted) toast(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _pushBusy = false);
+    }
+  }
+
+  Future<void> _sendTestPush() async {
+    if (_pushTestBusy) return;
+    final api = AppScope.of(context).session.api;
+    setState(() => _pushTestBusy = true);
+    try {
+      await api.testPush();
+      if (mounted) {
+        toast(
+          context,
+          tr(
+            'Notifikasi uji dikirim ke perangkat ini.',
+            'Test notification sent to this device.',
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) toast(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _pushTestBusy = false);
+    }
   }
 
   Future<void> _resetDemo({required bool empty}) async {
@@ -77,7 +242,9 @@ class _AccountPageState extends State<AccountPage> {
     if (mounted) {
       toast(
         context,
-        empty ? 'Data uji dikosongkan.' : 'Data uji dikembalikan.',
+        empty
+            ? tr('Data uji dikosongkan.', 'Demo data cleared.')
+            : tr('Data uji dikembalikan.', 'Demo data restored.'),
       );
       context.go('/');
     }
@@ -85,20 +252,143 @@ class _AccountPageState extends State<AccountPage> {
 
   Future<void> _loadGoogle() async {
     try {
-      final g = await AppScope.of(context).session.api.googleConnected();
-      if (mounted) setState(() => _google = g);
+      final st = await AppScope.of(context).session.api.googleStatus();
+      if (mounted) setState(() => _googleStatus = st);
     } catch (_) {
-      if (mounted) setState(() => _google = false);
+      if (mounted) {
+        setState(() => _googleStatus = const GoogleOAuthStatus(connected: false));
+      }
     }
+  }
+
+  Future<void> _pickPhoto() async {
+    if (_photoBusy) return;
+    final scope = AppScope.of(context);
+    final session = scope.session;
+    setState(() => _photoBusy = true);
+    try {
+      final raw = await pickRawImageData();
+      if (raw == null || !mounted) return;
+      final cropped = await showImageCropDialog(
+        context,
+        image: raw,
+        circular: true,
+        outputSize: 256,
+        quality: 0.84,
+      );
+      if (cropped == null || !mounted) return;
+      await session.updateAvatar(cropped);
+      scope.home.refresh().ignore();
+      if (mounted) {
+        toast(
+          context,
+          tr('Foto profil diperbarui.', 'Profile photo updated.'),
+        );
+      }
+    } catch (e) {
+      if (mounted) toast(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _photoBusy = false);
+    }
+  }
+
+  Future<void> _removePhoto() async {
+    if (_photoBusy) return;
+    final scope = AppScope.of(context);
+    setState(() => _photoBusy = true);
+    try {
+      await scope.session.updateAvatar('');
+      scope.home.refresh().ignore();
+      if (mounted) {
+        toast(context, tr('Foto profil dihapus.', 'Profile photo removed.'));
+      }
+    } catch (e) {
+      if (mounted) toast(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _photoBusy = false);
+    }
+  }
+
+  Future<bool> _isUsernameUsedByMember(
+    AppScope scope,
+    String myId,
+    String candidate,
+  ) async {
+    final collected = <Member>[];
+    final workspaces = scope.home.data?.workspaces ?? const <WorkspaceSummary>[];
+    final missingIds = <String>[];
+    for (final w in workspaces) {
+      final cached = pageCache['frame-${w.id}'];
+      if (cached is (Workspace, List<Member>)) {
+        collected.addAll(cached.$2);
+      } else {
+        missingIds.add(w.id);
+      }
+    }
+    if (isUsernameTakenByOther(candidate, myUserId: myId, members: collected)) {
+      return true;
+    }
+    if (missingIds.isNotEmpty) {
+      final fetched = await Future.wait([
+        for (final id in missingIds.take(10))
+          scope.session.api.members(id).catchError((_) => const <Member>[]),
+      ]);
+      for (final list in fetched) {
+        if (isUsernameTakenByOther(candidate, myUserId: myId, members: list)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    final session = AppScope.of(context).session;
+    final scope = AppScope.of(context);
+    final session = scope.session;
+    final u = session.user;
+    final nextUsername = _username.text.trim().toLowerCase();
+    final currentUsername = u?.username.trim().toLowerCase() ?? '';
+    final usernameChanged =
+        nextUsername.isNotEmpty && nextUsername != currentUsername;
+
+    if (usernameChanged && session.usernameCooldownLeft != null) {
+      final wait = formatUsernameCooldown(session.usernameCooldownLeft!);
+      toast(
+        context,
+        tr(
+          'Username hanya bisa diubah lagi dalam $wait.',
+          'Username can only be changed again in $wait.',
+        ),
+      );
+      return;
+    }
+
     setState(() => _saving = true);
     try {
-      await session.rename(_name.text.trim());
-      if (mounted) toast(context, 'Nama diperbarui.');
+      if (usernameChanged && u != null) {
+        final taken = await _isUsernameUsedByMember(scope, u.id, nextUsername);
+        if (!mounted) return;
+        if (taken) {
+          setState(() => _saving = false);
+          toast(
+            context,
+            tr(
+              'Username @$nextUsername sudah dipakai pengguna lain.',
+              'Username @$nextUsername is already taken.',
+            ),
+          );
+          return;
+        }
+      }
+      await session.completeProfile(
+        displayName: _name.text,
+        username: usernameChanged || currentUsername.isEmpty
+            ? nextUsername
+            : currentUsername,
+      );
+      scope.home.refresh().ignore();
+      if (mounted) toast(context, tr('Profil diperbarui.', 'Profile updated.'));
     } catch (e) {
       if (mounted) toast(context, errorText(e));
     }
@@ -107,9 +397,10 @@ class _AccountPageState extends State<AccountPage> {
 
   Future<void> _toggleGoogle() async {
     final api = AppScope.of(context).session.api;
+    final connected = _googleStatus?.connected == true;
     setState(() => _googleBusy = true);
     try {
-      if (_google == true) {
+      if (connected) {
         await api.disconnectGoogle();
       } else {
         await connectGoogle(context);
@@ -121,11 +412,148 @@ class _AccountPageState extends State<AccountPage> {
     if (mounted) setState(() => _googleBusy = false);
   }
 
-  void _signOut() {
+  Future<void> _signOut() async {
     final scope = AppScope.of(context);
-    scope.voice.leave();
+    if (scope.voice.inCall) {
+      await scope.voice.leave();
+    }
+    try {
+      final endpoint = await unsubscribeWebPush();
+      final p = await SharedPreferences.getInstance();
+      final saved = (endpoint ?? p.getString(_kPushEndpoint) ?? '').trim();
+      if (saved.isNotEmpty && !demoMode) {
+        await scope.session.api.unsubscribePush(saved);
+      }
+      await p.remove(_kPushEndpoint);
+    } catch (_) {
+      // Tetap lanjutkan proses logout walau cleanup push gagal.
+    }
     scope.home.clear();
-    scope.session.signOut();
+    scope.mentions.clear();
+    scope.onlinePresence.clear();
+    scope.voicePresence.clear();
+    await scope.session.signOut();
+  }
+
+  Future<void> _deleteAccount() async {
+    final scope = AppScope.of(context);
+    final email = (scope.session.user?.email ?? '').trim();
+    final requireEmail =
+        email.isNotEmpty && !email.endsWith('@$usernameDomain');
+    final typed = TextEditingController();
+    final confirmKeyword = tr('HAPUS', 'DELETE');
+    bool matches(String raw) {
+      if (requireEmail) {
+        return raw.trim().toLowerCase() == email.toLowerCase();
+      }
+      final v = raw.trim().toUpperCase();
+      return v == 'DELETE' || v == 'HAPUS';
+    }
+
+    final ok = await showCooraDialog<bool>(
+      context,
+      title: tr('Hapus akun permanen?', 'Delete account permanently?'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              tr(
+                'Akun, sesi login, dan tautan Google Workspace milikmu akan dihapus permanen. Jika kamu menjadi Owner suatu workspace, pastikan kepemilikan sudah dipindahkan atau workspace sudah dihapus lebih dulu.',
+                'Your account, login session, and Google Workspace connection will be permanently deleted. If you own any workspaces, transfer ownership or delete them first.',
+              ),
+              style: T.body,
+            ),
+            const SizedBox(height: S.s4),
+            FieldLabel(
+              requireEmail
+                  ? tr(
+                      'Ketik "$email" untuk konfirmasi',
+                      'Type "$email" to confirm',
+                    )
+                  : tr(
+                      'Ketik "HAPUS" untuk konfirmasi',
+                      'Type "$confirmKeyword" to confirm',
+                    ),
+            ),
+            TextField(
+              controller: typed,
+              style: T.body,
+              autocorrect: false,
+              enableSuggestions: false,
+              onChanged: (_) => set(() {}),
+            ),
+            if (matches(typed.text)) ...[
+              const SizedBox(height: S.s2),
+              Text(
+                tr(
+                  'Konfirmasi cocok. Tombol hapus sekarang aktif.',
+                  'Confirmation matches. Delete button is now enabled.',
+                ),
+                style: T.smallStrong.copyWith(color: C.success),
+              ),
+            ],
+            const SizedBox(height: S.s5),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Btn(
+                  tr('Batal', 'Cancel'),
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                ),
+                const SizedBox(width: S.s2),
+                Btn(
+                  tr('Hapus permanen', 'Delete permanently'),
+                  kind: BtnKind.danger,
+                  onPressed: matches(typed.text)
+                      ? () => Navigator.of(ctx).pop(true)
+                      : null,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    Future<void>.delayed(const Duration(milliseconds: 300), typed.dispose);
+    if (ok != true || !mounted) return;
+    try {
+      try {
+        final endpoint = await unsubscribeWebPush();
+        final p = await SharedPreferences.getInstance();
+        final saved = (endpoint ?? p.getString(_kPushEndpoint) ?? '').trim();
+        if (saved.isNotEmpty && !demoMode) {
+          await scope.session.api.unsubscribePush(saved);
+        }
+      } catch (_) {}
+      if (scope.voice.inCall) {
+        await scope.voice.leave();
+      }
+      await scope.session.deleteAccount(confirmEmail: email);
+      scope.home.clear();
+      scope.mentions.clear();
+      scope.onlinePresence.clear();
+      scope.voicePresence.clear();
+      if (mounted) {
+        toast(context, tr('Akun berhasil dihapus.', 'Account deleted.'));
+        context.go('/login');
+      }
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      if (e.status == 404 || e.status == 405) {
+        toast(
+          context,
+          tr(
+            'Hapus akun belum aktif di server backend (DELETE /api/v1/auth/me belum tersedia).',
+            'Account deletion is not active on the backend server yet (DELETE /api/v1/auth/me unavailable).',
+          ),
+        );
+      } else {
+        toast(context, errorText(e));
+      }
+    } catch (e) {
+      if (mounted) toast(context, errorText(e));
+    }
   }
 
   Widget _switch({
@@ -159,106 +587,259 @@ class _AccountPageState extends State<AccountPage> {
 
   @override
   Widget build(BuildContext context) {
-    final u = AppScope.of(context).session.user;
-    final handle = accountHandle(u?.email ?? '');
-    return SingleChildScrollView(
-      padding: pagePadding(context),
-      child: Align(
-        alignment: Alignment.topLeft,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Semantics(
-                header: true,
-                child: Text('Pengaturan', style: T.title),
-              ),
-              const SizedBox(height: S.s2),
-              Text(
-                'Atur profil, tampilan, dan pemberitahuan untuk akunmu.',
-                style: T.body.copyWith(color: C.textSecondary, fontSize: 16),
-              ),
-              const SizedBox(height: S.s5),
-              SectionCard(
-                title: 'Profil',
-                child: Padding(
-                  padding: const EdgeInsets.all(S.s4 + 4),
-                  child: Form(
-                    key: _form,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
+    final session = AppScope.of(context).session;
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final u = session.user;
+        final handle = u?.handle ?? accountHandle(u?.email ?? '');
+        final cooldown = session.usernameCooldownLeft;
+        final usernameLocked = cooldown != null;
+        final nextChangeAt = session.usernameChangedAt?.add(kUsernameCooldown);
+        return SingleChildScrollView(
+          padding: pagePadding(context),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 920),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(tr('Pengaturan', 'Settings'), style: T.title),
+                  ),
+                  const SizedBox(height: S.s2),
+                  Text(
+                    tr(
+                      'Atur profil, tampilan, dan pemberitahuan untuk akunmu.',
+                      'Manage your profile, appearance, and notifications.',
+                    ),
+                    style: T.body.copyWith(color: C.textSecondary, fontSize: 16),
+                  ),
+                  const SizedBox(height: S.s5),
+                  SectionCard(
+                    title: tr('Profil', 'Profile'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(S.s4 + 4),
+                      child: Form(
+                        key: _form,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Avatar(u?.displayName ?? '', size: 48),
-                            const SizedBox(width: S.s3),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    u?.displayName ?? '',
-                                    style: T.section,
-                                    overflow: TextOverflow.ellipsis,
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Avatar(
+                                  u?.displayName ?? '',
+                                  size: 56,
+                                  url: u?.avatarUrl,
+                                  online: session.isSignedIn,
+                                ),
+                                const SizedBox(width: S.s3),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        u?.displayName ?? '',
+                                        style: T.section,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      Wrap(
+                                        spacing: S.s2,
+                                        runSpacing: 2,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(handle, style: T.small),
+                                          OnlineStatusText(
+                                            online: session.isSignedIn,
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: S.s2),
+                                      Wrap(
+                                        spacing: S.s2,
+                                        runSpacing: S.s2,
+                                        children: [
+                                          Btn(
+                                            (u?.avatarUrl.trim().isNotEmpty ??
+                                                    false)
+                                                ? tr(
+                                                    'Ganti foto',
+                                                    'Change photo',
+                                                  )
+                                                : tr(
+                                                    'Upload foto',
+                                                    'Upload photo',
+                                                  ),
+                                            icon: Icons.photo_camera_outlined,
+                                            busy: _photoBusy,
+                                            onPressed:
+                                                _photoBusy ? null : _pickPhoto,
+                                          ),
+                                          Btn(
+                                            tr('Hapus foto', 'Remove photo'),
+                                            kind: BtnKind.danger,
+                                            icon: Icons.delete_outline,
+                                            onPressed: (!_photoBusy &&
+                                                    (u?.avatarUrl
+                                                            .trim()
+                                                            .isNotEmpty ??
+                                                        false))
+                                                ? _removePhoto
+                                                : null,
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
-                                  Text(handle, style: T.small),
-                                ],
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: S.s4),
+                            FieldLabel(tr('Nama tampilan', 'Display name')),
+                            TextFormField(
+                              controller: _name,
+                              style: T.body,
+                              maxLength: 60,
+                              decoration: const InputDecoration(counterText: ''),
+                              validator: (v) => (v ?? '').trim().isEmpty
+                                  ? tr('Nama wajib diisi.', 'Name is required.')
+                                  : null,
+                            ),
+                            const SizedBox(height: S.s4),
+                            const FieldLabel('Username'),
+                            TextFormField(
+                              controller: _username,
+                              enabled: !usernameLocked,
+                              style: T.body,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              maxLength: 20,
+                              decoration: InputDecoration(
+                                prefixText: '@',
+                                hintText: tr('contoh: anggra.k', 'e.g. anggra.k'),
+                                counterText: '',
+                              ),
+                              validator: validateUsername,
+                            ),
+                            const SizedBox(height: S.s2),
+                            Text(
+                              usernameLocked
+                                  ? tr(
+                                      'Username terkunci (${formatUsernameCooldown(cooldown)} lagi${nextChangeAt != null ? ', bisa diubah ${longDate(nextChangeAt)}' : ''}). Nama tampilan tetap bisa diubah.',
+                                      'Username locked (${formatUsernameCooldown(cooldown)} remaining${nextChangeAt != null ? ', available ${longDate(nextChangeAt)}' : ''}). Display name can still be edited.',
+                                    )
+                                  : tr(
+                                      'Username unik per pengguna dan hanya bisa diubah 7 hari sekali.',
+                                      'Usernames are unique and can be changed once every 7 days.',
+                                    ),
+                              style: T.small,
+                            ),
+                            const SizedBox(height: S.s3),
+                            _info(
+                              tr('Zona waktu', 'Time zone'),
+                              DateTime.now().timeZoneName,
+                            ),
+                            const SizedBox(height: S.s3),
+                            ListenableBuilder(
+                              listenable: Listenable.merge([_name, _username]),
+                              builder: (context, _) => Align(
+                                alignment: Alignment.centerRight,
+                                child: Btn(
+                                  tr('Simpan perubahan', 'Save changes'),
+                                  kind: BtnKind.primary,
+                                  busy: _saving,
+                                  onPressed: _profileChanged ? _save : null,
+                                ),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: S.s4),
-                        const FieldLabel('Nama tampilan'),
-                        TextFormField(
-                          controller: _name,
-                          style: T.body,
-                          maxLength: 60,
-                          decoration: const InputDecoration(counterText: ''),
-                          validator: (v) => (v ?? '').trim().isEmpty
-                              ? 'Nama wajib diisi.'
-                              : null,
-                        ),
-                        const SizedBox(height: S.s3),
-                        _info('Username', handle),
-                        _info('Zona waktu', DateTime.now().timeZoneName),
-                        const SizedBox(height: S.s3),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: Btn(
-                            'Simpan perubahan',
-                            kind: BtnKind.primary,
-                            busy: _saving,
-                            onPressed: _nameChanged ? _save : null,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
               const SizedBox(height: S.s4),
               SectionCard(
-                title: 'Tampilan',
+                title: tr('Tampilan', 'Appearance'),
                 child: Column(
                   children: [
                     ValueListenableBuilder(
                       valueListenable: Prefs.reduceMotion,
                       builder: (context, v, _) => _switch(
-                        title: 'Kurangi animasi',
-                        body: 'Matikan gerakan transisi dan efek masuk di seluruh aplikasi.',
+                        title: tr('Kurangi animasi', 'Reduce motion'),
+                        body: tr(
+                          'Matikan gerakan transisi dan efek masuk di seluruh aplikasi.',
+                          'Turn off transition animations and entrance effects across the app.',
+                        ),
                         value: v,
                         onChanged: Prefs.setReduceMotion,
                       ),
                     ),
                     const Divider(height: 1),
                     ValueListenableBuilder(
-                      valueListenable: Prefs.sidebarHidden,
+                      valueListenable: Prefs.darkMode,
                       builder: (context, v, _) => _switch(
-                        title: 'Ringkas sidebar',
-                        body: 'Tampilkan menu kiri sebagai ikon saja di layar lebar.',
+                        title: tr('Mode gelap', 'Dark mode'),
+                        body: tr(
+                          'Gunakan tampilan gelap untuk seluruh ruang kerja.',
+                          'Use dark appearance across the entire workspace.',
+                        ),
                         value: v,
-                        onChanged: Prefs.setSidebarHidden,
+                        onChanged: Prefs.setDarkMode,
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    ValueListenableBuilder<String>(
+                      valueListenable: Prefs.language,
+                      builder: (context, lang, _) => Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: S.s4 + 4,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    tr('Bahasa', 'Language'),
+                                    style: T.bodyStrong,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    tr(
+                                      'Pilih bahasa antarmuka aplikasi.',
+                                      'Choose the app interface language.',
+                                    ),
+                                    style: T.small,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: S.s3),
+                            Wrap(
+                              spacing: S.s2,
+                              runSpacing: S.s2,
+                              children: [
+                                ChoicePill(
+                                  label: 'English',
+                                  selected: lang == 'en',
+                                  onTap: () => Prefs.setLanguage('en'),
+                                ),
+                                ChoicePill(
+                                  label: 'Bahasa Indonesia',
+                                  selected: lang == 'id',
+                                  onTap: () => Prefs.setLanguage('id'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -266,13 +847,15 @@ class _AccountPageState extends State<AccountPage> {
               ),
               const SizedBox(height: S.s4),
               SectionCard(
-                title: 'Notifikasi',
+                title: tr('Notifikasi', 'Notifications'),
                 child: Column(
                   children: [
                     _switch(
-                      title: 'Pengingat tenggat',
-                      body:
-                          'Untuk tugas yang kamu pegang, sebelum jatuh tempo.',
+                      title: tr('Pengingat tenggat', 'Deadline reminders'),
+                      body: tr(
+                        'Untuk tugas yang kamu pegang, sebelum jatuh tempo.',
+                        'For tasks assigned to you, before the deadline.',
+                      ),
                       value: _notifDeadline,
                       onChanged: (v) {
                         setState(() => _notifDeadline = v);
@@ -281,8 +864,11 @@ class _AccountPageState extends State<AccountPage> {
                     ),
                     const Divider(height: 1),
                     _switch(
-                      title: 'Check-in dan hambatan',
-                      body: 'Saat anggota menandai hambatan di tugas yang kamu koordinasi.',
+                      title: tr('Progress dan masalah', 'Progress and problems'),
+                      body: tr(
+                        'Saat anggota menandai masalah di tugas yang kamu koordinasi.',
+                        'When a member flags a problem in a task you coordinate.',
+                      ),
                       value: _notifBlocker,
                       onChanged: (v) {
                         setState(() => _notifBlocker = v);
@@ -290,61 +876,226 @@ class _AccountPageState extends State<AccountPage> {
                       },
                     ),
                     const Divider(height: 1),
-                    _switch(
-                      title: 'Pesan chat baru',
-                      body: 'Ringkasan pesan yang belum dibaca.',
-                      value: _notifChat,
-                      onChanged: (v) {
-                        setState(() => _notifChat = v);
-                        _setPref(_kNotifChat, v);
-                      },
+                    ValueListenableBuilder<bool>(
+                      valueListenable: Prefs.notifChat,
+                      builder: (context, notifChat, _) => _switch(
+                        title: tr('Pesan chat baru', 'New chat messages'),
+                        body: tr(
+                          'Tampilkan notifikasi saat ada pesan baru di chat lain.',
+                          'Show alerts when new messages arrive in another chat.',
+                        ),
+                        value: notifChat,
+                        onChanged: Prefs.setNotifChat,
+                      ),
                     ),
+                    const Divider(height: 1),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: Prefs.notifSound,
+                      builder: (context, notifSound, _) => Column(
+                        children: [
+                          _switch(
+                            title: tr('Suara notifikasi', 'Notification sound'),
+                            body: tr(
+                              'Putar bunyi ringan saat notifikasi baru masuk.',
+                              'Play a short chime when a new notification arrives.',
+                            ),
+                            value: notifSound,
+                            onChanged: (v) {
+                              Prefs.setNotifSound(v);
+                              if (v) playNotificationSound(force: true);
+                            },
+                          ),
+                          if (notifSound)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                S.s4 + 4,
+                                0,
+                                S.s4 + 4,
+                                S.s3,
+                              ),
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: Btn(
+                                  tr('Tes suara', 'Test sound'),
+                                  icon: Icons.volume_up_outlined,
+                                  onPressed: () =>
+                                      playNotificationSound(force: true),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: S.s4 + 4,
+                      ),
+                      title: Text(
+                        tr('Notifikasi taskbar OS (Web Push)', 'OS taskbar notifications (Web Push)'),
+                        style: T.bodyStrong,
+                      ),
+                      subtitle: Text(
+                        !_pushSupported && !demoMode
+                            ? tr(
+                                'Belum didukung oleh browser atau mode non-HTTPS ini.',
+                                'Not supported in this browser or non-HTTPS context.',
+                              )
+                            : (_pushPermission == 'denied'
+                                  ? tr(
+                                      'Izin notifikasi diblokir di pengaturan browser.',
+                                      'Notification permission is blocked in browser settings.',
+                                    )
+                                  : tr(
+                                      'Terima notifikasi chat, tugas, dan rapat langsung di taskbar saat tab Coora di latar belakang.',
+                                      'Receive chat, task, and schedule alerts directly on your OS taskbar when Coora is in the background.',
+                                    )),
+                        style: T.small,
+                      ),
+                      value: _pushEnabled,
+                      onChanged: (_pushBusy || (!_pushSupported && !demoMode))
+                          ? null
+                          : _togglePush,
+                    ),
+                    if (_pushEnabled && !demoMode) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          S.s4 + 4,
+                          0,
+                          S.s4 + 4,
+                          S.s3,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Btn(
+                            tr('Kirim notifikasi uji', 'Send test notification'),
+                            icon: Icons.notifications_active_outlined,
+                            busy: _pushTestBusy,
+                            onPressed: _pushTestBusy ? null : _sendTestPush,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
               if (!demoMode) ...[
                 const SizedBox(height: S.s4),
-                SectionCard(
-                  title: 'Google Drive',
-                  child: Padding(
-                    padding: const EdgeInsets.all(S.s4 + 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _google == null
-                                ? 'Memeriksa koneksi...'
-                                : _google!
-                                ? 'Terhubung untuk file kelompok.'
-                                : 'Opsional, hanya untuk Docs, Sheets, dan Slides.',
-                            style: T.body.copyWith(color: C.textSecondary),
-                          ),
+                Builder(
+                  builder: (context) {
+                    final st = _googleStatus;
+                    final connected = st?.connected == true;
+                    final userEmail = u?.email.trim() ?? '';
+                    final fallbackEmail =
+                        (userEmail.isNotEmpty &&
+                            !userEmail.endsWith('@$usernameDomain'))
+                        ? userEmail
+                        : '';
+                    final connectedEmail = (st?.googleEmail ?? '').isNotEmpty
+                        ? st!.googleEmail
+                        : fallbackEmail;
+                    return SectionCard(
+                      title: 'Google Workspace',
+                      child: Padding(
+                        padding: const EdgeInsets.all(S.s4 + 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (st == null)
+                                    Text(
+                                      tr(
+                                        'Memeriksa koneksi...',
+                                        'Checking connection...',
+                                      ),
+                                      style: T.body.copyWith(
+                                        color: C.textSecondary,
+                                      ),
+                                    )
+                                  else if (connected) ...[
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: C.success,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            tr(
+                                              'Terhubung untuk file kelompok.',
+                                              'Connected for group files.',
+                                            ),
+                                            style: T.bodyStrong,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    if (connectedEmail.isNotEmpty) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        tr(
+                                          'Akun terhubung: $connectedEmail',
+                                          'Connected account: $connectedEmail',
+                                        ),
+                                        style: T.small.copyWith(
+                                          color: C.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ] else
+                                    Text(
+                                      tr(
+                                        'Opsional, untuk Google Docs, Sheets, Slides, Forms, dan Keep.',
+                                        'Optional, for Google Docs, Sheets, Slides, Forms, and Keep.',
+                                      ),
+                                      style: T.body.copyWith(
+                                        color: C.textSecondary,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: S.s3),
+                            Btn(
+                              connected
+                                  ? tr('Putuskan', 'Disconnect')
+                                  : tr('Hubungkan', 'Connect'),
+                              kind: connected
+                                  ? BtnKind.danger
+                                  : BtnKind.secondary,
+                              busy: _googleBusy,
+                              onPressed: st == null ? null : _toggleGoogle,
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: S.s3),
-                        Btn(
-                          _google == true ? 'Putuskan' : 'Hubungkan',
-                          kind: _google == true
-                              ? BtnKind.danger
-                              : BtnKind.secondary,
-                          busy: _googleBusy,
-                          onPressed: _google == null ? null : _toggleGoogle,
-                        ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 ),
               ],
               if (demoMode) ...[
                 const SizedBox(height: S.s4),
                 SectionCard(
-                  title: 'Mode uji lokal',
+                  title: tr('Mode uji lokal', 'Local demo mode'),
                   child: Padding(
                     padding: const EdgeInsets.all(S.s4 + 4),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Coba tampilan saat data masih kosong, atau kembalikan data contoh.',
+                          tr(
+                            'Coba tampilan saat data masih kosong, atau kembalikan data contoh.',
+                            'Try the empty state view or restore sample data.',
+                          ),
                           style: T.body.copyWith(color: C.textSecondary),
                         ),
                         const SizedBox(height: S.s3),
@@ -353,11 +1104,11 @@ class _AccountPageState extends State<AccountPage> {
                           runSpacing: S.s2,
                           children: [
                             Btn(
-                              'Kosongkan data uji',
+                              tr('Kosongkan data uji', 'Clear demo data'),
                               onPressed: () => _resetDemo(empty: true),
                             ),
                             Btn(
-                              'Reset ke data contoh',
+                              tr('Reset ke data contoh', 'Reset to sample data'),
                               onPressed: () => _resetDemo(empty: false),
                             ),
                           ],
@@ -369,20 +1120,23 @@ class _AccountPageState extends State<AccountPage> {
               ],
               const SizedBox(height: S.s4),
               SectionCard(
-                title: 'Akun',
+                title: tr('Akun', 'Account'),
                 child: Padding(
                   padding: const EdgeInsets.all(S.s4 + 4),
                   child: Row(
                     children: [
                       Expanded(
                         child: Text(
-                          'Keluar dari Coora di perangkat ini. Data workspace tetap tersimpan.',
+                          tr(
+                            'Keluar dari Coora di perangkat ini. Data workspace tetap tersimpan.',
+                            'Sign out of Coora on this device. Workspace data remains saved.',
+                          ),
                           style: T.body.copyWith(color: C.textSecondary),
                         ),
                       ),
                       const SizedBox(width: S.s3),
                       Btn(
-                        'Keluar',
+                        tr('Keluar', 'Sign out'),
                         kind: BtnKind.danger,
                         icon: Icons.logout,
                         onPressed: _signOut,
@@ -391,10 +1145,37 @@ class _AccountPageState extends State<AccountPage> {
                   ),
                 ),
               ),
+              const SizedBox(height: S.s4),
+              Panel(
+                color: C.dangerBg,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(tr('Hapus akun', 'Delete account'), style: T.heading),
+                    const SizedBox(height: S.s2),
+                    Text(
+                      tr(
+                        'Hapus akun Coora beserta preferensi lokalmu secara permanen. Pindahkan peran Owner atau hapus workspace yang kamu buat sebelum menghapus akun.',
+                        'Permanently delete your Coora account and local preferences. Transfer ownership or delete workspaces you own first.',
+                      ),
+                      style: T.body.copyWith(color: C.textSecondary),
+                    ),
+                    const SizedBox(height: S.s3),
+                    Btn(
+                      tr('Hapus akun', 'Delete account'),
+                      kind: BtnKind.danger,
+                      icon: Icons.delete_outline,
+                      onPressed: _deleteAccount,
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
       ),
+    );
+      },
     );
   }
 }

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'demo_api.dart';
+import 'i18n.dart';
 import 'models.dart';
 import 'page_cache.dart';
 
@@ -12,16 +13,24 @@ const demoMode = bool.fromEnvironment('COORA_DEMO');
 
 /// Sesi login, satu-satunya pemilik token.
 class Session extends ChangeNotifier {
-  Session(this._prefs) {
-    api = demoMode
-        ? DemoApi(_prefs)
-        : HttpApi(token: () => _access, onRefresh: _refresh);
+  Session(this._prefs, {CooraApi? api}) {
+    this.api =
+        api ??
+        (demoMode
+            ? DemoApi(_prefs)
+            : HttpApi(token: () => _access, onRefresh: _refresh));
   }
 
   static const _kAccess = 'coora.access';
   static const _kRefresh = 'coora.refresh';
   static const _kUser = 'coora.user';
   static const _kInvite = 'coora.pending_invite';
+  static const _kUsernamePrefix = 'coora.username.';
+  static const _kAvatarPrefix = 'coora.avatar.';
+  static const _kAvatarRemovedPrefix = 'coora.avatar_removed.';
+  static const _kUsernameChangedPrefix = 'coora.username_changed_at.';
+  static const _kProfileDonePrefix = 'coora.profile_done.';
+  static const _kNeedsProfilePrefix = 'coora.needs_profile.';
 
   final SharedPreferences _prefs;
   late final CooraApi api;
@@ -34,6 +43,14 @@ class Session extends ChangeNotifier {
 
   bool get isSignedIn => user != null;
 
+  bool get needsProfileSetup {
+    final u = user;
+    if (u == null || demoMode) return false;
+    if (u.username.trim().isNotEmpty) return false;
+    if (_prefs.getBool('$_kProfileDonePrefix${u.id}') ?? false) return false;
+    return _prefs.getBool('$_kNeedsProfilePrefix${u.id}') ?? false;
+  }
+
   String? get pendingInvite => _prefs.getString(_kInvite);
   Future<void> setPendingInvite(String? token) async {
     if (token == null) {
@@ -43,15 +60,91 @@ class Session extends ChangeNotifier {
     }
   }
 
-  static Future<Session> load() async {
-    final s = Session(await SharedPreferences.getInstance());
+  static bool _isHttpUrl(String v) =>
+      v.startsWith('https://') || v.startsWith('http://');
+
+  DateTime? get usernameChangedAt {
+    final u = user;
+    if (u == null) return null;
+    if (u.usernameChangedAt != null) return u.usernameChangedAt;
+    final raw = _prefs.getString('$_kUsernameChangedPrefix${u.id}');
+    if (raw == null || raw.isEmpty) return null;
+    return DateTime.tryParse(raw)?.toLocal();
+  }
+
+  Duration? get usernameCooldownLeft =>
+      usernameCooldownRemaining(usernameChangedAt);
+
+  User _hydrate(User u) {
+    var out = u;
+    if (out.username.trim().isEmpty) {
+      final saved = _prefs.getString('$_kUsernamePrefix${out.id}') ?? '';
+      if (saved.trim().isNotEmpty) {
+        out = out.copyWith(username: saved.trim());
+      }
+    }
+    final removedAvatar =
+        _prefs.getBool('$_kAvatarRemovedPrefix${out.id}') ?? false;
+    if (removedAvatar) {
+      out = out.copyWith(avatarUrl: '');
+    } else {
+      final savedAvatar = _prefs.getString('$_kAvatarPrefix${out.id}') ?? '';
+      if (savedAvatar.trim().isNotEmpty) {
+        out = out.copyWith(avatarUrl: savedAvatar.trim());
+      }
+    }
+    if (out.usernameChangedAt == null) {
+      final rawChanged =
+          _prefs.getString('$_kUsernameChangedPrefix${out.id}') ?? '';
+      final parsed = rawChanged.isEmpty ? null : DateTime.tryParse(rawChanged);
+      if (parsed != null) {
+        out = out.copyWith(usernameChangedAt: parsed.toLocal());
+      }
+    }
+    return out;
+  }
+
+  static Future<Session> load({CooraApi? api}) async {
+    final s = Session(await SharedPreferences.getInstance(), api: api);
     s._access = s._prefs.getString(_kAccess);
     s._refreshToken = s._prefs.getString(_kRefresh);
+    if (!demoMode &&
+        (s._access == 'demo-access' || s._refreshToken == 'demo-refresh')) {
+      await s._prefs.remove(_kAccess);
+      await s._prefs.remove(_kRefresh);
+      await s._prefs.remove(_kUser);
+      s._access = null;
+      s._refreshToken = null;
+      return s;
+    }
     final raw = s._prefs.getString(_kUser);
     if (raw != null && s._access != null) {
-      s.user = User.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      try {
+        s.user = s._hydrate(
+          User.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map)),
+        );
+      } on Object {
+        await s._prefs.remove(_kAccess);
+        await s._prefs.remove(_kRefresh);
+        await s._prefs.remove(_kUser);
+        s._access = null;
+        s._refreshToken = null;
+      }
     }
     return s;
+  }
+
+  Future<void> refreshProfile() async {
+    if (!isSignedIn || demoMode) return;
+    try {
+      final fresh = _hydrate(await api.me());
+      if (!isSignedIn) return;
+      user = fresh;
+      await _prefs.setString(_kUser, jsonEncode(fresh.toJson()));
+      notifyListeners();
+    } on Object {
+      // Tetap gunakan profil cache bila sedang offline; error 401 ditangani HttpApi.
+    }
   }
 
   String? get accessToken => _access;
@@ -61,27 +154,173 @@ class Session extends ChangeNotifier {
   static String emailFor(String username) =>
       '${username.trim().toLowerCase()}@$usernameDomain';
 
+  Future<void> signInWithCode(String code, {String? codeVerifier}) async =>
+      _store(
+        await api.exchange(code, codeVerifier: codeVerifier),
+        checkNewUser: true,
+      );
+
   Future<void> signIn(String username, String password) async =>
       _store(await api.login(emailFor(username), password));
 
   Future<void> signUp(String username, String password, String name) async =>
-      _store(await api.register(emailFor(username), password, name));
+      _store(
+        await api.register(emailFor(username), password, name),
+        checkNewUser: true,
+      );
 
   Future<void> rename(String name) async {
-    final u = await api.updateMe(displayName: name);
+    final u = _hydrate(await api.updateMe(displayName: name));
     user = u;
+    pageCache.clear();
     await _prefs.setString(_kUser, jsonEncode(u.toJson()));
     notifyListeners();
   }
 
-  Future<void> _store(AuthResult r) async {
+  /// Memperbarui foto profil user; mengembalikan `true` bila tersimpan di server,
+  /// atau `false` bila disimpan lokal karena server hanya menerima URL `http(s)`.
+  Future<bool> updateAvatar(String avatarUrl) async {
+    final uid = user?.id;
+    final clean = avatarUrl.trim();
+    final currentName = user?.displayName;
+    final safeName = (currentName != null && currentName.trim().isNotEmpty)
+        ? currentName
+        : null;
+
+    if (clean.isEmpty) {
+      if (uid != null) {
+        await _prefs.remove('$_kAvatarPrefix$uid');
+        await _prefs.setBool('$_kAvatarRemovedPrefix$uid', true);
+      }
+      var synced = true;
+      try {
+        final u = await api.updateMe(displayName: safeName, avatarUrl: '');
+        user = _hydrate(u.copyWith(avatarUrl: ''));
+      } on ApiError catch (e) {
+        if (e.status != 400 || user == null) rethrow;
+        synced = false;
+        user = user!.copyWith(avatarUrl: '');
+      }
+      if (user != null) {
+        await _prefs.setString(_kUser, jsonEncode(user!.toJson()));
+      }
+      pageCache.clear();
+      notifyListeners();
+      return synced;
+    }
+
+    if (uid != null) {
+      await _prefs.remove('$_kAvatarRemovedPrefix$uid');
+    }
+
+    if (_isHttpUrl(clean)) {
+      final u = await api.updateMe(displayName: safeName, avatarUrl: clean);
+      if (uid != null) await _prefs.remove('$_kAvatarPrefix$uid');
+      user = _hydrate(
+        u.avatarUrl.trim().isEmpty ? u.copyWith(avatarUrl: clean) : u,
+      );
+      await _prefs.setString(_kUser, jsonEncode(user!.toJson()));
+      pageCache.clear();
+      notifyListeners();
+      return true;
+    }
+
+    try {
+      final u = await api.updateMe(displayName: safeName, avatarUrl: clean);
+      if (uid != null) await _prefs.remove('$_kAvatarPrefix$uid');
+      user = _hydrate(
+        u.avatarUrl.trim().isEmpty ? u.copyWith(avatarUrl: clean) : u,
+      );
+      await _prefs.setString(_kUser, jsonEncode(user!.toJson()));
+      pageCache.clear();
+      notifyListeners();
+      return true;
+    } on ApiError catch (e) {
+      if (e.status != 400 || uid == null || user == null) rethrow;
+      await _prefs.setString('$_kAvatarPrefix$uid', clean);
+      user = user!.copyWith(avatarUrl: clean);
+      await _prefs.setString(_kUser, jsonEncode(user!.toJson()));
+      pageCache.clear();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> completeProfile({
+    required String displayName,
+    required String username,
+  }) async {
+    final cleanName = displayName.trim();
+    final cleanUsername = username.trim().toLowerCase();
+    final currentUsername = user?.username.trim().toLowerCase() ?? '';
+    if (cleanUsername != currentUsername && currentUsername.isNotEmpty) {
+      final rem = usernameCooldownLeft;
+      if (rem != null) {
+        final wait = formatUsernameCooldown(rem);
+        throw ApiError(
+          429,
+          'username_cooldown',
+          tr(
+            'Username hanya bisa diubah 7 hari sekali. Coba lagi dalam $wait.',
+            'Username can only be changed once every 7 days. Try again in $wait.',
+          ),
+        );
+      }
+    }
+    final updated = await api.updateMe(
+      displayName: cleanName,
+      username: cleanUsername,
+    );
+    final finalUsername = updated.username.trim().isNotEmpty
+        ? updated.username.trim().toLowerCase()
+        : cleanUsername;
+    final changedUsername =
+        finalUsername.isNotEmpty && finalUsername != currentUsername;
+    final nextChangedAt = updated.usernameChangedAt ??
+        (changedUsername ? DateTime.now().toUtc() : usernameChangedAt);
+    if (changedUsername && nextChangedAt != null) {
+      await _prefs.setString(
+        '$_kUsernameChangedPrefix${updated.id}',
+        nextChangedAt.toUtc().toIso8601String(),
+      );
+    }
+    final merged = _hydrate(
+      updated.copyWith(
+        displayName: updated.displayName.trim().isNotEmpty
+            ? updated.displayName
+            : cleanName,
+        username: finalUsername,
+        usernameChangedAt: nextChangedAt,
+      ),
+    );
+    await _prefs.setString('$_kUsernamePrefix${merged.id}', finalUsername);
+    await _prefs.setBool('$_kProfileDonePrefix${merged.id}', true);
+    await _prefs.remove('$_kNeedsProfilePrefix${merged.id}');
+    user = merged;
+    pageCache.clear();
+    await _prefs.setString(_kUser, jsonEncode(merged.toJson()));
+    notifyListeners();
+  }
+
+  Future<void> _store(AuthResult r, {bool checkNewUser = false}) async {
+    final hydrated = _hydrate(r.user);
     _access = r.accessToken;
     _refreshToken = r.refreshToken;
-    user = r.user;
+    user = hydrated;
     expired = false;
+    if (checkNewUser && !demoMode) {
+      final done = _prefs.getBool('$_kProfileDonePrefix${hydrated.id}') ?? false;
+      if (!done &&
+          hydrated.username.trim().isEmpty &&
+          isNewlyCreatedUser(hydrated)) {
+        await _prefs.setBool('$_kNeedsProfilePrefix${hydrated.id}', true);
+      } else {
+        await _prefs.remove('$_kNeedsProfilePrefix${hydrated.id}');
+      }
+    }
     await _prefs.setString(_kAccess, r.accessToken);
     await _prefs.setString(_kRefresh, r.refreshToken);
-    await _prefs.setString(_kUser, jsonEncode(r.user.toJson()));
+    await _prefs.setString(_kUser, jsonEncode(hydrated.toJson()));
     notifyListeners();
   }
 
@@ -117,12 +356,25 @@ class Session extends ChangeNotifier {
     await _clear();
   }
 
+  Future<void> deleteAccount({String? confirmEmail}) async {
+    final email = (confirmEmail ?? user?.email ?? '').trim();
+    await api.deleteAccount(confirmEmail: email.isEmpty ? null : email);
+    final keys = _prefs.getKeys().where((k) => k.startsWith('coora.')).toList();
+    for (final k in keys) {
+      await _prefs.remove(k);
+    }
+    await _clear();
+  }
+
   Future<void> _clear({bool expired = false}) async {
+    final uid = user?.id;
     _access = null;
     _refreshToken = null;
     user = null;
     this.expired = expired;
     pageCache.clear();
+    if (uid != null) await _prefs.remove('$_kNeedsProfilePrefix$uid');
+    await _prefs.remove(_kInvite);
     await _prefs.remove(_kAccess);
     await _prefs.remove(_kRefresh);
     await _prefs.remove(_kUser);

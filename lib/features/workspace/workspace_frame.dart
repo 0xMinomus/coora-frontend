@@ -46,6 +46,8 @@ class WorkspaceFrame extends StatelessWidget {
     required this.id,
     required this.builder,
     this.scroll = true,
+    this.fullBleed = false,
+    this.hideHeaderOnCompact = false,
   });
   final String id;
   final WorkspaceBuilder builder;
@@ -53,13 +55,21 @@ class WorkspaceFrame extends StatelessWidget {
   /// false untuk halaman yang mengisi layar dan mengatur scroll sendiri.
   final bool scroll;
 
+  /// true menyembunyikan header dan padding agar konten memenuhi area kerja.
+  final bool fullBleed;
+
+  /// true menyembunyikan header workspace pada layar sempit agar ruang konten lebih luas.
+  final bool hideHeaderOnCompact;
+
   @override
   Widget build(BuildContext context) {
-    final api = AppScope.of(context).session.api;
+    final scope = AppScope.of(context);
+    final api = scope.session.api;
     return Loader<(Workspace, List<Member>)>(
       key: ValueKey('frame-$id'),
       cacheKey: 'frame-$id',
       load: () async {
+        scope.onlinePresence.fetch(id).then((_) {}, onError: (_) {});
         final w = await api.workspace(id);
         return (w, await api.members(id));
       },
@@ -82,14 +92,22 @@ class WorkspaceFrame extends StatelessWidget {
             ),
           );
         }
+        final hideHead = fullBleed || (hideHeaderOnCompact && compact);
+        final effectivePad = fullBleed
+            ? EdgeInsets.zero
+            : (hideHeaderOnCompact && compact
+                  ? const EdgeInsets.all(S.s2)
+                  : pad);
         return Padding(
-          padding: pad,
+          padding: effectivePad,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              head,
-              SizedBox(height: compact ? S.s3 : S.s5),
-              Expanded(child: body),
+              if (!hideHead) ...[
+                head,
+                SizedBox(height: compact ? S.s3 : S.s5),
+              ],
+              Expanded(key: const ValueKey('frame-body'), child: body),
             ],
           ),
         );

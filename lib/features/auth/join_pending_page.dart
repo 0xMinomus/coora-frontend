@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/ui.dart';
 import 'login_page.dart';
 
 /// Tujuan setelah login bila ada undangan yang tertunda.
@@ -22,7 +23,7 @@ class _JoinPendingPageState extends State<JoinPendingPage> {
   Widget build(BuildContext context) => Scaffold(
     body: Center(
       child: Semantics(
-        label: 'Bergabung ke workspace',
+        label: tr('Bergabung ke workspace', 'Joining workspace'),
         child: const CircularProgressIndicator(strokeWidth: 2),
       ),
     ),

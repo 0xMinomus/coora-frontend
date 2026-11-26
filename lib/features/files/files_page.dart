@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web/web.dart' as web;
 
 import '../../app/scope.dart';
@@ -13,40 +15,97 @@ import '../../core/session.dart';
 import '../../shared/ui.dart';
 import '../workspace/dialogs.dart';
 import '../workspace/workspace_frame.dart';
+import 'file_widgets.dart';
+import 'files_keepalive.dart';
 
-/// F-20: file Google kelompok dengan editor tertanam.
-class FilesPage extends StatelessWidget {
-  const FilesPage({super.key, required this.id});
+/// F-20: file Google Workspace kelompok dengan editor tertanam.
+class FilesPage extends StatefulWidget {
+  const FilesPage({super.key, required this.id, this.active = true});
   final String id;
+  final bool active;
+
+  @override
+  State<FilesPage> createState() => _FilesPageState();
+}
+
+class _FilesPageState extends State<FilesPage> {
+  bool _full = false;
+
+  void _setFull(bool next) {
+    if (_full != next) setState(() => _full = next);
+  }
 
   @override
   Widget build(BuildContext context) => WorkspaceFrame(
-    id: id,
+    id: widget.id,
     scroll: false,
-    builder: (context, w, members, _) => _Files(w: w, members: members),
+    fullBleed: _full,
+    builder: (context, w, members, _) => _Files(
+      w: w,
+      members: members,
+      active: widget.active,
+      full: _full,
+      onFullChanged: _setFull,
+    ),
   );
 }
 
 class _Files extends StatefulWidget {
-  const _Files({required this.w, required this.members});
+  const _Files({
+    required this.w,
+    required this.members,
+    required this.active,
+    required this.full,
+    required this.onFullChanged,
+  });
   final Workspace w;
   final List<Member> members;
+  final bool active;
+  final bool full;
+  final ValueChanged<bool> onFullChanged;
   @override
   State<_Files> createState() => _FilesState();
 }
 
-class _FilesState extends State<_Files> {
-  List<GoogleFile> _files = const [];
+class _FilesState extends State<_Files> with WidgetsBindingObserver {
+  final _embedKeys = <String, GlobalKey>{};
+  final _embedStore = FileEmbedStore();
+  List<GoogleFile> _serverFiles = const [];
+  List<GoogleFile> _localFiles = [];
+  Map<String, String> _renames = {};
+  Set<String> _pinnedIds = {};
   GoogleFile? _open;
-  bool _loading = true, _google = false, _preview = false, _full = false;
+  bool _loading = true, _google = false, _preview = false;
   Object? _error;
   StreamSubscription<RealtimeEvent>? _sub;
 
+  String get _pinPrefKey => 'coora.files.pinned.${widget.w.id}';
+  String get _renamePrefKey => 'coora.files.renames.${widget.w.id}';
+  String get _extraPrefKey => 'coora.files.extra.${widget.w.id}';
+
+  GlobalKey _embedKey(String id) =>
+      _embedKeys.putIfAbsent(id, () => GlobalKey());
+
   CooraApi get _api => AppScope.of(context).session.api;
+
+  List<GoogleFile> get _files {
+    final merged = [
+      for (final f in [..._serverFiles, ..._localFiles])
+        if (_renames.containsKey(f.id) && _renames[f.id]!.trim().isNotEmpty)
+          f.copyWith(title: _renames[f.id]!.trim())
+        else
+          f,
+    ];
+    return sortWorkspaceFiles(merged, _pinnedIds);
+  }
+
+  bool _defaultPreviewFor(GoogleFile f) =>
+      f.type == 'form' && f.previewUrl.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _load();
@@ -60,14 +119,84 @@ class _FilesState extends State<_Files> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_google && mounted) {
+      _load();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
     super.dispose();
   }
 
+  Future<void> _loadLocalPrefs() async {
+    final p = await SharedPreferences.getInstance();
+    final pinned = (p.getStringList(_pinPrefKey) ?? const []).toSet();
+
+    final renamesRaw = p.getString(_renamePrefKey);
+    final renames = <String, String>{};
+    if (renamesRaw != null && renamesRaw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(renamesRaw);
+        if (decoded is Map) {
+          decoded.forEach((k, v) {
+            if (k is String && v is String && v.trim().isNotEmpty) {
+              renames[k] = v.trim();
+            }
+          });
+        }
+      } catch (_) {}
+    }
+
+    final extraRaw = p.getString(_extraPrefKey);
+    final extras = <GoogleFile>[];
+    if (extraRaw != null && extraRaw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(extraRaw);
+        if (decoded is List) {
+          for (final item in decoded.whereType<Map>()) {
+            extras.add(
+              GoogleFile.fromJson({
+                ...Map<String, dynamic>.from(item),
+                'is_local': true,
+              }),
+            );
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+    _pinnedIds = pinned;
+    _renames = renames;
+    _localFiles = extras;
+  }
+
+  Future<void> _savePinned() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList(_pinPrefKey, _pinnedIds.toList());
+  }
+
+  Future<void> _saveRenames() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_renamePrefKey, jsonEncode(_renames));
+  }
+
+  Future<void> _saveLocals() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(
+      _extraPrefKey,
+      jsonEncode([for (final f in _localFiles) f.toJson()]),
+    );
+  }
+
   Future<void> _load() async {
     try {
-      final files = await _api.googleFiles(widget.w.id);
+      await _loadLocalPrefs();
+      final serverFiles = await _api.googleFiles(widget.w.id);
       var google = false;
       try {
         google = await _api.googleConnected();
@@ -76,10 +205,18 @@ class _FilesState extends State<_Files> {
       }
       if (!mounted) return;
       setState(() {
-        _files = files;
+        _serverFiles = serverFiles;
         _google = google;
-        final keep = files.where((f) => f.id == _open?.id);
-        _open = keep.isNotEmpty ? keep.first : files.firstOrNull;
+        final all = _files;
+        final keep = all.where((f) => f.id == _open?.id);
+        _open = keep.isNotEmpty ? keep.first : all.firstOrNull;
+        if (_open != null && keep.isEmpty) {
+          _preview = _defaultPreviewFor(_open!);
+        }
+        _embedStore.syncFiles(all);
+        if (_open != null) {
+          _embedStore.open(_open!, preview: _preview);
+        }
         _loading = false;
         _error = null;
       });
@@ -93,57 +230,204 @@ class _FilesState extends State<_Files> {
     }
   }
 
+  void _selectFile(GoogleFile f) {
+    final nextPreview = _defaultPreviewFor(f);
+    setState(() {
+      _open = f;
+      _preview = nextPreview;
+      _embedStore.open(f, preview: nextPreview);
+    });
+  }
+
   Future<void> _create() async {
-    if (!_google) {
-      await connectGoogle(context);
-      if (mounted) {
-        toast(context, 'Selesaikan izin Google di tab baru, lalu coba lagi.');
-      }
-      await _load();
-      return;
-    }
     final f = await showCooraDialog<GoogleFile>(
       context,
-      title: 'Buat file baru',
-      builder: (_) => _CreateFile(workspaceId: widget.w.id),
+      title: tr('Buat file baru', 'Create new file'),
+      builder: (_) => _CreateFile(
+        workspaceId: widget.w.id,
+        googleConnected: _google || demoMode,
+        onConnectedGoogle: _load,
+      ),
     );
-    if (f != null && mounted) {
-      setState(() => _open = f);
-      await _load();
+    if (f == null || !mounted) return;
+
+    if (f.isLocal) {
+      setState(() {
+        _localFiles.removeWhere((x) => x.id == f.id);
+        _localFiles.insert(0, f);
+      });
+      await _saveLocals();
+      if (!mounted) return;
+      _selectFile(f);
+      _embedStore.syncFiles(_files);
+      if (f.webViewUrl.isNotEmpty &&
+          (f.type == 'keep' ||
+              f.type == 'note' ||
+              (f.type == 'form' && f.webViewUrl.endsWith('/create')))) {
+        openExternalTab(f.webViewUrl);
+      }
+      return;
     }
+
+    if (f.shareError.isNotEmpty) {
+      toast(
+        context,
+        tr(
+          'File dibuat, tapi izin berbagi otomatis gagal. Pastikan aksesnya di Google Workspace atau buka di tab baru.',
+          'File created, but auto-sharing failed. Check access in Google Workspace or open in a new tab.',
+        ),
+      );
+    }
+    _selectFile(f);
+    await _load();
   }
 
   Future<void> _link() async {
-    final f = await showCooraDialog<GoogleFile>(
+    final res = await showCooraDialog<({GoogleFile file, String customTitle})>(
       context,
-      title: 'Tautkan file Google',
+      title: tr('Tautkan file Google', 'Link Google file'),
       builder: (_) => _LinkFile(workspaceId: widget.w.id),
     );
-    if (f != null && mounted) {
-      setState(() => _open = f);
-      await _load();
+    if (res == null || !mounted) return;
+    final f = res.file;
+
+    if (f.isLocal) {
+      setState(() {
+        _localFiles.removeWhere((x) => x.id == f.id);
+        _localFiles.insert(0, f);
+      });
+      await _saveLocals();
+      if (!mounted) return;
+      _selectFile(f);
+      _embedStore.syncFiles(_files);
+      return;
+    }
+
+    final custom = res.customTitle.trim();
+    if (custom.isNotEmpty) {
+      setState(() => _renames[f.id] = custom);
+      await _saveRenames();
+    }
+    if (!mounted) return;
+    _selectFile(custom.isNotEmpty ? f.copyWith(title: custom) : f);
+    await _load();
+  }
+
+  Future<void> _rename(GoogleFile f) async {
+    final c = TextEditingController(text: f.title);
+    final next = await showCooraDialog<String>(
+      context,
+      title: tr('Ubah nama file', 'Rename file'),
+      builder: (ctx) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FieldLabel(tr('Nama file baru', 'New file name')),
+          TextField(
+            controller: c,
+            autofocus: allowAutofocus,
+            style: T.body,
+            maxLength: 100,
+            decoration: const InputDecoration(counterText: ''),
+            onSubmitted: (v) {
+              if (v.trim().isNotEmpty) Navigator.of(ctx).pop(v.trim());
+            },
+          ),
+          const SizedBox(height: S.s4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Btn(
+                tr('Batal', 'Cancel'),
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+              const SizedBox(width: S.s2),
+              Btn(
+                tr('Simpan', 'Save'),
+                kind: BtnKind.primary,
+                onPressed: () {
+                  final trimmed = c.text.trim();
+                  if (trimmed.isNotEmpty) Navigator.of(ctx).pop(trimmed);
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    Future<void>.delayed(const Duration(milliseconds: 300), c.dispose);
+    if (next == null || next.isEmpty || next == f.title || !mounted) return;
+
+    if (f.isLocal) {
+      final idx = _localFiles.indexWhere((x) => x.id == f.id);
+      if (idx >= 0) {
+        setState(() {
+          _localFiles[idx] = _localFiles[idx].copyWith(title: next);
+        });
+        await _saveLocals();
+      }
+    }
+    setState(() {
+      _renames[f.id] = next;
+      if (_open?.id == f.id) {
+        _open = _open!.copyWith(title: next);
+      }
+    });
+    await _saveRenames();
+    if (mounted) {
+      toast(context, tr('Nama file diperbarui.', 'File renamed.'));
     }
   }
 
-  Future<void> _unlink(GoogleFile f) async {
+  Future<void> _togglePin(GoogleFile f) async {
+    final wasPinned = _pinnedIds.contains(f.id);
+    setState(() {
+      if (wasPinned) {
+        _pinnedIds.remove(f.id);
+      } else {
+        _pinnedIds.add(f.id);
+      }
+    });
+    await _savePinned();
+    if (mounted) {
+      toast(
+        context,
+        wasPinned
+            ? tr('Sematan file dilepas.', 'File unpinned.')
+            : tr('File disematkan di atas.', 'File pinned to top.'),
+      );
+    }
+  }
+
+  Future<void> _delete(GoogleFile f) async {
     final ok = await showCooraDialog<bool>(
       context,
-      title: 'Lepas tautan file?',
+      title: tr('Hapus file dari workspace?', 'Remove file from workspace?'),
       builder: (ctx) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '"${f.title}" hilang dari Coora. File aslinya tetap ada di Google Drive.',
+            f.isLocal
+                ? tr(
+                    '"${f.title}" akan dihapus dari daftar workspace ini. Catatan/form asli di akun Google milikmu tetap aman.',
+                    '"${f.title}" will be removed from this workspace list. The original file in Google remains intact.',
+                  )
+                : tr(
+                    '"${f.title}" hilang dari Coora. File aslinya tetap ada di Google Workspace.',
+                    '"${f.title}" will be removed from Coora. The file itself remains in Google Workspace.',
+                  ),
             style: T.body,
           ),
           const SizedBox(height: S.s5),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              Btn('Batal', onPressed: () => Navigator.of(ctx).pop(false)),
+              Btn(
+                tr('Batal', 'Cancel'),
+                onPressed: () => Navigator.of(ctx).pop(false),
+              ),
               const SizedBox(width: S.s2),
               Btn(
-                'Lepas tautan',
+                tr('Hapus', 'Delete'),
                 kind: BtnKind.danger,
                 onPressed: () => Navigator.of(ctx).pop(true),
               ),
@@ -154,9 +438,35 @@ class _FilesState extends State<_Files> {
     );
     if (ok != true || !mounted) return;
     try {
+      if (f.isLocal) {
+        setState(() {
+          _localFiles.removeWhere((x) => x.id == f.id);
+          _pinnedIds.remove(f.id);
+          _renames.remove(f.id);
+          _embedStore.removeFile(f.id);
+          if (_open?.id == f.id) _open = _files.firstOrNull;
+        });
+        await _saveLocals();
+        await _savePinned();
+        await _saveRenames();
+        if (mounted && _files.isEmpty && widget.full) {
+          widget.onFullChanged(false);
+        }
+        return;
+      }
+
       await _api.unlinkGoogleFile(widget.w.id, f.id);
       if (mounted) {
-        setState(() => _open = null);
+        final remaining = _files.where((x) => x.id != f.id).toList();
+        if (remaining.isEmpty && widget.full) widget.onFullChanged(false);
+        setState(() {
+          _pinnedIds.remove(f.id);
+          _renames.remove(f.id);
+          _embedStore.removeFile(f.id);
+          if (_open?.id == f.id) _open = null;
+        });
+        await _savePinned();
+        await _saveRenames();
         await _load();
       }
     } catch (e) {
@@ -169,12 +479,13 @@ class _FilesState extends State<_Files> {
       _loading ? const DelayedSpinner() : PageEnter(child: _content(context));
 
   Widget _content(BuildContext context) {
-    if (_error != null && _files.isEmpty) {
+    final files = _files;
+    if (_error != null && files.isEmpty) {
       return StateView(
         icon: Icons.cloud_off_outlined,
-        title: 'Gagal memuat file',
+        title: tr('Gagal memuat file', 'Failed to load files'),
         body: errorText(_error!),
-        action: Btn('Coba lagi', onPressed: _load),
+        action: Btn(tr('Coba lagi', 'Try again'), onPressed: _load),
       );
     }
     final compact = MediaQuery.sizeOf(context).width < 1000;
@@ -182,10 +493,11 @@ class _FilesState extends State<_Files> {
       spacing: S.s2,
       runSpacing: S.s2,
       children: [
-        Btn('Tautkan file', kind: BtnKind.secondary, onPressed: _link),
+        Btn(tr('Tautkan file', 'Link file'), kind: BtnKind.secondary, onPressed: _link),
         Btn(
-          _google || demoMode ? 'Buat file baru' : 'Hubungkan Google',
+          tr('Buat file baru', 'Create new file'),
           kind: BtnKind.primary,
+          icon: Icons.add,
           onPressed: _create,
         ),
       ],
@@ -197,13 +509,16 @@ class _FilesState extends State<_Files> {
       runSpacing: S.s2,
       children: [
         Text(
-          '${_files.length} file kelompok, isinya tetap di Google Drive pemiliknya',
+          tr(
+            '${files.length} file kelompok di Google Workspace (Docs, Sheets, Slides, Forms, Keep)',
+            '${files.length} group files on Google Workspace (Docs, Sheets, Slides, Forms, Keep)',
+          ),
           style: T.body.copyWith(color: C.textSecondary),
         ),
         actions,
       ],
     );
-    if (_files.isEmpty) {
+    if (files.isEmpty) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -211,19 +526,23 @@ class _FilesState extends State<_Files> {
           Expanded(
             child: StateView(
               icon: Icons.insert_drive_file_outlined,
-              title: 'Belum ada file kelompok',
-              body: 'Buat Docs, Sheets, atau Slides baru, atau tautkan file yang sudah ada di Google Drive.',
+              title: tr('Belum ada file kelompok', 'No group files yet'),
+              body: tr(
+                'Buat Docs, Sheets, Slides, Forms, atau Keep baru, atau tautkan file Google Workspace yang sudah ada.',
+                'Create a new Doc, Sheet, Slide, Form, or Keep note, or link an existing Google Workspace file.',
+              ),
               action: Wrap(
                 spacing: S.s2,
                 runSpacing: S.s2,
                 alignment: WrapAlignment.center,
                 children: [
                   Btn(
-                    'Buat file baru',
+                    tr('Buat file baru', 'Create new file'),
                     kind: BtnKind.primary,
+                    icon: Icons.add,
                     onPressed: _create,
                   ),
-                  Btn('Tautkan file', onPressed: _link),
+                  Btn(tr('Tautkan file', 'Link file'), onPressed: _link),
                 ],
               ),
             ),
@@ -245,39 +564,122 @@ class _FilesState extends State<_Files> {
           physics: compact ? const NeverScrollableScrollPhysics() : null,
           padding: const EdgeInsets.all(S.s2),
           children: [
-            for (final f in _files)
+            for (final f in files)
               ListTile(
                 selected: f.id == _open?.id,
                 selectedTileColor: C.accentSubtle,
                 selectedColor: C.text,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: S.s2,
+                  vertical: 2,
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(S.rSm),
                 ),
-                leading: const Icon(
-                  Icons.insert_drive_file_outlined,
-                  color: C.icon,
-                ),
-                title: Text(
-                  f.title,
-                  style: T.bodyStrong,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                leading: GoogleFileLogo(type: f.type, size: 28),
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        f.title,
+                        style: T.bodyStrong,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (_pinnedIds.contains(f.id)) ...[
+                      const SizedBox(width: 4),
+                      Icon(Icons.push_pin, size: 12, color: C.primary),
+                    ],
+                  ],
                 ),
                 subtitle: Text(f.typeLabel, style: T.small),
                 onTap: () {
                   if (compact) {
-                    web.window.open(f.webViewUrl, '_blank');
+                    openExternalTab(
+                      f.webViewUrl.isNotEmpty
+                          ? f.webViewUrl
+                          : (f.previewUrl.isNotEmpty ? f.previewUrl : f.embedUrl),
+                    );
                   } else {
-                    setState(() {
-                      _open = f;
-                      _preview = false;
-                    });
+                    _selectFile(f);
                   }
                 },
-                trailing: IconBtn(
-                  Icons.link_off,
-                  label: 'Lepas tautan ${f.title}',
-                  onTap: () => _unlink(f),
+                trailing: PopupMenuButton<String>(
+                  tooltip: tr('Opsi file', 'File options'),
+                  padding: EdgeInsets.zero,
+                  color: C.surface,
+                  elevation: 6,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(S.rMd),
+                    side: BorderSide(color: C.border),
+                  ),
+                  icon: Icon(Icons.more_horiz, size: 18, color: C.icon),
+                  onSelected: (v) {
+                    switch (v) {
+                      case 'rename':
+                        _rename(f);
+                      case 'pin':
+                        _togglePin(f);
+                      case 'delete':
+                        _delete(f);
+                    }
+                  },
+                  itemBuilder: (_) {
+                    final pinned = _pinnedIds.contains(f.id);
+                    return [
+                      PopupMenuItem<String>(
+                        value: 'rename',
+                        height: 36,
+                        child: Row(
+                          children: [
+                            Icon(Icons.edit_outlined, size: 16, color: C.icon),
+                            const SizedBox(width: 10),
+                            Text(tr('Ubah nama', 'Rename'), style: T.body),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem<String>(
+                        value: 'pin',
+                        height: 36,
+                        child: Row(
+                          children: [
+                            Icon(
+                              pinned ? Icons.push_pin_outlined : Icons.push_pin,
+                              size: 16,
+                              color: pinned ? C.icon : C.primary,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              pinned
+                                  ? tr('Lepas sematan', 'Unpin')
+                                  : tr('Sematkan', 'Pin'),
+                              style: T.body,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuDivider(height: 6),
+                      PopupMenuItem<String>(
+                        value: 'delete',
+                        height: 36,
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.delete_outline,
+                              size: 16,
+                              color: C.danger,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              tr('Hapus', 'Delete'),
+                              style: T.body.copyWith(color: C.danger),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ];
+                  },
                 ),
               ),
           ],
@@ -286,6 +688,11 @@ class _FilesState extends State<_Files> {
     );
 
     if (compact) {
+      if (widget.full) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && widget.full) widget.onFullChanged(false);
+        });
+      }
       return ListView(
         children: [
           head,
@@ -296,15 +703,23 @@ class _FilesState extends State<_Files> {
     }
 
     final f = _open;
+    if (f == null && widget.full) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.full) widget.onFullChanged(false);
+      });
+    }
+    final activeKey = f == null ? null : _embedStore.open(f, preview: _preview);
     final viewer = f == null
         ? const SizedBox.shrink()
         : Container(
             clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: C.surface,
-              borderRadius: BorderRadius.circular(S.rMd),
-              border: Border.all(color: C.border),
-            ),
+            decoration: widget.full
+                ? BoxDecoration(color: C.surface)
+                : BoxDecoration(
+                    color: C.surface,
+                    borderRadius: BorderRadius.circular(S.rMd),
+                    border: Border.all(color: C.border),
+                  ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -312,6 +727,8 @@ class _FilesState extends State<_Files> {
                   padding: const EdgeInsets.fromLTRB(S.s4, S.s2, S.s2, S.s2),
                   child: Row(
                     children: [
+                      GoogleFileLogo(type: f.type, size: 24),
+                      const SizedBox(width: S.s2),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -322,8 +739,11 @@ class _FilesState extends State<_Files> {
                               overflow: TextOverflow.ellipsis,
                             ),
                             Text(
-                              _full
-                                  ? '${f.typeLabel}. Tekan Esc untuk keluar dari layar penuh.'
+                              widget.full
+                                  ? tr(
+                                      '${f.typeLabel}. Tekan Esc untuk keluar dari layar penuh.',
+                                      '${f.typeLabel}. Press Esc to exit fullscreen.',
+                                    )
                                   : f.typeLabel,
                               style: T.small,
                             ),
@@ -332,75 +752,122 @@ class _FilesState extends State<_Files> {
                       ),
                       if (f.embedUrl.isNotEmpty && f.previewUrl.isNotEmpty)
                         TextLink(
-                          _preview ? 'Mode edit' : 'Baca saja',
-                          onTap: () => setState(() => _preview = !_preview),
+                          _preview
+                              ? tr('Mode edit', 'Edit mode')
+                              : tr('Baca saja', 'Read only'),
+                          onTap: () => setState(() {
+                            _preview = !_preview;
+                            _embedStore.open(f, preview: _preview);
+                          }),
                         ),
                       if (f.webViewUrl.isNotEmpty) ...[
                         const SizedBox(width: S.s2),
                         Btn(
-                          'Buka di Google',
-                          onPressed: () =>
-                              web.window.open(f.webViewUrl, '_blank'),
+                          tr('Buka di Google', 'Open in Google'),
+                          onPressed: () => openExternalTab(f.webViewUrl),
                         ),
                       ],
                       IconBtn(
-                        _full ? Icons.fullscreen_exit : Icons.fullscreen,
-                        label: _full ? 'Kecilkan' : 'Layar penuh',
-                        onTap: () => setState(() => _full = !_full),
+                        widget.full ? Icons.fullscreen_exit : Icons.fullscreen,
+                        label: widget.full
+                            ? tr('Kecilkan', 'Exit fullscreen')
+                            : tr('Layar penuh', 'Fullscreen'),
+                        onTap: () => widget.onFullChanged(!widget.full),
                       ),
                     ],
                   ),
                 ),
                 const Divider(height: 1),
+                if (f.shareError.isNotEmpty)
+                  Container(
+                    color: C.warningBg,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: S.s4,
+                      vertical: S.s2,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          size: 16,
+                          color: C.warning,
+                        ),
+                        const SizedBox(width: S.s2),
+                        Expanded(
+                          child: Text(
+                            tr(
+                              'Izin berbagi otomatis gagal diatur. Pastikan akses file di Google Workspace atau klik "Buka di Google".',
+                              'Could not set automatic share permissions. Check Google Workspace sharing or click "Open in Google".',
+                            ),
+                            style: T.small.copyWith(color: C.warning),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Expanded(
-                  child: _Embed(
-                    key: ValueKey('${f.id}-$_preview'),
-                    file: f,
-                    url: _preview || f.embedUrl.isEmpty
-                        ? f.previewUrl
-                        : f.embedUrl,
+                  key: const ValueKey('files-embed-area'),
+                  child: FileEmbedKeepAliveStack(
+                    slots: _embedStore.slots.toList(growable: false),
+                    activeKey: activeKey,
+                    itemBuilder: (_, slot) => _Embed(
+                      key: _embedKey(slot.key),
+                      file: slot.file,
+                      url: slot.url,
+                    ),
                   ),
                 ),
-                Container(
-                  color: C.canvas,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: S.s4,
-                    vertical: 6,
+                if (!widget.full)
+                  Container(
+                    color: C.canvas,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: S.s4,
+                      vertical: 6,
+                    ),
+                    child: Text(
+                      tr(
+                        'Editor tidak muncul? Pakai Chrome atau Buka di Google. Isinya tetap tersimpan di Google Workspace.',
+                        'Editor not loading? Try Chrome or Open in Google. Content stays saved on Google Workspace.',
+                      ),
+                      style: T.small,
+                    ),
                   ),
-                  child: Text(
-                    'Editor tidak muncul? Pakai Chrome atau Buka di Google. Isinya tetap tersimpan di Drive.',
-                    style: T.small,
-                  ),
-                ),
               ],
             ),
           );
 
-    if (_full) {
-      return CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): () =>
-              setState(() => _full = false),
-        },
-        child: Focus(autofocus: true, child: viewer),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        head,
-        const SizedBox(height: S.s3),
-        Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(width: 240, child: list),
-              const SizedBox(width: S.s3),
-              Expanded(child: viewer),
-            ],
+    return CallbackShortcuts(
+      bindings: widget.active && widget.full
+          ? {
+              const SingleActivator(LogicalKeyboardKey.escape): () =>
+                  widget.onFullChanged(false),
+            }
+          : const {},
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!widget.full) ...[
+            head,
+            const SizedBox(height: S.s3),
+          ],
+          Expanded(
+            key: const ValueKey('files-main'),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!widget.full) ...[
+                  SizedBox(width: 264, child: list),
+                  const SizedBox(width: S.s3),
+                ],
+                Expanded(
+                  key: const ValueKey('files-viewer'),
+                  child: viewer,
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -412,17 +879,108 @@ class _Embed extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (url.isEmpty) {
+    final embedAllowed = url.isNotEmpty && isAllowedGoogleEmbedUrl(url);
+    if (!embedAllowed) {
+      if (file.type == 'keep' || file.type == 'note') {
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Padding(
+              padding: const EdgeInsets.all(S.s5),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GoogleFileLogo(type: file.type, size: 52),
+                  const SizedBox(height: S.s4),
+                  Text(file.title, style: T.heading, textAlign: TextAlign.center),
+                  const SizedBox(height: S.s2),
+                  Text(
+                    tr(
+                      'Google Keep / Notes mungkin membatasi pratinjau di dalam frame browser lain. Buka catatan ini langsung di Google.',
+                      'Google Keep / Notes may restrict embedded previews in other apps. Open this note directly in Google.',
+                    ),
+                    style: T.body.copyWith(color: C.textSecondary),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: S.s5),
+                  Btn(
+                    tr('Buka di Google', 'Open in Google'),
+                    kind: BtnKind.primary,
+                    icon: Icons.open_in_new,
+                    onPressed: () => openExternalTab(
+                      file.webViewUrl.isNotEmpty
+                          ? file.webViewUrl
+                          : 'https://keep.google.com/',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+      if (file.type == 'form') {
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Padding(
+              padding: const EdgeInsets.all(S.s5),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GoogleFileLogo(type: 'form', size: 52),
+                  const SizedBox(height: S.s4),
+                  Text(file.title, style: T.heading, textAlign: TextAlign.center),
+                  const SizedBox(height: S.s2),
+                  Text(
+                    tr(
+                      'Buka Google Forms ini di tab baru, atau tautkan URL lengkap docs.google.com/forms untuk pratinjau langsung di sini.',
+                      'Open this Google Form in a new tab, or link a full docs.google.com/forms URL to embed it directly here.',
+                    ),
+                    style: T.body.copyWith(color: C.textSecondary),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: S.s5),
+                  Btn(
+                    tr('Buka di Google Forms', 'Open in Google Forms'),
+                    kind: BtnKind.primary,
+                    icon: Icons.open_in_new,
+                    onPressed: () => openExternalTab(
+                      file.webViewUrl.isNotEmpty
+                          ? file.webViewUrl
+                          : 'https://docs.google.com/forms/create',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+      final rejectedByOrigin = url.isNotEmpty;
       return StateView(
-        icon: Icons.description_outlined,
-        title: demoMode ? file.title : 'Pratinjau tidak tersedia',
-        body: demoMode
-            ? '${file.typeLabel} (mode simulasi). Saat terhubung ke Google Workspace, editor Docs/Sheets/Slides tampil langsung di sini.'
-            : 'Buka file ini langsung di Google.',
+        icon: rejectedByOrigin ? Icons.shield_outlined : Icons.description_outlined,
+        title: demoMode && !rejectedByOrigin
+            ? file.title
+            : tr('Pratinjau tidak tersedia', 'Preview unavailable'),
+        body: rejectedByOrigin
+            ? tr(
+                'Domain pratinjau file tidak masuk daftar aman Google Docs/Drive. Buka file ini di tab baru.',
+                'Preview URL domain is outside allowed Google Docs/Drive hosts. Open this file in a new tab.',
+              )
+            : (demoMode
+                  ? tr(
+                      '${file.typeLabel} (mode simulasi). Saat terhubung ke Google Workspace, editor tampil langsung di sini.',
+                      '${file.typeLabel} (demo mode). When connected to Google Workspace, the editor opens directly here.',
+                    )
+                  : tr(
+                      'Buka file ini langsung di Google.',
+                      'Open this file directly in Google.',
+                    )),
         action: file.webViewUrl.isNotEmpty
             ? Btn(
-                'Buka di Google',
-                onPressed: () => web.window.open(file.webViewUrl, '_blank'),
+                tr('Buka di Google', 'Open in Google'),
+                onPressed: () => openExternalTab(file.webViewUrl),
               )
             : null,
       );
@@ -432,7 +990,7 @@ class _Embed extends StatelessWidget {
       onElementCreated: (e) {
         final f = e as web.HTMLIFrameElement;
         f.src = url;
-        f.title = 'Editor file Google';
+        f.title = tr('Editor file Google', 'Google file editor');
         f.style
           ..border = '0'
           ..width = '100%'
@@ -444,8 +1002,14 @@ class _Embed extends StatelessWidget {
 }
 
 class _CreateFile extends StatefulWidget {
-  const _CreateFile({required this.workspaceId});
+  const _CreateFile({
+    required this.workspaceId,
+    required this.googleConnected,
+    required this.onConnectedGoogle,
+  });
   final String workspaceId;
+  final bool googleConnected;
+  final Future<void> Function() onConnectedGoogle;
   @override
   State<_CreateFile> createState() => _CreateFileState();
 }
@@ -453,19 +1017,65 @@ class _CreateFile extends StatefulWidget {
 class _CreateFileState extends State<_CreateFile> {
   final _form = GlobalKey<FormState>();
   final _title = TextEditingController();
+  final _customUrl = TextEditingController();
   String _type = 'doc';
   bool _busy = false;
   String? _error;
 
+  bool get _isExtraType => _type == 'form' || _type == 'note';
+
   @override
   void dispose() {
     _title.dispose();
+    _customUrl.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
+    final cleanTitle = _title.text.trim();
+    final rawUrl = _customUrl.text.trim();
     final api = AppScope.of(context).session.api;
+
+    if (_isExtraType && rawUrl.isNotEmpty) {
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+      try {
+        final f = await api.linkGoogleFile(
+          widget.workspaceId,
+          rawUrl,
+          type: _type,
+          title: cleanTitle,
+        );
+        if (mounted) Navigator.of(context).pop(f);
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            _error = errorText(e);
+          });
+        }
+      }
+      return;
+    }
+
+    if (!widget.googleConnected) {
+      await connectGoogle(context);
+      await widget.onConnectedGoogle();
+      if (mounted) {
+        toast(
+          context,
+          tr(
+            'Selesaikan izin Google di tab baru, lalu coba lagi.',
+            'Finish Google permissions in the new tab, then try again.',
+          ),
+        );
+      }
+      return;
+    }
+
     setState(() {
       _busy = true;
       _error = null;
@@ -473,7 +1083,7 @@ class _CreateFileState extends State<_CreateFile> {
     try {
       final f = await api.createGoogleFile(
         widget.workspaceId,
-        _title.text.trim(),
+        cleanTitle,
         _type,
       );
       if (mounted) Navigator.of(context).pop(f);
@@ -481,63 +1091,151 @@ class _CreateFileState extends State<_CreateFile> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = e is ApiError && e.code == 'google_not_connected'
-              ? 'Hubungkan akun Google dulu.'
-              : errorText(e);
+          _error = switch (e) {
+            ApiError(code: 'google_not_connected') => tr(
+              'Hubungkan akun Google dulu.',
+              'Connect your Google account first.',
+            ),
+            ApiError(code: 'insufficient_scope') => tr(
+              'Izin Google Workspace belum lengkap. Hubungkan ulang akun Google dulu.',
+              'Incomplete Google Workspace permissions. Reconnect your Google account first.',
+            ),
+            _ => errorText(e),
+          };
         });
       }
     }
   }
 
-  @override
-  Widget build(BuildContext context) => Form(
-    key: _form,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const FieldLabel('Nama file'),
-        TextFormField(
-          controller: _title,
-          autofocus: true,
-          style: T.body,
-          decoration: const InputDecoration(hintText: 'Contoh: Laporan akhir'),
-          validator: (v) =>
-              (v ?? '').trim().isEmpty ? 'Nama file wajib diisi.' : null,
-        ),
-        const SizedBox(height: S.s4),
-        const FieldLabel('Jenis'),
-        DropdownButtonFormField<String>(
-          initialValue: _type,
-          style: T.body,
-          dropdownColor: C.surface,
-          borderRadius: BorderRadius.circular(S.rMd),
-          elevation: 2,
-          menuMaxHeight: 320,
-          icon: const Icon(Icons.expand_more, size: 20, color: C.icon),
-          items: const [
-            DropdownMenuItem(value: 'doc', child: Text('Google Docs')),
-            DropdownMenuItem(value: 'sheet', child: Text('Google Sheets')),
-            DropdownMenuItem(value: 'slide', child: Text('Google Slides')),
+  DropdownMenuItem<String> _typeOption(String value, String label) =>
+      DropdownMenuItem(
+        value: value,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GoogleFileLogo(type: value, size: 20),
+            const SizedBox(width: S.s2),
+            Text(label),
           ],
-          onChanged: (v) => setState(() => _type = v ?? 'doc'),
         ),
-        if (_error != null) ...[
-          const SizedBox(height: S.s3),
-          Text(_error!, style: T.small.copyWith(color: C.danger)),
-        ],
-        const SizedBox(height: S.s5),
-        Align(
-          alignment: Alignment.centerRight,
-          child: Btn(
-            'Buat file',
-            kind: BtnKind.primary,
-            busy: _busy,
-            onPressed: _submit,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final hasCustomUrl = _customUrl.text.trim().isNotEmpty;
+    final needsGoogle = !(_isExtraType && hasCustomUrl) && !widget.googleConnected;
+    return Form(
+      key: _form,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FieldLabel(tr('Jenis layanan Google Workspace', 'Google Workspace type')),
+          DropdownButtonFormField<String>(
+            initialValue: _type,
+            style: T.body,
+            dropdownColor: C.surface,
+            borderRadius: BorderRadius.circular(S.rMd),
+            elevation: 2,
+            menuMaxHeight: 340,
+            icon: Icon(Icons.expand_more, size: 20, color: C.icon),
+            items: [
+              _typeOption('doc', 'Google Docs'),
+              _typeOption('sheet', 'Google Sheets'),
+              _typeOption('slide', 'Google Slides'),
+              _typeOption('form', 'Google Forms'),
+              _typeOption('note', 'Google Notes'),
+            ],
+            onChanged: (v) => setState(() {
+              _type = v ?? 'doc';
+              _error = null;
+            }),
           ),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: S.s4),
+          FieldLabel(tr('Nama file', 'File name')),
+          TextFormField(
+            controller: _title,
+            autofocus: allowAutofocus,
+            style: T.body,
+            decoration: InputDecoration(
+              hintText: _type == 'form'
+                  ? tr('Contoh: Kuesioner pengguna', 'Example: User survey')
+                  : (_type == 'note'
+                        ? tr('Contoh: Catatan brainstorming', 'Example: Brainstorming notes')
+                        : tr('Contoh: Laporan akhir', 'Example: Final report')),
+            ),
+            validator: (v) => (v ?? '').trim().isEmpty
+                ? tr('Nama file wajib diisi.', 'File name is required.')
+                : null,
+          ),
+          if (_isExtraType) ...[
+            const SizedBox(height: S.s4),
+            FieldLabel(
+              _type == 'form'
+                  ? tr('Link Form (opsional)', 'Form link (optional)')
+                  : tr('Link Keep / Catatan (opsional)', 'Keep / Note link (optional)'),
+            ),
+            TextFormField(
+              controller: _customUrl,
+              style: T.body,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: _type == 'form'
+                    ? 'https://docs.google.com/forms/d/...'
+                    : 'https://keep.google.com/...',
+              ),
+            ),
+            const SizedBox(height: S.s2),
+            Text(
+              _type == 'form'
+                  ? tr(
+                      'Kosongkan link untuk membuat Google Form baru di Drive.',
+                      'Leave link blank to create a new Google Form in Drive.',
+                    )
+                  : tr(
+                      'Kosongkan link untuk membuat catatan Google ringkas di workspace.',
+                      'Leave link blank to create a shared workspace Google Note.',
+                    ),
+              style: T.small,
+            ),
+          ],
+          if (needsGoogle) ...[
+            const SizedBox(height: S.s3),
+            Container(
+              padding: const EdgeInsets.all(S.s3),
+              decoration: BoxDecoration(
+                color: C.warningBg,
+                borderRadius: BorderRadius.circular(S.rSm),
+              ),
+              child: Text(
+                tr(
+                  'Akun Google Workspace belum terhubung. Klik tombol di bawah untuk menghubungkan.',
+                  'Google Workspace is not connected yet. Click below to connect.',
+                ),
+                style: T.small.copyWith(color: C.warning),
+              ),
+            ),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: S.s3),
+            Text(_error!, style: T.small.copyWith(color: C.danger)),
+          ],
+          const SizedBox(height: S.s5),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Btn(
+              needsGoogle
+                  ? tr('Hubungkan Google Workspace', 'Connect Google Workspace')
+                  : tr('Buat file', 'Create file'),
+              kind: BtnKind.primary,
+              icon: needsGoogle ? null : Icons.add,
+              busy: _busy,
+              onPressed: _submit,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _LinkFile extends StatefulWidget {
@@ -550,25 +1248,47 @@ class _LinkFile extends StatefulWidget {
 class _LinkFileState extends State<_LinkFile> {
   final _form = GlobalKey<FormState>();
   final _url = TextEditingController();
+  final _title = TextEditingController();
+  String _driveType = 'doc';
   bool _busy = false;
   String? _error;
+
+  bool get _needsTypePicker {
+    final raw = _url.text.trim();
+    if (raw.isEmpty) return false;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || !uri.hasScheme) return true;
+    final host = uri.host.toLowerCase();
+    return host == 'drive.google.com';
+  }
 
   @override
   void dispose() {
     _url.dispose();
+    _title.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
+    final rawUrl = _url.text.trim();
+    final customTitle = _title.text.trim();
+
     final api = AppScope.of(context).session.api;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final f = await api.linkGoogleFile(widget.workspaceId, _url.text.trim());
-      if (mounted) Navigator.of(context).pop(f);
+      final f = await api.linkGoogleFile(
+        widget.workspaceId,
+        rawUrl,
+        type: _needsTypePicker ? _driveType : null,
+        title: customTitle.isNotEmpty ? customTitle : null,
+      );
+      if (mounted) {
+        Navigator.of(context).pop((file: f, customTitle: customTitle));
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -585,21 +1305,64 @@ class _LinkFileState extends State<_LinkFile> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const FieldLabel('Link Docs, Sheets, atau Slides'),
+        FieldLabel(
+          tr(
+            'Link Docs, Sheets, Slides, Forms, Keep, atau Drive ID',
+            'Docs, Sheets, Slides, Forms, Keep link, or Drive ID',
+          ),
+        ),
         TextFormField(
           controller: _url,
-          autofocus: true,
+          autofocus: allowAutofocus,
           style: T.body,
+          onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
-            hintText: 'https://docs.google.com/...',
+            hintText: 'https://docs.google.com/... or https://keep.google.com/...',
           ),
-          validator: (v) =>
-              (v ?? '').trim().isEmpty ? 'Tempel link file.' : null,
+          validator: (v) => (v ?? '').trim().isEmpty
+              ? tr('Tempel link file.', 'Paste the file link.')
+              : null,
           onFieldSubmitted: (_) => _submit(),
+        ),
+        if (_needsTypePicker) ...[
+          const SizedBox(height: S.s3),
+          FieldLabel(tr('Jenis file Drive', 'Drive file type')),
+          DropdownButtonFormField<String>(
+            initialValue: _driveType,
+            style: T.body,
+            dropdownColor: C.surface,
+            borderRadius: BorderRadius.circular(S.rMd),
+            elevation: 2,
+            items: const [
+              DropdownMenuItem(value: 'doc', child: Text('Google Docs')),
+              DropdownMenuItem(value: 'sheet', child: Text('Google Sheets')),
+              DropdownMenuItem(value: 'slide', child: Text('Google Slides')),
+              DropdownMenuItem(value: 'form', child: Text('Google Forms')),
+              DropdownMenuItem(value: 'note', child: Text('Google Notes')),
+            ],
+            onChanged: (v) => setState(() => _driveType = v ?? 'doc'),
+          ),
+        ],
+        const SizedBox(height: S.s3),
+        FieldLabel(tr('Nama tampilan (opsional)', 'Display name (optional)')),
+        TextFormField(
+          controller: _title,
+          style: T.body,
+          maxLength: 100,
+          decoration: InputDecoration(
+            counterText: '',
+            hintText: tr(
+              'Contoh: Form evaluasi minggu 3',
+              'Example: Week 3 feedback form',
+            ),
+          ),
         ),
         const SizedBox(height: S.s2),
         Text(
-          'Anggota lain tetap butuh izin dari pemilik file di Google.',
+          tr(
+            'Anggota lain tetap butuh izin dari pemilik file di Google Workspace.',
+            'Other members still need permission from the file owner in Google Workspace.',
+          ),
           style: T.small,
         ),
         if (_error != null) ...[
@@ -610,7 +1373,7 @@ class _LinkFileState extends State<_LinkFile> {
         Align(
           alignment: Alignment.centerRight,
           child: Btn(
-            'Tautkan',
+            tr('Tautkan', 'Link'),
             kind: BtnKind.primary,
             busy: _busy,
             onPressed: _submit,

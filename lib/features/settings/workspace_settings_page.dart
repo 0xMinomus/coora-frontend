@@ -5,6 +5,9 @@ import '../../app/scope.dart';
 import '../../app/theme.dart';
 import '../../core/api.dart';
 import '../../core/models.dart';
+import '../../core/page_cache.dart';
+import '../../core/web_media.dart';
+import '../../shared/image_crop_dialog.dart';
 import '../../shared/ui.dart';
 import '../workspace/dialogs.dart';
 import '../workspace/workspace_frame.dart';
@@ -38,25 +41,44 @@ class _Settings extends StatefulWidget {
 class _SettingsState extends State<_Settings> {
   late final _name = TextEditingController(text: widget.w.name);
   late final _desc = TextEditingController(text: widget.w.description);
+  late String _avatarUrl = widget.w.avatarUrl;
   final _form = GlobalKey<FormState>();
-  bool _saving = false;
+  bool _saving = false, _photoBusy = false;
   List<Invitation>? _invites;
 
   CooraApi get _api => AppScope.of(context).session.api;
-  bool get _owner => widget.w.isOwner;
+  bool get _canManage => widget.w.isOwner;
+  String? get _ownerId => resolveWorkspaceOwnerId(widget.w, widget.members);
+  bool _isMeOwner(String? me) => me != null && me == _ownerId;
 
   /// Tombol simpan hanya aktif bila isian berbeda dari data tersimpan.
   bool get _dirty =>
       _name.text.trim() != widget.w.name ||
-      _desc.text.trim() != widget.w.description;
+      _desc.text.trim() != widget.w.description ||
+      _avatarUrl != widget.w.avatarUrl;
 
   @override
   void initState() {
     super.initState();
     _name.addListener(() => setState(() {}));
     _desc.addListener(() => setState(() {}));
-    if (_owner) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _loadInvites());
+    if (_canManage) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadInvites();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _Settings oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.w.id != widget.w.id) {
+      _name.text = widget.w.name;
+      _desc.text = widget.w.description;
+      _avatarUrl = widget.w.avatarUrl;
+    } else if (oldWidget.w.avatarUrl != widget.w.avatarUrl &&
+        _avatarUrl == oldWidget.w.avatarUrl) {
+      _avatarUrl = widget.w.avatarUrl;
     }
   }
 
@@ -78,6 +100,29 @@ class _SettingsState extends State<_Settings> {
     }
   }
 
+  Future<void> _pickGroupPhoto() async {
+    if (_photoBusy || !_canManage) return;
+    setState(() => _photoBusy = true);
+    try {
+      final raw = await pickRawImageData();
+      if (raw == null || !mounted) return;
+      final dataUrl = await showImageCropDialog(
+        context,
+        image: raw,
+        circular: false,
+        outputSize: 128,
+        quality: 0.78,
+      );
+      if (dataUrl != null && mounted) {
+        setState(() => _avatarUrl = dataUrl);
+      }
+    } catch (e) {
+      if (mounted) toast(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _photoBusy = false);
+    }
+  }
+
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final home = AppScope.of(context).home;
@@ -86,11 +131,12 @@ class _SettingsState extends State<_Settings> {
       await _api.updateWorkspace(
         widget.w.id,
         _name.text.trim(),
-        _desc.text.trim(),
+        encodeWorkspaceMeta(_desc.text.trim(), _avatarUrl),
       );
+      invalidateWorkspaceCache(widget.w.id, includeFrame: true);
       await home.refresh();
       if (mounted) {
-        toast(context, 'Perubahan disimpan.');
+        toast(context, tr('Perubahan disimpan.', 'Changes saved.'));
         widget.reload();
       }
     } catch (e) {
@@ -103,20 +149,47 @@ class _SettingsState extends State<_Settings> {
     try {
       await _api.revokeInvite(widget.w.id, i.id);
       await _loadInvites();
-      if (mounted) toast(context, 'Link undangan dicabut.');
+      if (mounted) toast(context, tr('Link undangan dicabut.', 'Invite link revoked.'));
     } catch (e) {
       if (mounted) toast(context, errorText(e));
     }
   }
 
   Future<void> _setRole(Member m, String role) async {
+    final me = AppScope.of(context).session.user?.id;
+    final ownerId = _ownerId;
+    if (m.userId == ownerId) {
+      toast(
+        context,
+        tr('Peran Owner tidak dapat diturunkan.', 'Owner role cannot be demoted.'),
+      );
+      return;
+    }
+    if (role == 'member' &&
+        !canDemoteMember(actorId: me, ownerId: ownerId, target: m)) {
+      toast(
+        context,
+        tr(
+          'Hanya Owner yang dapat menurunkan koordinator.',
+          'Only the Owner can demote coordinators.',
+        ),
+      );
+      return;
+    }
     if (role == 'member' &&
         widget.members.where((x) => x.role == 'owner').length <= 1) {
-      toast(context, 'Workspace harus punya minimal satu koordinator.');
+      toast(
+        context,
+        tr(
+          'Workspace harus punya minimal satu koordinator.',
+          'Workspace must have at least one coordinator.',
+        ),
+      );
       return;
     }
     try {
       await _api.updateMemberRole(widget.w.id, m.userId, role);
+      invalidateWorkspaceCache(widget.w.id, includeFrame: true);
       if (mounted) widget.reload();
     } catch (e) {
       if (mounted) toast(context, errorText(e));
@@ -137,7 +210,10 @@ class _SettingsState extends State<_Settings> {
               spacing: S.s2,
               runSpacing: S.s2,
               children: [
-                Btn('Batal', onPressed: () => Navigator.of(ctx).pop(false)),
+                Btn(
+                  tr('Batal', 'Cancel'),
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                ),
                 Btn(
                   action,
                   kind: BtnKind.danger,
@@ -152,18 +228,123 @@ class _SettingsState extends State<_Settings> {
 
   Future<void> _remove(Member m) async {
     final me = AppScope.of(context).session.user?.id;
+    final ownerId = _ownerId;
     final self = m.userId == me;
+    final isTargetOwner = ownerId != null && m.userId == ownerId;
+    if (!self &&
+        !canRemoveOtherMember(
+          actorId: me,
+          ownerId: ownerId,
+          actorIsManager: _canManage,
+          target: m,
+        )) {
+      toast(
+        context,
+        isTargetOwner
+            ? tr(
+                'Owner workspace tidak dapat dikeluarkan.',
+                'Workspace Owner cannot be removed.',
+              )
+            : tr(
+                'Hanya Owner yang dapat mengeluarkan koordinator.',
+                'Only the Owner can remove coordinators.',
+              ),
+      );
+      return;
+    }
     final home = AppScope.of(context).home;
+    if (self && isTargetOwner) {
+      final next = nextWorkspaceOwner(m.userId, widget.members);
+      if (next == null) {
+        final deleteInstead =
+            await showCooraDialog<bool>(
+              context,
+              title: tr(
+                'Tidak bisa keluar dari workspace',
+                'Cannot leave workspace',
+              ),
+              builder: (ctx) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    tr(
+                      'Kamu satu-satunya anggota di workspace ini. Undang anggota lain dulu jika ingin memindahkan peran Owner, atau hapus workspace ini.',
+                      'You are the only member in this workspace. Invite another member to transfer Owner role, or delete this workspace.',
+                    ),
+                    style: T.body,
+                  ),
+                  const SizedBox(height: S.s5),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: S.s2,
+                    runSpacing: S.s2,
+                    children: [
+                      Btn(
+                        tr('Batal', 'Cancel'),
+                        onPressed: () => Navigator.of(ctx).pop(false),
+                      ),
+                      Btn(
+                        tr('Hapus workspace', 'Delete workspace'),
+                        kind: BtnKind.danger,
+                        onPressed: () => Navigator.of(ctx).pop(true),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ) ==
+            true;
+        if (deleteInstead && mounted) await _deleteWorkspace();
+        return;
+      }
+      final ok = await _confirm(
+        tr('Keluar dari workspace?', 'Leave workspace?'),
+        tr(
+          'Kamu adalah Owner workspace ini. Jika keluar, peran Owner akan otomatis dipindahkan ke ${next.displayName}. Kamu perlu undangan baru untuk bergabung lagi.',
+          'You are the workspace Owner. Leaving will transfer the Owner role to ${next.displayName}. You will need a new invite to rejoin.',
+        ),
+        tr('Keluar', 'Leave'),
+      );
+      if (!ok || !mounted) return;
+      try {
+        if (next.role != 'owner') {
+          await _api.updateMemberRole(widget.w.id, next.userId, 'owner');
+        }
+        await _api.removeMember(widget.w.id, m.userId);
+        invalidateWorkspaceCache(widget.w.id, includeFrame: true);
+        await home.refresh();
+        if (mounted) context.go('/');
+      } catch (e) {
+        if (mounted) toast(context, errorText(e));
+      }
+      return;
+    }
+    final activeInviteCount =
+        (_invites ?? const <Invitation>[]).where((i) => i.isActive).length;
     final ok = await _confirm(
-      self ? 'Keluar dari workspace?' : 'Keluarkan ${m.displayName}?',
       self
-          ? 'Kamu perlu undangan baru untuk bergabung lagi.'
-          : '${m.displayName} tidak bisa lagi membuka workspace ini.',
-      self ? 'Keluar' : 'Keluarkan',
+          ? tr('Keluar dari workspace?', 'Leave workspace?')
+          : tr('Keluarkan ${m.displayName}?', 'Remove ${m.displayName}?'),
+      self
+          ? tr(
+              'Kamu perlu undangan baru untuk bergabung lagi.',
+              'You will need a new invite to rejoin.',
+            )
+          : (activeInviteCount > 0
+                ? tr(
+                    '${m.displayName} tidak bisa lagi membuka workspace ini. Pengingat: masih ada $activeInviteCount link undangan terbuka — cabut link di bawah agar mantan anggota tidak bisa masuk kembali.',
+                    '${m.displayName} will no longer be able to access this workspace. Reminder: $activeInviteCount active invite link(s) remain open — revoke them below so they cannot rejoin.',
+                  )
+                : tr(
+                    '${m.displayName} tidak bisa lagi membuka workspace ini.',
+                    '${m.displayName} will no longer be able to access this workspace.',
+                  )),
+      self ? tr('Keluar', 'Leave') : tr('Keluarkan', 'Remove'),
     );
     if (!ok || !mounted) return;
     try {
       await _api.removeMember(widget.w.id, m.userId);
+      invalidateWorkspaceCache(widget.w.id, includeFrame: true);
       await home.refresh();
       if (!mounted) return;
       if (self) {
@@ -181,17 +362,25 @@ class _SettingsState extends State<_Settings> {
     final typed = TextEditingController();
     final ok = await showCooraDialog<bool>(
       context,
-      title: 'Hapus workspace?',
+      title: tr('Hapus workspace?', 'Delete workspace?'),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Chat, tugas, jadwal, dan tautan file hilang untuk semua anggota. File di Google Drive tidak ikut terhapus.',
+              tr(
+                'Chat, tugas, jadwal, dan tautan file hilang untuk semua anggota. File di Google Drive tidak ikut terhapus.',
+                'Chats, tasks, schedules, and file links will be lost for all members. Files on Google Drive will remain untouched.',
+              ),
               style: T.body,
             ),
             const SizedBox(height: S.s4),
-            FieldLabel('Ketik "${widget.w.name}" untuk konfirmasi'),
+            FieldLabel(
+              tr(
+                'Ketik "${widget.w.name}" untuk konfirmasi',
+                'Type "${widget.w.name}" to confirm',
+              ),
+            ),
             TextField(
               controller: typed,
               style: T.body,
@@ -200,7 +389,10 @@ class _SettingsState extends State<_Settings> {
             if (typed.text.trim() == widget.w.name) ...[
               const SizedBox(height: S.s2),
               Text(
-                'Nama cocok. Tombol hapus sekarang aktif.',
+                tr(
+                  'Nama cocok. Tombol hapus sekarang aktif.',
+                  'Name matches. Delete button is now enabled.',
+                ),
                 style: T.smallStrong.copyWith(color: C.success),
               ),
             ],
@@ -208,10 +400,13 @@ class _SettingsState extends State<_Settings> {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                Btn('Batal', onPressed: () => Navigator.of(ctx).pop(false)),
+                Btn(
+                  tr('Batal', 'Cancel'),
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                ),
                 const SizedBox(width: S.s2),
                 Btn(
-                  'Hapus permanen',
+                  tr('Hapus permanen', 'Delete permanently'),
                   kind: BtnKind.danger,
                   onPressed: typed.text.trim() == widget.w.name
                       ? () => Navigator.of(ctx).pop(true)
@@ -223,10 +418,11 @@ class _SettingsState extends State<_Settings> {
         ),
       ),
     );
-    typed.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), typed.dispose);
     if (ok != true || !mounted) return;
     try {
       await _api.deleteWorkspace(widget.w.id);
+      invalidateWorkspaceCache(widget.w.id, includeFrame: true);
       await home.refresh();
       if (mounted) context.go('/');
     } catch (e) {
@@ -237,33 +433,88 @@ class _SettingsState extends State<_Settings> {
   @override
   Widget build(BuildContext context) {
     final me = AppScope.of(context).session.user?.id;
+    final ownerId = _ownerId;
+    final isMeOwner = _isMeOwner(me);
     final info = Panel(
       child: Form(
         key: _form,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Info workspace', style: T.heading),
+            Text(tr('Info workspace', 'Workspace info'), style: T.heading),
             const SizedBox(height: S.s4),
-            const FieldLabel('Nama workspace'),
-            TextFormField(
-              controller: _name,
-              enabled: _owner,
-              style: T.body,
-              validator: (v) =>
-                  (v ?? '').trim().isEmpty ? 'Nama wajib diisi.' : null,
+            FieldLabel(tr('Foto profil grup', 'Group profile photo')),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                WorkspaceMark(
+                  _name.text.trim().isEmpty ? widget.w.name : _name.text.trim(),
+                  size: 56,
+                  url: _avatarUrl,
+                ),
+                const SizedBox(width: S.s3),
+                if (_canManage)
+                  Expanded(
+                    child: Wrap(
+                      spacing: S.s2,
+                      runSpacing: S.s2,
+                      children: [
+                        ChoicePill(
+                          label: tr('Default (inisial)', 'Default (initials)'),
+                          selected: _avatarUrl.isEmpty,
+                          onTap: () => setState(() => _avatarUrl = ''),
+                        ),
+                        ChoicePill(
+                          label: _photoBusy
+                              ? tr('Memproses...', 'Processing...')
+                              : (_avatarUrl.isEmpty
+                                    ? tr('Upload gambar', 'Upload image')
+                                    : tr('Ganti gambar', 'Change image')),
+                          selected: _avatarUrl.isNotEmpty,
+                          onTap: _pickGroupPhoto,
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: Text(
+                      _avatarUrl.isEmpty
+                          ? tr('Memakai inisial bawaan.', 'Using default initials.')
+                          : tr('Memakai foto grup kustom.', 'Using custom group photo.'),
+                      style: T.small,
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: S.s4),
-            const FieldLabel('Deskripsi'),
-            TextFormField(controller: _desc, enabled: _owner, style: T.body),
+            FieldLabel(tr('Nama workspace', 'Workspace name')),
+            TextFormField(
+              controller: _name,
+              enabled: _canManage,
+              style: T.body,
+              validator: (v) => (v ?? '').trim().isEmpty
+                  ? tr('Nama wajib diisi.', 'Name is required.')
+                  : null,
+            ),
+            const SizedBox(height: S.s4),
+            FieldLabel(tr('Deskripsi', 'Description')),
+            TextFormField(
+              controller: _desc,
+              enabled: _canManage,
+              style: T.body,
+            ),
             const SizedBox(height: S.s1),
-            Text('Tampil di halaman undangan.', style: T.small),
-            if (_owner) ...[
+            Text(
+              tr('Tampil di halaman undangan.', 'Shown on invite preview page.'),
+              style: T.small,
+            ),
+            if (_canManage) ...[
               const SizedBox(height: S.s4),
               Align(
                 alignment: Alignment.centerRight,
                 child: Btn(
-                  'Simpan perubahan',
+                  tr('Simpan perubahan', 'Save changes'),
                   kind: BtnKind.primary,
                   busy: _saving,
                   onPressed: _dirty ? _save : null,
@@ -279,13 +530,16 @@ class _SettingsState extends State<_Settings> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Link undangan aktif', style: T.heading),
+          Text(
+            tr('Link undangan aktif', 'Active invite links'),
+            style: T.heading,
+          ),
           const SizedBox(height: S.s3),
           if (_invites == null)
             const SkeletonBar(height: 40)
           else if (_invites!.isEmpty)
             Text(
-              'Tidak ada link aktif.',
+              tr('Tidak ada link aktif.', 'No active links.'),
               style: T.body.copyWith(color: C.textSecondary),
             )
           else
@@ -294,12 +548,15 @@ class _SettingsState extends State<_Settings> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Berlaku sampai ${longDate(i.expiresAt)}, ${hhmm(i.expiresAt)}',
+                      tr(
+                        'Berlaku sampai ${longDate(i.expiresAt)}, ${hhmm(i.expiresAt)}',
+                        'Expires on ${longDate(i.expiresAt)}, ${hhmm(i.expiresAt)}',
+                      ),
                       style: T.small,
                     ),
                   ),
                   TextLink(
-                    'Cabut link',
+                    tr('Cabut link', 'Revoke link'),
                     color: C.danger,
                     onTap: () => _revoke(i),
                   ),
@@ -309,7 +566,7 @@ class _SettingsState extends State<_Settings> {
           Align(
             alignment: Alignment.centerRight,
             child: Btn(
-              'Atur link',
+              tr('Atur link', 'Manage links'),
               onPressed: () async {
                 await showInvite(context, widget.w);
                 await _loadInvites();
@@ -320,88 +577,199 @@ class _SettingsState extends State<_Settings> {
       ),
     );
 
-    final people = Panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          PanelHead('Anggota', count: widget.members.length),
-          const SizedBox(height: S.s3),
-          for (final m in widget.members)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: S.s1),
-              child: Row(
+    final scope = AppScope.of(context);
+    final people = ListenableBuilder(
+      listenable: Listenable.merge([scope.onlinePresence, scope.session]),
+      builder: (context, _) {
+        final myAvatar = scope.session.user?.avatarUrl ?? '';
+        final onlineCount = scope.onlinePresence.onlineCount(
+          widget.w.id,
+          widget.members.map((m) => m.userId),
+        );
+        return Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  Avatar(m.displayName, size: 32),
-                  const SizedBox(width: S.s3),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          m.userId == me
-                              ? '${m.displayName} (kamu)'
-                              : m.displayName,
-                          style: T.bodyStrong,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          accountHandle(m.email),
-                          style: T.small,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
+                    child: PanelHead(
+                      tr('Anggota', 'Members'),
+                      count: widget.members.length,
                     ),
                   ),
-                  if (m.role == 'owner') const Chip2('Koordinator'),
-                  if (_owner || m.userId == me)
-                    MenuAnchor(
-                      menuChildren: [
-                        if (_owner && m.role != 'owner')
-                          MenuItemButton(
-                            onPressed: () => _setRole(m, 'owner'),
-                            child: const Text('Jadikan koordinator'),
+                  OnlineStatusText(online: onlineCount > 0),
+                  const SizedBox(width: 4),
+                  Text('($onlineCount)', style: T.small),
+                ],
+              ),
+              const SizedBox(height: S.s3),
+              for (final m in widget.members)
+                Builder(
+                  builder: (context) {
+                    final isRowSelf = m.userId == me;
+                    final isRowOwner = ownerId != null && m.userId == ownerId;
+                    final isOnline = scope.onlinePresence.isOnline(
+                      widget.w.id,
+                      m.userId,
+                    );
+                    final rowAvatar = (isRowSelf && myAvatar.isNotEmpty)
+                        ? myAvatar
+                        : m.avatarUrl;
+                    final rowHandle = m.username.trim().isNotEmpty
+                        ? '@${m.username.trim().toLowerCase()}'
+                        : accountHandle(m.email);
+                    final menuItems = <Widget>[
+                      if (_canManage && !isRowOwner && m.role != 'owner')
+                        MenuItemButton(
+                          onPressed: () => _setRole(m, 'owner'),
+                          child: Text(
+                            tr('Jadikan koordinator', 'Make coordinator'),
                           ),
-                        if (_owner && m.role == 'owner')
-                          MenuItemButton(
-                            onPressed: () => _setRole(m, 'member'),
-                            child: const Text('Jadikan anggota'),
-                          ),
+                        ),
+                      if (canDemoteMember(
+                        actorId: me,
+                        ownerId: ownerId,
+                        target: m,
+                      ))
+                        MenuItemButton(
+                          onPressed: () => _setRole(m, 'member'),
+                          child: Text(tr('Jadikan anggota', 'Make member')),
+                        ),
+                      if (isRowSelf)
                         MenuItemButton(
                           onPressed: () => _remove(m),
                           child: Text(
-                            m.userId == me
-                                ? 'Keluar dari workspace'
-                                : 'Keluarkan',
+                            tr('Keluar dari workspace', 'Leave workspace'),
                           ),
                         ),
-                      ],
-                      builder: (context, c, _) => IconBtn(
-                        Icons.more_horiz,
-                        label: 'Aksi untuk ${m.displayName}',
-                        onTap: () => c.isOpen ? c.close() : c.open(),
+                      if (canRemoveOtherMember(
+                        actorId: me,
+                        ownerId: ownerId,
+                        actorIsManager: _canManage,
+                        target: m,
+                      ))
+                        MenuItemButton(
+                          onPressed: () => _remove(m),
+                          child: Text(tr('Keluarkan', 'Remove')),
+                        ),
+                    ];
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: S.s1),
+                      child: Row(
+                        children: [
+                          Avatar(
+                            m.displayName,
+                            size: 32,
+                            url: rowAvatar,
+                            online: isOnline,
+                          ),
+                          const SizedBox(width: S.s3),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  isRowSelf
+                                      ? tr(
+                                          '${m.displayName} (kamu)',
+                                          '${m.displayName} (you)',
+                                        )
+                                      : m.displayName,
+                                  style: T.bodyStrong,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 2,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      rowHandle,
+                                      style: T.small,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    OnlineStatusText(
+                                      online: isOnline,
+                                      fontSize: 11,
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (isRowOwner)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: C.accentSubtle,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'Owner',
+                                style: T.smallStrong.copyWith(
+                                  color: C.accentText,
+                                ),
+                              ),
+                            )
+                          else if (m.role == 'owner')
+                            Chip2(tr('Koordinator', 'Coordinator')),
+                          if (menuItems.isNotEmpty)
+                            MenuAnchor(
+                              menuChildren: menuItems,
+                              builder: (context, c, _) => IconBtn(
+                                Icons.more_horiz,
+                                label: tr(
+                                  'Aksi untuk ${m.displayName}',
+                                  'Actions for ${m.displayName}',
+                                ),
+                                onTap: () => c.isOpen ? c.close() : c.open(),
+                              ),
+                            ),
+                        ],
                       ),
-                    ),
-                ],
-              ),
-            ),
-          const SizedBox(height: S.s3),
-          Container(
-            padding: const EdgeInsets.all(S.s3),
-            decoration: BoxDecoration(
-              color: C.canvas,
-              borderRadius: BorderRadius.circular(S.rSm),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Apa beda perannya?', style: T.smallStrong),
+                    );
+                  },
+                ),
+              const SizedBox(height: S.s3),
+              Container(
+                padding: const EdgeInsets.all(S.s3),
+                decoration: BoxDecoration(
+                  color: C.canvas,
+                  borderRadius: BorderRadius.circular(S.rSm),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr('Apa beda perannya?', 'Role permissions'),
+                  style: T.smallStrong,
+                ),
                 const SizedBox(height: S.s1),
                 Text(
-                  'Koordinator: ubah info workspace, atur link undangan, ubah peran, hapus workspace.',
+                  tr(
+                    'Owner: pemilik workspace. Punya semua akses koordinator, satu-satunya yang bisa menurunkan atau mengeluarkan koordinator serta menghapus workspace, tidak bisa diturunkan atau dikeluarkan, dan jika keluar peran Owner otomatis pindah ke anggota kedua.',
+                    'Owner: workspace creator. Has full coordinator rights, the only one who can demote/remove coordinators or delete the workspace, cannot be removed/demoted, and if leaving, Owner passes to the next member.',
+                  ),
                   style: T.small,
                 ),
+                const SizedBox(height: 2),
                 Text(
-                  'Anggota: buat dan perbarui tugas, check-in, chat, voice, jadwal, dan file.',
+                  tr(
+                    'Koordinator: ubah info workspace, atur link undangan, dan kelola anggota biasa (tidak bisa menurunkan Owner atau koordinator lain).',
+                    'Coordinator: edit workspace info, manage invite links, and manage regular members (cannot demote Owner or other coordinators).',
+                  ),
+                  style: T.small,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  tr(
+                    'Anggota: buat dan perbarui tugas, progress, chat, voice, jadwal, dan file.',
+                    'Member: create and update tasks, progress, chat, voice, schedules, and files.',
+                  ),
                   style: T.small,
                 ),
               ],
@@ -409,6 +777,8 @@ class _SettingsState extends State<_Settings> {
           ),
         ],
       ),
+        );
+      },
     );
 
     final danger = Panel(
@@ -416,15 +786,18 @@ class _SettingsState extends State<_Settings> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Hapus workspace', style: T.heading),
+          Text(tr('Hapus workspace', 'Delete workspace'), style: T.heading),
           const SizedBox(height: S.s2),
           Text(
-            'Chat, tugas, jadwal, dan tautan file hilang untuk semua anggota. File di Google Drive tidak ikut terhapus.',
+            tr(
+              'Chat, tugas, jadwal, dan tautan file hilang untuk semua anggota. File di Google Drive tidak ikut terhapus.',
+              'Chats, tasks, schedules, and file links will be removed for all members. Files on Google Drive will remain.',
+            ),
             style: T.body.copyWith(color: C.textSecondary),
           ),
           const SizedBox(height: S.s3),
           Btn(
-            'Hapus workspace',
+            tr('Hapus workspace', 'Delete workspace'),
             kind: BtnKind.danger,
             onPressed: _deleteWorkspace,
           ),
@@ -435,13 +808,13 @@ class _SettingsState extends State<_Settings> {
     final left = Column(
       children: [
         info,
-        if (_owner) ...[const SizedBox(height: S.s4), invites],
+        if (_canManage) ...[const SizedBox(height: S.s4), invites],
       ],
     );
     final right = Column(
       children: [
         people,
-        if (_owner) ...[const SizedBox(height: S.s4), danger],
+        if (isMeOwner) ...[const SizedBox(height: S.s4), danger],
       ],
     );
 
@@ -451,15 +824,23 @@ class _SettingsState extends State<_Settings> {
         Semantics(
           header: true,
           child: Text(
-            'Pengaturan workspace',
+            tr('Pengaturan workspace', 'Workspace settings'),
             style: T.heading.copyWith(fontSize: 24),
           ),
         ),
         const SizedBox(height: S.s1),
         Text(
-          _owner
-              ? 'Kamu koordinator workspace ini.'
-              : 'Hanya koordinator yang bisa mengubah pengaturan.',
+          isMeOwner
+              ? tr('Kamu Owner workspace ini.', 'You are the Owner of this workspace.')
+              : (_canManage
+                    ? tr(
+                        'Kamu koordinator workspace ini.',
+                        'You are a coordinator of this workspace.',
+                      )
+                    : tr(
+                        'Hanya Owner dan koordinator yang bisa mengubah pengaturan.',
+                        'Only the Owner and coordinators can change settings.',
+                      )),
           style: T.body.copyWith(color: C.textSecondary),
         ),
         const SizedBox(height: S.s4),

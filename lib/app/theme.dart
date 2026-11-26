@@ -3,39 +3,66 @@ import 'package:material_ui/material_ui.dart';
 /// Token dari file desain (koleksi "Coora · Token · Terang").
 /// Ganti palet cukup di sini.
 abstract final class C {
+  static bool dark = false;
+
   /// Transparan untuk warna yang dianimasikan. `Colors.transparent` adalah
   /// hitam tanpa alpha, sehingga transisi ke sana menggelap di tengah jalan.
-  static const clear = Color(0x00FFFFFF);
+  static Color get clear =>
+      dark ? const Color(0x000E1117) : const Color(0x00FFFFFF);
 
-  static const canvas = Color(0xFFF4F6FB);
+  static Color get canvas =>
+      dark ? const Color(0xFF0E1117) : const Color(0xFFF4F6FB);
 
   /// Latar area kerja; kartu putih terangkat di atasnya.
-  static const page = Color(0xFFEFF2FA);
-  static const surface = Color(0xFFFFFFFF);
-  static const subtle = Color(0xFFEDF0F7);
-  static const selected = Color(0xFFE3E7F1);
-  static const inverse = Color(0xFF1B1B1A);
-  static const border = Color(0xFFDEE2EC);
-  static const borderStrong = Color(0xFF92928C);
-  static const text = Color(0xFF1B1B1A);
-  static const textSecondary = Color(0xFF5E5E59);
+  static Color get page =>
+      dark ? const Color(0xFF141821) : const Color(0xFFEFF2FA);
+  static Color get surface =>
+      dark ? const Color(0xFF1B202C) : const Color(0xFFFFFFFF);
+  static Color get subtle =>
+      dark ? const Color(0xFF232938) : const Color(0xFFEDF0F7);
+  static Color get selected =>
+      dark ? const Color(0xFF2C3447) : const Color(0xFFE3E7F1);
+  static Color get inverse =>
+      dark ? const Color(0xFF283044) : const Color(0xFF1B1B1A);
+  static Color get border =>
+      dark ? const Color(0xFF2B3242) : const Color(0xFFDEE2EC);
+  static Color get borderStrong =>
+      dark ? const Color(0xFF475066) : const Color(0xFF92928C);
+  static Color get text =>
+      dark ? const Color(0xFFF0F2F7) : const Color(0xFF1B1B1A);
+  static Color get textSecondary =>
+      dark ? const Color(0xFFA2AAB8) : const Color(0xFF5E5E59);
 
   /// Desain memakai #7A7A74 (4,3:1 di atas putih). Digelapkan agar lolos AA,
   /// termasuk di atas [subtle].
-  static const textPlaceholder = Color(0xFF6B6B65);
-  static const icon = Color(0xFF5E5E59);
-  static const primary = Color(0xFF3D63DD);
-  static const primaryHover = Color(0xFF3253C2);
-  static const primaryPressed = Color(0xFF2A47A8);
-  static const danger = Color(0xFFB42318);
-  static const dangerBg = Color(0xFFFEF3F2);
-  static const warning = Color(0xFFB54708);
-  static const warningBg = Color(0xFFFFF8EB);
-  static const success = Color(0xFF317063);
-  static const successBg = Color(0xFFEEFAF7);
-  static const accentSubtle = Color(0xFFEEF2FD);
-  static const accentDefault = Color(0xFFBACAF7);
-  static const accentText = Color(0xFF2A47A8);
+  static Color get textPlaceholder =>
+      dark ? const Color(0xFF7D8596) : const Color(0xFF6B6B65);
+  static Color get icon =>
+      dark ? const Color(0xFFA2AAB8) : const Color(0xFF5E5E59);
+  static Color get primary =>
+      dark ? const Color(0xFF5B7FFF) : const Color(0xFF3D63DD);
+  static Color get primaryHover =>
+      dark ? const Color(0xFF6F8FFF) : const Color(0xFF3253C2);
+  static Color get primaryPressed =>
+      dark ? const Color(0xFF4A6EE8) : const Color(0xFF2A47A8);
+  static Color get danger =>
+      dark ? const Color(0xFFF97066) : const Color(0xFFB42318);
+  static Color get dangerBg =>
+      dark ? const Color(0xFF2E1A1D) : const Color(0xFFFEF3F2);
+  static Color get warning =>
+      dark ? const Color(0xFFFDB022) : const Color(0xFFB54708);
+  static Color get warningBg =>
+      dark ? const Color(0xFF2D2414) : const Color(0xFFFFF8EB);
+  static Color get success =>
+      dark ? const Color(0xFF47B89F) : const Color(0xFF317063);
+  static Color get successBg =>
+      dark ? const Color(0xFF162B27) : const Color(0xFFEEFAF7);
+  static Color get accentSubtle =>
+      dark ? const Color(0xFF1D2847) : const Color(0xFFEEF2FD);
+  static Color get accentDefault =>
+      dark ? const Color(0xFF334785) : const Color(0xFFBACAF7);
+  static Color get accentText =>
+      dark ? const Color(0xFF93B0FF) : const Color(0xFF2A47A8);
 }
 
 /// Warna blok jadwal dari token `jadwal/*` di file desain.
@@ -53,7 +80,7 @@ class SchedulePalette {
 }
 
 abstract final class ScheduleColors {
-  static const list = [
+  static const _lightList = [
     SchedulePalette(
       key: 'biru',
       label: 'Biru',
@@ -96,6 +123,51 @@ abstract final class ScheduleColors {
     ),
   ];
 
+  static const _darkList = [
+    SchedulePalette(
+      key: 'biru',
+      label: 'Biru',
+      bg: Color(0xFF1D294D),
+      border: Color(0xFF5B7FFF),
+      title: Color(0xFFD8E3FF),
+      meta: Color(0xFF3D5CC7),
+    ),
+    SchedulePalette(
+      key: 'hijau',
+      label: 'Hijau',
+      bg: Color(0xFF17302B),
+      border: Color(0xFF47B89F),
+      title: Color(0xFFCFF5EC),
+      meta: Color(0xFF2E7A69),
+    ),
+    SchedulePalette(
+      key: 'ungu',
+      label: 'Ungu',
+      bg: Color(0xFF282046),
+      border: Color(0xFF9C7CF2),
+      title: Color(0xFFE5DCFF),
+      meta: Color(0xFF5C42A8),
+    ),
+    SchedulePalette(
+      key: 'merah-muda',
+      label: 'Merah muda',
+      bg: Color(0xFF381E2C),
+      border: Color(0xFFE86B9C),
+      title: Color(0xFFFCD9E7),
+      meta: Color(0xFFA83364),
+    ),
+    SchedulePalette(
+      key: 'abu',
+      label: 'Abu',
+      bg: Color(0xFF252B38),
+      border: Color(0xFF8C95A8),
+      title: Color(0xFFE3E7F0),
+      meta: Color(0xFF525B6E),
+    ),
+  ];
+
+  static List<SchedulePalette> get list => C.dark ? _darkList : _lightList;
+
   static SchedulePalette of(String? key) =>
       list.firstWhere((p) => p.key == key, orElse: () => list.first);
 }
@@ -119,9 +191,6 @@ abstract final class E {
     BoxShadow(color: Color(0x0F1B1B1A), blurRadius: 2, offset: Offset(0, 1)),
     BoxShadow(color: Color(0x141B1B1A), blurRadius: 14, offset: Offset(0, 6)),
   ];
-  static const thumb = [
-    BoxShadow(color: Color(0x1F1B1B1A), blurRadius: 3, offset: Offset(0, 1)),
-  ];
 }
 
 abstract final class T {
@@ -135,32 +204,28 @@ abstract final class T {
         color: C.text,
       );
 
-  static final display = _b(40, FontWeight.w500, 1.1, -1.2);
-  static final title = _b(30, FontWeight.w500, 1.15, -.75);
-  static final heading = _b(20, FontWeight.w500, 1.25, -.3);
-  static final section = _b(16, FontWeight.w500, 1.3, -.16);
-  static final body = _b(15, FontWeight.w400, 1.45);
-  static final bodyStrong = _b(15, FontWeight.w500, 1.4);
-  static final small = _b(
+  static TextStyle get display => _b(40, FontWeight.w500, 1.1, -1.2);
+  static TextStyle get title => _b(30, FontWeight.w500, 1.15, -.75);
+  static TextStyle get heading => _b(20, FontWeight.w500, 1.25, -.3);
+  static TextStyle get section => _b(16, FontWeight.w500, 1.3, -.16);
+  static TextStyle get body => _b(15, FontWeight.w400, 1.45);
+  static TextStyle get bodyStrong => _b(15, FontWeight.w500, 1.4);
+  static TextStyle get small => _b(
     13,
     FontWeight.w400,
     1.4,
   ).copyWith(color: C.textSecondary);
-  static final smallStrong = _b(13, FontWeight.w500, 1.4);
-  static final stat = _b(
-    26,
-    FontWeight.w500,
-    1.15,
-    -.6,
-  ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+  static TextStyle get smallStrong => _b(13, FontWeight.w500, 1.4);
 }
 
 ThemeData buildTheme() {
   final base = ThemeData(
     useMaterial3: true,
+    brightness: C.dark ? Brightness.dark : Brightness.light,
     fontFamily: 'InstrumentSans',
     colorScheme: ColorScheme.fromSeed(
       seedColor: C.primary,
+      brightness: C.dark ? Brightness.dark : Brightness.light,
       primary: C.primary,
       onPrimary: Colors.white,
       surface: C.surface,

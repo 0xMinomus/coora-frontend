@@ -2,12 +2,13 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/session.dart';
+import '../features/auth/auth_callback_page.dart';
 import '../features/auth/invite_page.dart';
 import '../features/auth/join_pending_page.dart';
 import '../features/auth/login_page.dart';
+import '../features/auth/profile_setup_page.dart';
 import '../features/calendar/calendar_page.dart';
 import '../features/chat/chat_page.dart';
-import '../features/files/files_page.dart';
 import '../features/home/home_page.dart';
 import '../features/notifications/notifications_page.dart';
 import '../features/settings/account_page.dart';
@@ -18,7 +19,10 @@ import '../features/workspace/overview_page.dart';
 import '../shared/shell.dart';
 import '../shared/ui.dart';
 
-const _public = {'/masuk', '/undangan'};
+const _public = {'/login', '/masuk', '/invite', '/undangan', '/auth/callback'};
+
+String _withQuery(String target, Uri uri) =>
+    uri.query.isEmpty ? target : '$target?${uri.query}';
 
 /// Halaman di dalam shell berganti tanpa transisi Navigator. Transisi bawaan
 /// menumpuk halaman lama dan baru; animasi masuk ada di [PageEnter].
@@ -30,42 +34,99 @@ GoRouter buildRouter(Session session) => GoRouter(
   redirect: (context, state) {
     final path = state.matchedLocation;
     final isPublic = _public.contains(path);
-    if (!session.isSignedIn && !isPublic) return '/masuk';
-    if (session.isSignedIn && path == '/masuk') {
-      return session.pendingInvite != null ? '/gabung' : '/';
+    if (!session.isSignedIn && !isPublic) return '/login';
+    if (session.isSignedIn &&
+        session.needsProfileSetup &&
+        path != '/complete-profile') {
+      return '/complete-profile';
+    }
+    if (session.isSignedIn &&
+        !session.needsProfileSetup &&
+        (path == '/complete-profile' || path == '/lengkapi-profil')) {
+      return session.pendingInvite != null ? '/join' : '/';
+    }
+    if (session.isSignedIn && (path == '/login' || path == '/masuk')) {
+      return session.pendingInvite != null ? '/join' : '/';
     }
     return null;
   },
   errorBuilder: (context, state) => Scaffold(
     body: StateView(
       icon: Icons.search_off,
-      title: 'Halaman tidak ditemukan',
-      body: 'Alamat ini tidak ada di Coora.',
-      action: Btn('Kembali ke Beranda', onPressed: () => context.go('/')),
+      title: tr('Halaman tidak ditemukan', 'Page not found'),
+      body: tr(
+        'Alamat ini tidak ada di Coora.',
+        'This address does not exist in Coora.',
+      ),
+      action: Btn(
+        tr('Kembali ke Beranda', 'Back to Home'),
+        onPressed: () => context.go('/'),
+      ),
     ),
   ),
   routes: [
-    GoRoute(path: '/masuk', builder: (_, _) => const LoginPage()),
-    GoRoute(path: '/gabung', builder: (_, _) => const JoinPendingPage()),
+    GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
+    GoRoute(
+      path: '/masuk',
+      redirect: (_, s) => _withQuery('/login', s.uri),
+    ),
+    GoRoute(
+      path: '/auth/callback',
+      builder: (_, s) => AuthCallbackPage(
+        code: s.uri.queryParameters['code'] ?? '',
+        error: s.uri.queryParameters['error'] ?? '',
+      ),
+    ),
+    GoRoute(
+      path: '/complete-profile',
+      builder: (_, _) => const ProfileSetupPage(),
+    ),
+    GoRoute(
+      path: '/lengkapi-profil',
+      redirect: (_, s) => _withQuery('/complete-profile', s.uri),
+    ),
+    GoRoute(path: '/join', builder: (_, _) => const JoinPendingPage()),
+    GoRoute(
+      path: '/gabung',
+      redirect: (_, s) => _withQuery('/join', s.uri),
+    ),
+    GoRoute(
+      path: '/invite',
+      builder: (_, s) {
+        final token = s.uri.queryParameters['token'] ?? '';
+        return InvitePage(key: ValueKey(token), token: token);
+      },
+    ),
     GoRoute(
       path: '/undangan',
-      builder: (_, s) =>
-          InvitePage(token: s.uri.queryParameters['token'] ?? ''),
+      redirect: (_, s) => _withQuery('/invite', s.uri),
+    ),
+    GoRoute(
+      path: '/kalender',
+      redirect: (_, s) => _withQuery('/calendar', s.uri),
+    ),
+    GoRoute(
+      path: '/notifikasi',
+      redirect: (_, s) => _withQuery('/notifications', s.uri),
+    ),
+    GoRoute(
+      path: '/akun',
+      redirect: (_, s) => _withQuery('/settings', s.uri),
     ),
     ShellRoute(
       builder: (_, s, child) => AppShell(location: s.uri.path, child: child),
       routes: [
         GoRoute(path: '/', pageBuilder: (_, s) => _page(s, const HomePage())),
         GoRoute(
-          path: '/kalender',
+          path: '/calendar',
           pageBuilder: (_, s) => _page(s, const MyCalendarPage()),
         ),
         GoRoute(
-          path: '/notifikasi',
+          path: '/notifications',
           pageBuilder: (_, s) => _page(s, const NotificationsPage()),
         ),
         GoRoute(
-          path: '/akun',
+          path: '/settings',
           pageBuilder: (_, s) =>
               _page(s, const PageEnter(child: AccountPage())),
         ),
@@ -80,7 +141,7 @@ GoRouter buildRouter(Session session) => GoRouter(
           ),
           routes: [
             GoRoute(
-              path: 'tugas',
+              path: 'tasks',
               pageBuilder: (_, s) => _page(
                 s,
                 BoardPage(
@@ -89,6 +150,11 @@ GoRouter buildRouter(Session session) => GoRouter(
                   openTaskId: s.uri.queryParameters['t'],
                 ),
               ),
+            ),
+            GoRoute(
+              path: 'tugas',
+              redirect: (_, s) =>
+                  _withQuery('/w/${s.pathParameters['id']}/tasks', s.uri),
             ),
             GoRoute(
               path: 'chat',
@@ -101,7 +167,7 @@ GoRouter buildRouter(Session session) => GoRouter(
               ),
             ),
             GoRoute(
-              path: 'kalender',
+              path: 'calendar',
               pageBuilder: (_, s) => _page(
                 s,
                 CalendarPage(
@@ -111,14 +177,18 @@ GoRouter buildRouter(Session session) => GoRouter(
               ),
             ),
             GoRoute(
+              path: 'kalender',
+              redirect: (_, s) =>
+                  _withQuery('/w/${s.pathParameters['id']}/calendar', s.uri),
+            ),
+            GoRoute(
+              path: 'files',
+              pageBuilder: (_, s) => _page(s, const SizedBox.shrink()),
+            ),
+            GoRoute(
               path: 'file',
-              pageBuilder: (_, s) => _page(
-                s,
-                FilesPage(
-                  key: ValueKey('f-${s.pathParameters['id']}'),
-                  id: s.pathParameters['id']!,
-                ),
-              ),
+              redirect: (_, s) =>
+                  _withQuery('/w/${s.pathParameters['id']}/files', s.uri),
             ),
             GoRoute(
               path: 'voice',
@@ -131,7 +201,7 @@ GoRouter buildRouter(Session session) => GoRouter(
               ),
             ),
             GoRoute(
-              path: 'atur',
+              path: 'settings',
               pageBuilder: (_, s) => _page(
                 s,
                 WorkspaceSettingsPage(
@@ -139,6 +209,11 @@ GoRouter buildRouter(Session session) => GoRouter(
                   id: s.pathParameters['id']!,
                 ),
               ),
+            ),
+            GoRoute(
+              path: 'atur',
+              redirect: (_, s) =>
+                  _withQuery('/w/${s.pathParameters['id']}/settings', s.uri),
             ),
           ],
         ),

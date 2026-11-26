@@ -10,5 +10,8 @@ coverage/
 .idea/
 *.iml
 .flutter-plugins-dependencies
+.trail/cache/
 bin/
 vendor/
+!web/vendor/
+!web/vendor/**

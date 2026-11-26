@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#F7F7F5",
     "theme_color": "#3D63DD",
-    "description": "Workspace kerja kelompok mahasiswa: tugas, jadwal, chat, voice, dan file Google di satu tempat.",
+    "description": "Student group workspace: tasks, schedules, chat, voice, and Google files in one place.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,10 +10,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/theme.dart';
 import '../core/api.dart';
+import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/page_cache.dart';
+import '../core/web_media.dart';
+
+export '../core/i18n.dart';
+
+bool isAllowedExternalUrl(String rawUrl) {
+  final clean = rawUrl.trim();
+  if (clean.isEmpty) return false;
+  final uri = Uri.tryParse(clean);
+  if (uri == null || !uri.hasScheme || !uri.hasAuthority) return false;
+  final scheme = uri.scheme.toLowerCase();
+  return (scheme == 'https' || scheme == 'http') && uri.host.trim().isNotEmpty;
+}
+
+bool openExternalTab(String rawUrl) {
+  if (!isAllowedExternalUrl(rawUrl)) return false;
+  final uri = Uri.parse(rawUrl.trim());
+  return openExternalTabWeb(uri.toString());
+}
 
 bool isCompact(BuildContext c) => MediaQuery.sizeOf(c).width < 900;
+
+bool get allowAutofocus =>
+    defaultTargetPlatform != TargetPlatform.iOS &&
+    defaultTargetPlatform != TargetPlatform.macOS;
 
 /// Preferensi tampilan yang disimpan di browser dan berlaku seketika.
 abstract final class Prefs {
@@ -20,10 +45,22 @@ abstract final class Prefs {
   static const _kReduce = 'coora.pref.reduce_motion';
   static const _kHidden = 'coora.pref.sidebar_hidden';
   static const _kWidth = 'coora.pref.sidebar_width';
+  static const _kDark = 'coora.pref.dark_mode';
+  static const _kLang = 'coora.pref.language';
+  static const _kWsPinned = 'coora.pref.ws_pinned';
+  static const _kWsOrder = 'coora.pref.ws_order';
+  static const _kNotifSound = 'coora.pref.notif_sound';
+  static const _kNotifChat = 'coora.pref.notif_chat';
 
   static final reduceMotion = ValueNotifier(false);
   static final sidebarHidden = ValueNotifier(false);
   static final sidebarWidth = ValueNotifier(272.0);
+  static final darkMode = ValueNotifier(false);
+  static final language = ValueNotifier<String>('en');
+  static final pinnedWorkspaces = ValueNotifier<Set<String>>(const {});
+  static final workspaceOrder = ValueNotifier<List<String>>(const []);
+  static final notifSound = ValueNotifier(true);
+  static final notifChat = ValueNotifier(true);
   static SharedPreferences? _store;
 
   static Future<void> load() async {
@@ -34,6 +71,18 @@ abstract final class Prefs {
       minSidebar,
       maxSidebar,
     );
+    final dark = p.getBool(_kDark) ?? false;
+    C.dark = dark;
+    darkMode.value = dark;
+    final lang = p.getString(_kLang) == 'id' ? 'id' : 'en';
+    L10n.lang = lang;
+    language.value = lang;
+    pinnedWorkspaces.value = (p.getStringList(_kWsPinned) ?? const []).toSet();
+    workspaceOrder.value = List<String>.unmodifiable(
+      p.getStringList(_kWsOrder) ?? const [],
+    );
+    notifSound.value = p.getBool(_kNotifSound) ?? true;
+    notifChat.value = p.getBool(_kNotifChat) ?? true;
   }
 
   static void setReduceMotion(bool v) {
@@ -46,8 +95,44 @@ abstract final class Prefs {
     _store?.setBool(_kHidden, v);
   }
 
+  static void setDarkMode(bool v) {
+    C.dark = v;
+    darkMode.value = v;
+    _store?.setBool(_kDark, v);
+  }
+
+  static void setLanguage(String code) {
+    final normalized = code == 'id' ? 'id' : 'en';
+    L10n.lang = normalized;
+    language.value = normalized;
+    _store?.setString(_kLang, normalized);
+  }
+
+  static void togglePinWorkspace(String id) {
+    final next = Set<String>.from(pinnedWorkspaces.value);
+    if (!next.remove(id)) next.add(id);
+    pinnedWorkspaces.value = Set<String>.unmodifiable(next);
+    _store?.setStringList(_kWsPinned, next.toList());
+  }
+
+  static void setWorkspaceOrder(List<String> ids) {
+    final next = List<String>.unmodifiable(ids);
+    workspaceOrder.value = next;
+    _store?.setStringList(_kWsOrder, next);
+  }
+
   static void saveSidebarWidth() =>
       _store?.setDouble(_kWidth, sidebarWidth.value);
+
+  static void setNotifSound(bool v) {
+    notifSound.value = v;
+    _store?.setBool(_kNotifSound, v);
+  }
+
+  static void setNotifChat(bool v) {
+    notifChat.value = v;
+    _store?.setBool(_kNotifChat, v);
+  }
 }
 
 /// Ruang yang dipakai navigasi kiri, supaya isi halaman tetap di tengah area kerja.
@@ -62,11 +147,11 @@ class SidebarSpace extends InheritedWidget {
   bool updateShouldNotify(SidebarSpace old) => old.width != width;
 }
 
-/// Padding halaman; di layar lebar isi berhenti di 1240px dan tetap di tengah.
+/// Padding halaman; di layar lebar isi berhenti di 1480px dan tetap di tengah.
 EdgeInsets pagePadding(BuildContext c) {
   if (isCompact(c)) return const EdgeInsets.all(S.s4);
   final area = MediaQuery.sizeOf(c).width - SidebarSpace.of(c);
-  final side = math.max(S.s6, (area - 1240) / 2);
+  final side = math.max(S.s6, (area - 1480) / 2);
   return EdgeInsets.fromLTRB(side, S.s6, side, S.s6);
 }
 
@@ -212,11 +297,11 @@ class _BtnState extends State<Btn> {
       }),
       side: WidgetStateProperty.resolveWith((s) {
         if (showFocusRing(s)) {
-          return const BorderSide(color: C.text, width: 2);
+          return BorderSide(color: C.text, width: 2);
         }
         return switch (k) {
-          BtnKind.secondary => const BorderSide(color: C.borderStrong),
-          BtnKind.danger => const BorderSide(color: C.danger),
+          BtnKind.secondary => BorderSide(color: C.borderStrong),
+          BtnKind.danger => BorderSide(color: C.danger),
           _ => BorderSide.none,
         };
       }),
@@ -293,7 +378,7 @@ class TextLink extends StatelessWidget {
         (s) => RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(6),
           side: showFocusRing(s)
-              ? const BorderSide(color: C.text, width: 2)
+              ? BorderSide(color: C.text, width: 2)
               : BorderSide.none,
         ),
       ),
@@ -331,7 +416,7 @@ class IconBtn extends StatelessWidget {
         (s) => RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(S.rSm),
           side: showFocusRing(s)
-              ? const BorderSide(color: C.text, width: 2)
+              ? BorderSide(color: C.text, width: 2)
               : BorderSide.none,
         ),
       ),
@@ -366,10 +451,75 @@ class Panel extends StatelessWidget {
   );
 }
 
+final _dataUrlImageCache = <String, Uint8List>{};
+
+Uint8List? decodeDataUrlImage(String url) {
+  final trimmed = url.trim();
+  if (!trimmed.startsWith('data:image/')) return null;
+  final cached = _dataUrlImageCache[trimmed];
+  if (cached != null) {
+    _dataUrlImageCache.remove(trimmed);
+    _dataUrlImageCache[trimmed] = cached;
+    return cached;
+  }
+  final comma = trimmed.indexOf(',');
+  if (comma < 0) return null;
+  try {
+    final bytes = base64Decode(trimmed.substring(comma + 1));
+    _dataUrlImageCache[trimmed] = bytes;
+    if (_dataUrlImageCache.length > 64) {
+      _dataUrlImageCache.remove(_dataUrlImageCache.keys.first);
+    }
+    return bytes;
+  } catch (_) {
+    return null;
+  }
+}
+
+Widget? _buildAvatarPhoto({
+  required String? url,
+  required double size,
+  required Widget fallback,
+}) {
+  final raw = url?.trim() ?? '';
+  if (raw.isEmpty) return null;
+  final memBytes = decodeDataUrlImage(raw);
+  if (memBytes != null) {
+    return Image.memory(
+      memBytes,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => fallback,
+    );
+  }
+  if (raw.startsWith('https://') || raw.startsWith('http://')) {
+    return Image.network(
+      raw,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => fallback,
+    );
+  }
+  return null;
+}
+
 class Avatar extends StatelessWidget {
-  const Avatar(this.name, {super.key, this.size = 28});
+  const Avatar(
+    this.name, {
+    super.key,
+    this.size = 28,
+    this.url,
+    this.online,
+    this.ringColor,
+  });
   final String name;
   final double size;
+  final String? url;
+  final bool? online;
+  final Color? ringColor;
 
   static String initials(String n) {
     final p = n
@@ -387,51 +537,142 @@ class Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tint = tintFor(name);
+    final fallback = Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: tint.bg, shape: BoxShape.circle),
+      child: Text(
+        initials(name),
+        style: T.smallStrong.copyWith(
+          fontSize: size * .4,
+          height: 1,
+          color: tint.title,
+        ),
+      ),
+    );
+    final photo = _buildAvatarPhoto(url: url, size: size, fallback: fallback);
+    final base = photo == null
+        ? fallback
+        : ClipOval(
+            child: SizedBox(width: size, height: size, child: photo),
+          );
+    final isOnline = online;
+    if (isOnline == null) {
+      return ExcludeSemantics(child: base);
+    }
+    final dotSize = (size * 0.30).clamp(8.0, 12.0);
     return ExcludeSemantics(
-      child: Container(
+      child: SizedBox(
         width: size,
         height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: tint.bg, shape: BoxShape.circle),
-        child: Text(
-          initials(name),
-          style: T.smallStrong.copyWith(
-            fontSize: size * .4,
-            height: 1,
-            color: tint.title,
-          ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            base,
+            IgnorePointer(
+              child: Container(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isOnline ? const Color(0xFF22C55E) : C.borderStrong,
+                    width: isOnline ? (size >= 36 ? 2.5 : 2) : 1.5,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: -1,
+              bottom: -1,
+              child: Container(
+                width: dotSize,
+                height: dotSize,
+                decoration: BoxDecoration(
+                  color: isOnline
+                      ? const Color(0xFF22C55E)
+                      : C.textPlaceholder,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: ringColor ?? C.surface,
+                    width: size <= 24 ? 1.5 : 2,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
+class OnlineStatusText extends StatelessWidget {
+  const OnlineStatusText({
+    super.key,
+    required this.online,
+    this.fontSize = 11.5,
+  });
+  final bool online;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 7,
+        height: 7,
+        decoration: BoxDecoration(
+          color: online ? const Color(0xFF22C55E) : C.textPlaceholder,
+          shape: BoxShape.circle,
+        ),
+      ),
+      const SizedBox(width: 4),
+      Text(
+        online ? 'Online' : 'Offline',
+        style: T.smallStrong.copyWith(
+          fontSize: fontSize,
+          color: online ? C.success : C.textSecondary,
+        ),
+      ),
+    ],
+  );
+}
+
 class WorkspaceMark extends StatelessWidget {
-  const WorkspaceMark(this.name, {super.key, this.size = 48});
+  const WorkspaceMark(this.name, {super.key, this.size = 48, this.url});
   final String name;
   final double size;
+  final String? url;
 
   @override
   Widget build(BuildContext context) {
     final tint = tintFor(name);
-    return ExcludeSemantics(
-      child: Container(
-        width: size,
-        height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: tint.bg,
-          borderRadius: BorderRadius.circular(size < 32 ? 6 : S.rMd),
-        ),
-        child: Text(
-          name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-          style: T.bodyStrong.copyWith(
-            fontSize: size * .45,
-            height: 1,
-            color: tint.title,
-          ),
+    final radius = BorderRadius.circular(size < 32 ? 6 : S.rMd);
+    final fallback = Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: tint.bg, borderRadius: radius),
+      child: Text(
+        name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+        style: T.bodyStrong.copyWith(
+          fontSize: size * .45,
+          height: 1,
+          color: tint.title,
         ),
       ),
+    );
+    final photo = _buildAvatarPhoto(url: url, size: size, fallback: fallback);
+    return ExcludeSemantics(
+      child: photo == null
+          ? fallback
+          : ClipRRect(
+              borderRadius: radius,
+              child: SizedBox(width: size, height: size, child: photo),
+            ),
     );
   }
 }
@@ -562,7 +803,7 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(_RingPainter o) => o.status != status;
 }
 
-const _months = [
+const _monthsId = [
   'Jan',
   'Feb',
   'Mar',
@@ -576,7 +817,41 @@ const _months = [
   'Nov',
   'Des',
 ];
-const _days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+const _monthsEn = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+const _daysId = [
+  'Senin',
+  'Selasa',
+  'Rabu',
+  'Kamis',
+  'Jumat',
+  'Sabtu',
+  'Minggu',
+];
+const _daysEn = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+
+List<String> get _months => L10n.isEn ? _monthsEn : _monthsId;
+List<String> get _days => L10n.isEn ? _daysEn : _daysId;
 
 String dayMonth(DateTime d) => '${d.day} ${_months[d.month - 1]}';
 String monthShort(DateTime d) => _months[d.month - 1];
@@ -596,30 +871,58 @@ int daysFromToday(DateTime d) {
 
 String relativeTime(DateTime d) {
   final m = DateTime.now().difference(d).inMinutes;
-  if (m < 1) return 'baru saja';
-  if (m < 60) return '$m menit lalu';
-  if (m < 60 * 24) return '${m ~/ 60} jam lalu';
+  if (m < 1) return tr('baru saja', 'just now');
+  if (m < 60) return tr('$m menit lalu', '${m}m ago');
+  if (m < 60 * 24) return tr('${m ~/ 60} jam lalu', '${m ~/ 60}h ago');
   return dayMonth(d);
 }
 
 (String, Tone) dueChip(DateTime? due, {bool done = false}) {
-  if (due == null) return ('Tanpa deadline', Tone.neutral);
+  if (due == null) return (tr('Tanpa deadline', 'No deadline'), Tone.neutral);
   if (done) return (dayMonth(due), Tone.neutral);
   final n = daysFromToday(due);
-  if (n < 0) return ('Terlambat ${-n} hari', Tone.danger);
-  if (n == 0) return ('Hari ini', Tone.warning);
-  if (n == 1) return ('Besok', Tone.warning);
+  if (n < 0) return (tr('Terlambat ${-n} hari', '${-n}d overdue'), Tone.danger);
+  if (n == 0) return (tr('Hari ini', 'Today'), Tone.warning);
+  if (n == 1) return (tr('Besok', 'Tomorrow'), Tone.warning);
   return (dayMonth(due), Tone.neutral);
 }
 
 String errorText(Object e) => switch (e) {
-  ApiError(isOffline: true) =>
+  ApiError(isOffline: true) => tr(
     'Koneksi terputus. Periksa internetmu, lalu coba lagi.',
-  ApiError(isForbidden: true) => 'Kamu tidak punya akses untuk tindakan ini.',
-  ApiError(isNotFound: true) => 'Data ini sudah tidak ada.',
-  ApiError(status: >= 500) => 'Server sedang bermasalah. Coba lagi sebentar.',
+    'Connection lost. Check your internet and try again.',
+  ),
+  ApiError(isForbidden: true) => tr(
+    'Kamu tidak punya akses untuk tindakan ini.',
+    'You do not have permission for this action.',
+  ),
+  ApiError(isNotFound: true) => tr(
+    'Data ini sudah tidak ada.',
+    'This data no longer exists.',
+  ),
+  ApiError(code: 'username_taken') => tr(
+    'Username ini sudah dipakai pengguna lain.',
+    'This username is already taken by another user.',
+  ),
+  ApiError(code: 'username_cooldown', :final message) => message,
+  ApiError(code: 'last_owner') => tr(
+    'Tidak bisa menurunkan satu-satunya Owner workspace. Pindahkan peran Owner dulu.',
+    'Cannot demote the only workspace Owner. Assign another Owner first.',
+  ),
+  ApiError(code: 'push_endpoint_conflict') => tr(
+    'Perangkat ini sudah terdaftar ke akun Coora lain untuk notifikasi push.',
+    'This device is already registered to another Coora account for push notifications.',
+  ),
+  ApiError(code: 'payload_too_large') || ApiError(status: 413) => tr(
+    'Ukuran data atau file melebihi batas yang diizinkan server.',
+    'Request or file size exceeds the server limit.',
+  ),
+  ApiError(status: >= 500) => tr(
+    'Server sedang bermasalah. Coba lagi sebentar.',
+    'Server is having issues. Please try again shortly.',
+  ),
   ApiError(:final message) => message,
-  _ => 'Terjadi kesalahan. Coba lagi.',
+  _ => tr('Terjadi kesalahan. Coba lagi.', 'Something went wrong. Please try again.'),
 };
 
 void toast(BuildContext context, String message) {
@@ -706,6 +1009,8 @@ class _LoaderState<D> extends State<Loader<D>> {
   D? _data;
   Object? _error;
   bool _loading = true;
+  bool _errorDismissed = false;
+  int _seq = 0;
 
   @override
   void initState() {
@@ -713,30 +1018,48 @@ class _LoaderState<D> extends State<Loader<D>> {
     final key = widget.cacheKey;
     final cached = key == null ? null : pageCache[key];
     if (cached is D) _data = cached;
-    _run();
+    _loading = _data == null;
+    _run(updateLoading: false);
   }
 
   @override
   void didUpdateWidget(Loader<D> old) {
     super.didUpdateWidget(old);
-    if (old.key != widget.key) _run();
+    if (old.cacheKey != widget.cacheKey) {
+      final key = widget.cacheKey;
+      final cached = key == null ? null : pageCache[key];
+      _data = cached is D ? cached : null;
+      _errorDismissed = false;
+      _run();
+    }
   }
 
-  Future<void> _run() async {
-    setState(() {
-      _loading = _data == null;
+  Future<void> _run({bool updateLoading = true}) async {
+    final seq = ++_seq;
+    if (updateLoading && mounted) {
+      setState(() {
+        _loading = _data == null;
+        _error = null;
+        _errorDismissed = false;
+      });
+    } else {
       _error = null;
-    });
+      _errorDismissed = false;
+    }
     try {
       final d = await widget.load();
+      if (seq != _seq) return;
       if (widget.cacheKey != null) pageCache[widget.cacheKey!] = d;
       if (mounted) {
         setState(() {
           _data = d;
           _loading = false;
+          _error = null;
+          _errorDismissed = false;
         });
       }
     } catch (e) {
+      if (seq != _seq) return;
       // Data lama tidak boleh menutupi akses dicabut atau data yang sudah hilang.
       final gone = e is ApiError && (e.isForbidden || e.isNotFound);
       if (gone && widget.cacheKey != null) pageCache.remove(widget.cacheKey);
@@ -744,6 +1067,7 @@ class _LoaderState<D> extends State<Loader<D>> {
         setState(() {
           if (gone) _data = null;
           _error = e;
+          _errorDismissed = false;
           _loading = false;
         });
       }
@@ -758,28 +1082,88 @@ class _LoaderState<D> extends State<Loader<D>> {
     final e = _error;
     if (e != null && _data == null) {
       if (e is ApiError && e.isForbidden) {
-        return const StateView(
+        return StateView(
           icon: Icons.lock_outline,
-          title: 'Kamu bukan anggota workspace ini',
-          body: 'Minta link undangan baru ke koordinator kelompokmu.',
+          title: tr(
+            'Kamu bukan anggota workspace ini',
+            'You are not a member of this workspace',
+          ),
+          body: tr(
+            'Minta link undangan baru ke koordinator kelompokmu.',
+            'Ask your coordinator for a new invitation link.',
+          ),
         );
       }
       if (e is ApiError && e.isNotFound) {
-        return const StateView(
+        return StateView(
           icon: Icons.search_off,
-          title: 'Halaman tidak ditemukan',
-          body: 'Workspace atau tugas ini mungkin sudah dihapus.',
+          title: tr('Halaman tidak ditemukan', 'Page not found'),
+          body: tr(
+            'Workspace atau tugas ini mungkin sudah dihapus.',
+            'This workspace or task may have been deleted.',
+          ),
         );
       }
       return StateView(
         icon: Icons.cloud_off_outlined,
-        title: 'Gagal memuat',
+        title: tr('Gagal memuat', 'Failed to load'),
         body: errorText(e),
-        action: Btn('Coba lagi', onPressed: _run),
+        action: Btn(tr('Coba lagi', 'Try again'), onPressed: _run),
       );
     }
     final content = widget.builder(context, _data as D, _run);
-    return widget.enter ? PageEnter(child: content) : content;
+    final body = widget.enter ? PageEnter(child: content) : content;
+    if (e == null || _errorDismissed) return body;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        body,
+        Positioned(
+          top: S.s3,
+          right: S.s3,
+          child: SafeArea(
+            child: Material(
+              color: C.warningBg,
+              elevation: 2,
+              borderRadius: BorderRadius.circular(S.rSm),
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 360),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: S.s3,
+                  vertical: S.s2,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(S.rSm),
+                  border: Border.all(color: C.warning.withValues(alpha: .35)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.cloud_off_outlined, size: 15, color: C.warning),
+                    const SizedBox(width: S.s2),
+                    Flexible(
+                      child: Text(
+                        errorText(e),
+                        style: T.small.copyWith(color: C.warning),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: S.s2),
+                    TextLink(tr('Coba lagi', 'Retry'), onTap: _run),
+                    const SizedBox(width: S.s1),
+                    InkWell(
+                      onTap: () => setState(() => _errorDismissed = true),
+                      child: Icon(Icons.close, size: 15, color: C.warning),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -876,11 +1260,11 @@ class ProgressLine extends StatelessWidget {
   const ProgressLine({
     super.key,
     required this.value,
-    this.color = C.primary,
+    this.color,
     this.height = 6,
   });
   final int value;
-  final Color color;
+  final Color? color;
   final double height;
 
   @override
@@ -900,7 +1284,10 @@ class ProgressLine extends StatelessWidget {
             translation: Offset(v - 1, 0),
             child: child,
           ),
-          child: ColoredBox(color: color, child: const SizedBox.expand()),
+          child: ColoredBox(
+            color: color ?? C.primary,
+            child: const SizedBox.expand(),
+          ),
         ),
       ),
     ),
@@ -1046,13 +1433,13 @@ class ChoicePill extends StatelessWidget {
         foregroundColor: WidgetStatePropertyAll(
           selected ? Colors.white : C.text,
         ),
-        overlayColor: const WidgetStatePropertyAll(C.clear),
+        overlayColor: WidgetStatePropertyAll(C.clear),
         textStyle: WidgetStatePropertyAll(T.smallStrong.copyWith(fontSize: 14)),
         shape: WidgetStateProperty.resolveWith(
           (s) => RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(S.rSm),
             side: showFocusRing(s)
-                ? const BorderSide(color: C.text, width: 2)
+                ? BorderSide(color: C.text, width: 2)
                 : BorderSide(color: selected ? C.primary : C.border),
           ),
         ),
@@ -1188,7 +1575,7 @@ class _SegmentedTabsState extends State<SegmentedTabs> {
                         (s) => RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(S.rSm),
                           side: showFocusRing(s)
-                              ? const BorderSide(color: C.text, width: 2)
+                              ? BorderSide(color: C.text, width: 2)
                               : BorderSide.none,
                         ),
                       ),
@@ -1264,9 +1651,9 @@ class StatusSplit extends StatelessWidget {
                   child: child,
                 ),
                 child: total == 0
-                    ? const ColoredBox(
+                    ? ColoredBox(
                         color: C.selected,
-                        child: SizedBox.expand(),
+                        child: const SizedBox.expand(),
                       )
                     : Row(
                         children: [
@@ -1338,7 +1725,7 @@ class SkeletonPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Memuat',
+    label: tr('Memuat', 'Loading'),
     child: const SingleChildScrollView(
       physics: NeverScrollableScrollPhysics(),
       padding: EdgeInsets.all(S.s6),
@@ -1404,7 +1791,7 @@ class CooraLogo extends StatelessWidget {
     if (onTap == null) return Semantics(label: 'Coora', child: mark);
     return Semantics(
       button: true,
-      label: 'Coora, ke Beranda',
+      label: tr('Coora, ke Beranda', 'Coora, go to Home'),
       excludeSemantics: true,
       onTap: onTap,
       child: Material(
@@ -1432,7 +1819,7 @@ Future<R?> showCooraDialog<R>(
 }) => showGeneralDialog<R>(
   context: context,
   barrierDismissible: true,
-  barrierLabel: 'Tutup dialog',
+  barrierLabel: tr('Tutup dialog', 'Close dialog'),
   barrierColor: C.inverse.withValues(alpha: .4),
   transitionDuration: MediaQuery.disableAnimationsOf(context)
       ? Duration.zero
@@ -1467,7 +1854,7 @@ Future<R?> showCooraDialog<R>(
                 ),
                 IconBtn(
                   Icons.close,
-                  label: 'Tutup',
+                  label: tr('Tutup', 'Close'),
                   onTap: () => Navigator.of(ctx).pop(),
                 ),
               ],
