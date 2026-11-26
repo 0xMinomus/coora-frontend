@@ -11,6 +11,7 @@ import '../features/auth/profile_setup_page.dart';
 import '../features/calendar/calendar_page.dart';
 import '../features/chat/chat_page.dart';
 import '../features/home/home_page.dart';
+import '../features/landing/landing_page.dart';
 import '../features/notifications/notifications_page.dart';
 import '../features/settings/account_page.dart';
 import '../features/settings/workspace_settings_page.dart';
@@ -20,7 +21,14 @@ import '../features/workspace/overview_page.dart';
 import '../shared/shell.dart';
 import '../shared/ui.dart';
 
-const _public = {'/login', '/masuk', '/invite', '/undangan', '/auth/callback'};
+const _public = {
+  '/welcome',
+  '/login',
+  '/masuk',
+  '/invite',
+  '/undangan',
+  '/auth/callback',
+};
 
 String _withQuery(String target, Uri uri) =>
     uri.query.isEmpty ? target : '$target?${uri.query}';
@@ -35,7 +43,11 @@ GoRouter buildRouter(Session session) => GoRouter(
   redirect: (context, state) {
     final path = state.matchedLocation;
     final isPublic = _public.contains(path);
+    // Pengunjung yang belum masuk dan membuka halaman utama melihat landing
+    // page; halaman lain yang butuh login tetap ke /login.
+    if (!session.isSignedIn && path == '/') return '/welcome';
     if (!session.isSignedIn && !isPublic) return '/login';
+    if (session.isSignedIn && path == '/welcome') return '/';
     // Halaman publik (undangan, callback login) dibiarkan dulu supaya token
     // di URL tidak hilang; langkah profil menyusul setelahnya.
     if (session.isSignedIn &&
@@ -69,6 +81,7 @@ GoRouter buildRouter(Session session) => GoRouter(
     ),
   ),
   routes: [
+    GoRoute(path: '/welcome', builder: (_, _) => const LandingPage()),
     GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
     GoRoute(
       path: '/masuk',

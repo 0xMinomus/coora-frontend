@@ -69,6 +69,11 @@ abstract final class C {
   static Color get primaryText =>
       dark ? const Color(0xFF8CA6FF) : const Color(0xFF3D63DD);
 
+  /// Blok biru merek untuk hero landing dan panel login. Teks putih di
+  /// atasnya lolos AA di kedua mode (5,2:1 dan 9,6:1).
+  static Color get brandBand =>
+      dark ? const Color(0xFF1F3482) : const Color(0xFF3D63DD);
+
   /// Warna teks/ikon di atas isi [primary].
   static Color get onPrimary => const Color(0xFFFFFFFF);
   static Color get onPrimaryMuted =>

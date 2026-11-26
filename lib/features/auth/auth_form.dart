@@ -59,7 +59,10 @@ class _AuthFormState extends State<AuthForm> {
     children: [
       Semantics(
         header: true,
-        child: Text(tr('Masuk ke Coora', 'Sign in to Coora'), style: T.display),
+        child: Text(
+          tr('Masuk ke Coora', 'Sign in to Coora'),
+          style: T.display.copyWith(letterSpacing: -1.2),
+        ),
       ),
       const SizedBox(height: S.s3),
       Text(

@@ -513,7 +513,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         final lang = Prefs.language.value;
         return Column(
           children: [
-            if (demoMode) const _DemoBanner(),
+            if (demoMode && !_productShots) const _DemoBanner(),
             Expanded(
               child: Material(
                 type: MaterialType.transparency,
@@ -740,6 +740,10 @@ class _ResizeHandleState extends State<_ResizeHandle> {
     );
   }
 }
+
+/// Build khusus foto produk landing page (`--dart-define=COORA_SHOTS=true`):
+/// banner versi uji disembunyikan agar tangkapan layar bersih.
+const _productShots = bool.fromEnvironment('COORA_SHOTS');
 
 class _DemoBanner extends StatelessWidget {
   const _DemoBanner();
