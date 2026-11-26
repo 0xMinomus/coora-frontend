@@ -1190,11 +1190,6 @@ class _VoiceMusicPanelState extends State<VoiceMusicPanel> {
                                   : null,
                             ),
                             Btn(
-                              tr('Sinkron', 'Sync'),
-                              icon: Icons.sync_rounded,
-                              onPressed: widget.voice.resyncJam,
-                            ),
-                            Btn(
                               isMuted
                                   ? tr('Bunyikan', 'Unmute jam')
                                   : tr('Bisukan', 'Mute jam'),
