@@ -680,20 +680,14 @@ class _AccountPageState extends State<AccountPage> {
     onChanged: onChanged,
   );
 
-  Widget _info(String label, String value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6),
-    child: Row(
-      children: [
-        SizedBox(width: 120, child: Text(label, style: T.small)),
-        Expanded(
-          child: Text(
-            value,
-            style: T.bodyStrong,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    ),
+  /// Info baca-saja ditumpuk seperti field lain (label di atas), supaya
+  /// tepi kirinya sejajar dengan Nama tampilan dan Username.
+  Widget _info(String label, String value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      FieldLabel(label),
+      Text(value, style: T.body, overflow: TextOverflow.ellipsis),
+    ],
   );
 
   @override

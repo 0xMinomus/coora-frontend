@@ -533,7 +533,9 @@ class _Column extends StatelessWidget {
               height: 44,
               child: Row(
                 children: [
-                  const SizedBox(width: S.s2),
+                  // 12 px: ikon status sejajar dengan isi kartu di bawahnya
+                  // (kartu punya padding dalam 12 px).
+                  const SizedBox(width: S.s3),
                   Semantics(
                     header: true,
                     child: Row(

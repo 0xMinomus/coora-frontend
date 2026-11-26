@@ -567,9 +567,14 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 ),
               ),
               if (totalUnread > 0)
-                TextLink(
-                  tr('Tandai semua dibaca', 'Mark all as read'),
-                  onTap: _readAll,
+                // TextLink punya padding 6 px untuk area hover; digeser agar
+                // teksnya rata dengan tepi kanan kartu di bawahnya.
+                Transform.translate(
+                  offset: const Offset(6, 0),
+                  child: TextLink(
+                    tr('Tandai semua dibaca', 'Mark all as read'),
+                    onTap: _readAll,
+                  ),
                 ),
             ],
           ),
@@ -641,6 +646,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
           margin: const EdgeInsets.only(bottom: S.s4),
           decoration: BoxDecoration(
             color: C.surface,
+            borderRadius: BorderRadius.circular(S.rLg),
+          ),
+          // Garis di lapisan depan: warna item belum dibaca tidak menimpanya.
+          foregroundDecoration: BoxDecoration(
             borderRadius: BorderRadius.circular(S.rLg),
             border: Border.all(color: C.border),
           ),
