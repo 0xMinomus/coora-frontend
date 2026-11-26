@@ -224,7 +224,7 @@ void main() {
     expect(reloaded.user?.handle, '@anggra.k');
   });
 
-  test('Existing user login does not trigger profile setup even with empty prefs', () async {
+  test('Any account without a username is asked for one, even an older account', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final now = DateTime.now().toUtc();
@@ -262,11 +262,16 @@ void main() {
     final session = Session(prefs, api: api);
     await session.signInWithCode('code-old');
     expect(session.isSignedIn, isTrue);
-    expect(session.needsProfileSetup, isFalse);
+    expect(session.needsProfileSetup, isTrue);
 
     final reloaded = await Session.load(api: api);
     expect(reloaded.isSignedIn, isTrue);
-    expect(reloaded.needsProfileSetup, isFalse);
+    expect(reloaded.needsProfileSetup, isTrue);
+
+    // Username yang sudah tersimpan untuk akun ini menghentikan langkah profil.
+    await prefs.setString('coora.username.u-existing', 'akun.lama');
+    final withUsername = await Session.load(api: api);
+    expect(withUsername.needsProfileSetup, isFalse);
   });
 
   test('isNewlyCreatedUser distinguishes fresh signups from returning logins', () {

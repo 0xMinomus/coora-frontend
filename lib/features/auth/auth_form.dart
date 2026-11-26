@@ -7,6 +7,7 @@ import '../../core/api.dart';
 import '../../core/pkce.dart';
 import '../../core/session.dart';
 import '../../core/web_media.dart';
+import '../../shared/google_logo.dart';
 import '../../shared/ui.dart';
 
 /// F-01: alur masuk Google-only melalui redirect backend dengan PKCE S256.
@@ -79,6 +80,7 @@ class _AuthFormState extends State<AuthForm> {
       Btn(
         tr('Lanjutkan dengan Google', 'Continue with Google'),
         kind: BtnKind.primary,
+        leading: const GoogleGBadge(size: 22),
         expand: true,
         busy: _busy,
         onPressed: _continueWithGoogle,

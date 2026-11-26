@@ -36,8 +36,11 @@ GoRouter buildRouter(Session session) => GoRouter(
     final path = state.matchedLocation;
     final isPublic = _public.contains(path);
     if (!session.isSignedIn && !isPublic) return '/login';
+    // Halaman publik (undangan, callback login) dibiarkan dulu supaya token
+    // di URL tidak hilang; langkah profil menyusul setelahnya.
     if (session.isSignedIn &&
         session.needsProfileSetup &&
+        !isPublic &&
         path != '/complete-profile') {
       return '/complete-profile';
     }

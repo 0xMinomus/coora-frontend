@@ -43,12 +43,17 @@ class Session extends ChangeNotifier {
 
   bool get isSignedIn => user != null;
 
+  /// Per akun, bukan per browser (permintaan Anggra 26 Nov 2026): setiap
+  /// akun yang belum punya username diminta mengisi nama tampilan dan
+  /// username setelah login. Tebakan "akun baru" dari created_at/updated_at
+  /// dibuang karena gagal di produksi. Selama backend belum menyimpan
+  /// username, akun yang mengisinya di browser lain akan ditanya sekali lagi
+  /// di browser ini; begitu backend mengirim `username`, langkah ini
+  /// otomatis berhenti muncul untuk akun itu.
   bool get needsProfileSetup {
     final u = user;
     if (u == null || demoMode) return false;
-    if (u.username.trim().isNotEmpty) return false;
-    if (_prefs.getBool('$_kProfileDonePrefix${u.id}') ?? false) return false;
-    return _prefs.getBool('$_kNeedsProfilePrefix${u.id}') ?? false;
+    return u.username.trim().isEmpty;
   }
 
   String? get pendingInvite => _prefs.getString(_kInvite);
@@ -155,19 +160,13 @@ class Session extends ChangeNotifier {
       '${username.trim().toLowerCase()}@$usernameDomain';
 
   Future<void> signInWithCode(String code, {String? codeVerifier}) async =>
-      _store(
-        await api.exchange(code, codeVerifier: codeVerifier),
-        checkNewUser: true,
-      );
+      _store(await api.exchange(code, codeVerifier: codeVerifier));
 
   Future<void> signIn(String username, String password) async =>
       _store(await api.login(emailFor(username), password));
 
   Future<void> signUp(String username, String password, String name) async =>
-      _store(
-        await api.register(emailFor(username), password, name),
-        checkNewUser: true,
-      );
+      _store(await api.register(emailFor(username), password, name));
 
   Future<void> rename(String name) async {
     final u = _hydrate(await api.updateMe(displayName: name));
@@ -302,22 +301,12 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _store(AuthResult r, {bool checkNewUser = false}) async {
+  Future<void> _store(AuthResult r) async {
     final hydrated = _hydrate(r.user);
     _access = r.accessToken;
     _refreshToken = r.refreshToken;
     user = hydrated;
     expired = false;
-    if (checkNewUser && !demoMode) {
-      final done = _prefs.getBool('$_kProfileDonePrefix${hydrated.id}') ?? false;
-      if (!done &&
-          hydrated.username.trim().isEmpty &&
-          isNewlyCreatedUser(hydrated)) {
-        await _prefs.setBool('$_kNeedsProfilePrefix${hydrated.id}', true);
-      } else {
-        await _prefs.remove('$_kNeedsProfilePrefix${hydrated.id}');
-      }
-    }
     await _prefs.setString(_kAccess, r.accessToken);
     await _prefs.setString(_kRefresh, r.refreshToken);
     await _prefs.setString(_kUser, jsonEncode(hydrated.toJson()));

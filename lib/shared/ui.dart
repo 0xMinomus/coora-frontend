@@ -224,6 +224,7 @@ class Btn extends StatefulWidget {
     this.onPressed,
     this.kind = BtnKind.secondary,
     this.icon,
+    this.leading,
     this.busy = false,
     this.expand = false,
   });
@@ -231,6 +232,9 @@ class Btn extends StatefulWidget {
   final VoidCallback? onPressed;
   final BtnKind kind;
   final IconData? icon;
+
+  /// Widget di kiri label (mis. logo merek) sebagai ganti [icon].
+  final Widget? leading;
   final bool busy, expand;
 
   @override
@@ -329,6 +333,9 @@ class _BtnState extends State<Btn> {
             child: CircularProgressIndicator(strokeWidth: 2, color: fg),
           ),
           const SizedBox(width: S.s2),
+        ] else if (widget.leading != null) ...[
+          widget.leading!,
+          const SizedBox(width: S.s2 + 2),
         ] else if (widget.icon != null) ...[
           Icon(widget.icon, size: 18),
           const SizedBox(width: S.s2),
