@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../../core/i18n.dart';
@@ -30,6 +31,7 @@ class ChatAttachment {
     this.bytes,
     this.remoteUrl = '',
     this.isVoiceNote = false,
+    this.waveformPeaks,
   });
 
   final ChatAttachmentKind kind;
@@ -41,6 +43,7 @@ class ChatAttachment {
   final Uint8List? bytes;
   final String remoteUrl;
   final bool isVoiceNote;
+  final List<double>? waveformPeaks;
 
   factory ChatAttachment.fromServer(
     ChatServerAttachment s, {
@@ -205,6 +208,90 @@ String formatFileSize(int bytes) {
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+}
+
+String fileCardSubtitle(ChatAttachment att, {int? resolvedSizeBytes}) {
+  final byteLen = att.bytes?.length ?? 0;
+  final size = (resolvedSizeBytes != null && resolvedSizeBytes > 0)
+      ? resolvedSizeBytes
+      : (att.sizeBytes > 0 ? att.sizeBytes : byteLen);
+  if (size > 0) return formatFileSize(size);
+  final dot = att.name.lastIndexOf('.');
+  if (dot >= 0 && dot + 1 < att.name.length) {
+    final ext = att.name.substring(dot + 1).trim().toUpperCase();
+    if (ext.isNotEmpty && ext.length <= 6 && !ext.contains(' ')) {
+      return '$ext · ${tr('Dokumen', 'Document')}';
+    }
+  }
+  return tr('Dokumen', 'Document');
+}
+
+List<double> resampleWaveformPeaks(List<double> raw, {int targetCount = 36}) {
+  if (raw.isEmpty || targetCount <= 0) return const [];
+  final out = List<double>.filled(targetCount, 0.14);
+  if (raw.length >= targetCount) {
+    for (var b = 0; b < targetCount; b++) {
+      final start = (b * raw.length) ~/ targetCount;
+      final end = math.max(start + 1, ((b + 1) * raw.length) ~/ targetCount);
+      var maxPeak = 0.0;
+      var sum = 0.0;
+      var count = 0;
+      for (var i = start; i < end && i < raw.length; i++) {
+        final v = raw[i].isFinite ? raw[i].clamp(0.0, 1.0) : 0.0;
+        if (v > maxPeak) maxPeak = v;
+        sum += v;
+        count++;
+      }
+      final avg = count > 0 ? sum / count : 0.0;
+      out[b] = maxPeak * 0.7 + avg * 0.3;
+    }
+  } else {
+    final denom = math.max(1, targetCount - 1);
+    for (var b = 0; b < targetCount; b++) {
+      final pos = raw.length == 1 ? 0.0 : (b * (raw.length - 1)) / denom;
+      final idx = pos.floor().clamp(0, raw.length - 1);
+      final next = math.min(idx + 1, raw.length - 1);
+      final frac = pos - idx;
+      final v0 = raw[idx].isFinite ? raw[idx].clamp(0.0, 1.0) : 0.0;
+      final v1 = raw[next].isFinite ? raw[next].clamp(0.0, 1.0) : 0.0;
+      out[b] = v0 + (v1 - v0) * frac;
+    }
+  }
+  var maxVal = 0.0;
+  for (final v in out) {
+    if (v > maxVal) maxVal = v;
+  }
+  if (maxVal > 0.08) {
+    for (var i = 0; i < out.length; i++) {
+      out[i] = ((out[i] / maxVal) * 0.96).clamp(0.12, 1.0);
+    }
+  } else {
+    for (var i = 0; i < out.length; i++) {
+      out[i] = out[i].clamp(0.12, 1.0);
+    }
+  }
+  return out;
+}
+
+List<double> fallbackWaveformBars(String seed, {int count = 36}) {
+  if (count <= 0) return const [];
+  var h = 0x811c9dc5;
+  for (final code in seed.codeUnits) {
+    h ^= code;
+    h = (h * 0x01000193) & 0x7fffffff;
+  }
+  if (h == 0) h = 0x45d9f3b;
+  var state = h;
+  return List<double>.generate(count, (i) {
+    state ^= (state << 13) & 0x7fffffff;
+    state ^= (state >> 17);
+    state ^= (state << 5) & 0x7fffffff;
+    final rand = (state & 0xffff) / 65535.0;
+    final t = i / math.max(1, count - 1);
+    final envelope = 0.72 + 0.28 * math.sin(t * math.pi);
+    final phrase = 0.65 + 0.35 * (0.5 + 0.5 * math.sin(t * 9.5 + (h % 7)));
+    return (0.16 + 0.80 * rand * envelope * phrase).clamp(0.16, 0.96);
+  });
 }
 
 String formatDurationSeconds(int seconds) {

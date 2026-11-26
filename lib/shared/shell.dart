@@ -12,6 +12,7 @@ import '../core/page_cache.dart';
 import '../core/realtime.dart';
 import '../core/session.dart';
 import '../core/web_media.dart';
+import '../core/web_push.dart';
 import '../features/files/files_keepalive.dart';
 import '../features/files/files_page.dart';
 import '../features/voice/voice_controller.dart';
@@ -52,6 +53,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final _alertedNotifIds = <String>{};
   int? _lastServerUnread;
   DateTime _lastDirectAlertAt = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _pushSyncedUserId;
 
   bool _rememberAlertedId(String id) {
     if (_alertedNotifIds.contains(id)) return false;
@@ -62,15 +64,55 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     return true;
   }
 
-  void _alertNotification({String? id, required String message}) {
+  void _alertNotification({
+    String? id,
+    String? title,
+    required String message,
+    String? osBody,
+    String? url,
+  }) {
     if (id != null && id.isNotEmpty && !_rememberAlertedId(id)) return;
     _lastDirectAlertAt = DateTime.now();
     if (Prefs.notifSound.value) {
       playNotificationSound();
     }
+    if (!isPageForeground() && webPushPermissionState() == 'granted') {
+      unawaited(
+        showOsNotification(
+          title: (title != null && title.trim().isNotEmpty)
+              ? title.trim()
+              : 'Coora',
+          body: (osBody != null && osBody.trim().isNotEmpty)
+              ? osBody.trim()
+              : message,
+          tag: id != null && id.isNotEmpty ? 'coora-$id' : 'coora-notification',
+          url: (url != null && url.isNotEmpty) ? url : '/notifications',
+        ),
+      );
+    }
     if (mounted && message.trim().isNotEmpty) {
       toast(context, message);
     }
+  }
+
+  Future<void> _syncPushSubscriptionIfGranted(Session session) async {
+    final uid = session.user?.id ?? '';
+    if (demoMode || !session.isSignedIn || uid.isEmpty) return;
+    if (_pushSyncedUserId == uid) return;
+    _pushSyncedUserId = uid;
+    if (!isWebPushSupported() || webPushPermissionState() != 'granted') return;
+    try {
+      final vapidKey = await session.api.pushVapidPublicKey();
+      if (vapidKey.isEmpty) return;
+      final sub = await syncWebPushIfGranted(vapidKey);
+      if (sub != null) {
+        await session.api.subscribePush(
+          endpoint: sub.endpoint,
+          p256dh: sub.p256dh,
+          auth: sub.auth,
+        );
+      }
+    } catch (_) {}
   }
 
   void _syncFileWorkspace(String location) {
@@ -104,10 +146,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             const Duration(seconds: 3);
         if (!recentDirect) {
           _alertNotification(
+            title: 'Coora',
             message: tr(
               'Ada notifikasi baru.',
               'You have a new notification.',
             ),
+            url: '/notifications',
           );
         }
       }
@@ -229,7 +273,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               if (notif != null) {
                 _alertNotification(
                   id: 'mention:${msg.id}',
+                  title: tr('Mention di $wsName', 'Mention in $wsName'),
                   message: notif.title,
+                  osBody: notif.body.isNotEmpty
+                      ? '${notif.title} — ${notif.body}'
+                      : notif.title,
+                  url: '/w/$wid/chat',
                 );
                 home.notifyNotificationArrived();
               }
@@ -255,7 +304,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                       'Pesan baru dari ${msg.senderName} di $wsName',
                       'New message from ${msg.senderName} in $wsName',
                     );
-              _alertNotification(id: 'chat:${msg.id}', message: label);
+              _alertNotification(
+                id: 'chat:${msg.id}',
+                title: '${msg.senderName} · $wsName',
+                message: label,
+                osBody: snippet.isNotEmpty ? snippet : label,
+                url: '/w/$wid/chat',
+              );
             }
           } else if (e.type == 'notification.created' ||
               e.type == 'notification.new') {
@@ -283,7 +338,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                           ));
               _alertNotification(
                 id: nid.isNotEmpty ? 'srv:$nid' : null,
+                title: title.isNotEmpty ? title : 'Coora',
                 message: msg,
+                osBody: body.isNotEmpty ? body : msg,
+                url: '/w/$wid',
               );
               home.notifyNotificationArrived();
             }
@@ -335,6 +393,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _fileWorkspaces = scope.fileWorkspaces;
     _syncFileWorkspace(widget.location);
     _syncChatMentionsSeen();
+    unawaited(_syncPushSubscriptionIfGranted(scope.session));
     if (scope.home.data == null) {
       scope.home.ensureLoaded().catchError((_) => HomeData.fromJson(const {}));
     } else {

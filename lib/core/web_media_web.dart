@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -410,6 +411,7 @@ class VoiceNoteRecorder {
   web.AudioContext? _audioCtx;
   web.MediaStreamAudioSourceNode? _audioSrc;
   web.AnalyserNode? _analyser;
+  web.GainNode? _muteGain;
   Timer? _levelTimer;
   final List<web.BlobPart> _chunks = [];
   DateTime? _startedAt;
@@ -434,39 +436,72 @@ class VoiceNoteRecorder {
   }
 
   void _startLevelMonitor(web.MediaStream stream, AudioLevelCallback onLevel) {
+    final existingCtx = _audioCtx;
+    _audioCtx = null;
     _stopLevelMonitor();
     try {
-      final ctx = web.AudioContext();
+      final ctx = existingCtx ?? web.AudioContext();
+      _audioCtx = ctx;
       try {
-        if (ctx.state == 'suspended') ctx.resume();
+        if (ctx.state != 'running') ctx.resume();
       } catch (_) {}
       final src = ctx.createMediaStreamSource(stream);
       final analyser = ctx.createAnalyser()
-        ..fftSize = 256
-        ..smoothingTimeConstant = 0.65;
+        ..fftSize = 512
+        ..smoothingTimeConstant = 0.35;
+      // Mute-gain sink keeps Blink/WebKit pulling PCM frames without audio feedback.
+      final muteGain = ctx.createGain();
+      muteGain.gain.value = 0.0;
       src.connect(analyser);
-      _audioCtx = ctx;
+      analyser.connect(muteGain);
+      muteGain.connect(ctx.destination);
       _audioSrc = src;
       _analyser = analyser;
+      _muteGain = muteGain;
 
-      final jsBuf = Uint8List(analyser.fftSize).toJS;
-      _levelTimer = Timer.periodic(const Duration(milliseconds: 85), (_) {
+      final timeBuf = Uint8List(analyser.fftSize).toJS;
+      final freqBuf = Uint8List(analyser.frequencyBinCount).toJS;
+      _levelTimer = Timer.periodic(const Duration(milliseconds: 55), (_) {
         final node = _analyser;
+        final audioCtx = _audioCtx;
         if (node == null || _cancelled) return;
         try {
-          node.getByteTimeDomainData(jsBuf);
-          final data = jsBuf.toDart;
+          if (audioCtx != null && audioCtx.state != 'running') {
+            audioCtx.resume();
+          }
+          node.getByteTimeDomainData(timeBuf);
+          final data = timeBuf.toDart;
           if (data.isEmpty) return;
           var sumSq = 0.0;
+          var peak = 0.0;
           for (var i = 0; i < data.length; i++) {
             final norm = (data[i] - 128) / 128.0;
+            final absN = norm.abs();
+            if (absN > peak) peak = absN;
             sumSq += norm * norm;
           }
           final rms = math.sqrt(sumSq / data.length);
-          onLevel((rms * 4.5).clamp(0.0, 1.0));
+          var raw = math.max(rms * 7.0, peak * 1.9);
+          if (raw <= 0.01) {
+            node.getByteFrequencyData(freqBuf);
+            final fData = freqBuf.toDart;
+            var fPeak = 0;
+            for (var i = 0; i < fData.length; i++) {
+              if (fData[i] > fPeak) fPeak = fData[i];
+            }
+            if (fPeak > 4) raw = fPeak / 180.0;
+          }
+          final clamped = raw.clamp(0.0, 1.0);
+          final level = clamped <= 0.015
+              ? 0.0
+              : math.pow(clamped, 0.62).toDouble().clamp(0.0, 1.0);
+          onLevel(level);
         } catch (_) {}
       });
     } catch (_) {
+      try {
+        existingCtx?.close();
+      } catch (_) {}
       var tick = 0;
       _levelTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
         if (_cancelled) return;
@@ -486,10 +521,14 @@ class VoiceNoteRecorder {
       _analyser?.disconnect();
     } catch (_) {}
     try {
+      _muteGain?.disconnect();
+    } catch (_) {}
+    try {
       _audioCtx?.close();
     } catch (_) {}
     _audioSrc = null;
     _analyser = null;
+    _muteGain = null;
     _audioCtx = null;
   }
 
@@ -497,9 +536,23 @@ class VoiceNoteRecorder {
     cancel();
     _cancelled = false;
     _chunks.clear();
-    final stream = await web.window.navigator.mediaDevices
-        .getUserMedia(web.MediaStreamConstraints(audio: true.toJS))
-        .toDart;
+    // Create and unlock AudioContext inside user gesture before awaiting getUserMedia.
+    if (onLevel != null) {
+      try {
+        final ctx = web.AudioContext();
+        if (ctx.state != 'running') ctx.resume();
+        _audioCtx = ctx;
+      } catch (_) {}
+    }
+    final web.MediaStream stream;
+    try {
+      stream = await web.window.navigator.mediaDevices
+          .getUserMedia(web.MediaStreamConstraints(audio: true.toJS))
+          .toDart;
+    } catch (_) {
+      _stopLevelMonitor();
+      rethrow;
+    }
     _stream = stream;
     if (onLevel != null) {
       _startLevelMonitor(stream, onLevel);
@@ -643,18 +696,87 @@ class VoiceNoteRecorder {
   void dispose() => cancel();
 }
 
+Future<({List<double> peaks, double durationSeconds})?> decodeAudioWaveform(
+  Uint8List bytes, {
+  int barCount = 36,
+}) async {
+  if (bytes.isEmpty || barCount <= 0) return null;
+  web.AudioContext? ctx;
+  try {
+    ctx = web.AudioContext();
+    // Copy and slice ArrayBuffer so decodeAudioData never detaches the caller's view.
+    final jsU8 = Uint8List.fromList(bytes).toJS;
+    final jsObj = jsU8 as JSObject;
+    final rawBuf = jsObj.getProperty<JSObject>('buffer'.toJS);
+    final byteOffset =
+        (jsObj.getProperty<JSAny?>('byteOffset'.toJS)?.dartify() as num?)
+            ?.toInt() ??
+        0;
+    final byteLen =
+        (jsObj.getProperty<JSAny?>('byteLength'.toJS)?.dartify() as num?)
+            ?.toInt() ??
+        bytes.length;
+    final sliced = rawBuf.callMethod<JSArrayBuffer>(
+      'slice'.toJS,
+      byteOffset.toJS,
+      (byteOffset + byteLen).toJS,
+    );
+    final audioBuf = await ctx.decodeAudioData(sliced).toDart;
+    final chan = audioBuf.getChannelData(0).toDart;
+    final dur = audioBuf.duration.isFinite && audioBuf.duration > 0
+        ? audioBuf.duration
+        : 0.0;
+    if (chan.isEmpty) return null;
+    final rawBins = List<double>.filled(barCount, 0.0);
+    var maxBin = 0.0;
+    for (var b = 0; b < barCount; b++) {
+      final start = (b * chan.length) ~/ barCount;
+      final end = math.max(start + 1, ((b + 1) * chan.length) ~/ barCount);
+      final step = math.max(1, (end - start) ~/ 256);
+      var sumSq = 0.0;
+      var count = 0;
+      var peak = 0.0;
+      for (var i = start; i < end && i < chan.length; i += step) {
+        final v = chan[i].abs();
+        if (v > peak) peak = v;
+        sumSq += v * v;
+        count++;
+      }
+      final rms = count > 0 ? math.sqrt(sumSq / count) : 0.0;
+      final energy = rms * 0.65 + peak * 0.35;
+      rawBins[b] = energy;
+      if (energy > maxBin) maxBin = energy;
+    }
+    final peaks = List<double>.generate(barCount, (i) {
+      if (maxBin <= 0.001) return 0.14;
+      final norm = (rawBins[i] / maxBin).clamp(0.0, 1.0);
+      return (0.12 + 0.88 * math.pow(norm, 0.72)).clamp(0.12, 1.0);
+    });
+    return (peaks: peaks, durationSeconds: dur);
+  } catch (_) {
+    return null;
+  } finally {
+    try {
+      ctx?.close();
+    } catch (_) {}
+  }
+}
+
 class WebAudioClipController {
   WebAudioClipController({
     required this.src,
     required this.onStateChanged,
     this.onError,
-  });
+    this.fallbackDurationSeconds = 0,
+  }) : _fallbackDuration = fallbackDurationSeconds;
 
   final String src;
   final AudioClipStateCallback onStateChanged;
   final void Function()? onError;
+  final double fallbackDurationSeconds;
 
   web.HTMLAudioElement? _audio;
+  Timer? _progressTimer;
   JSFunction? _onTimeJs;
   JSFunction? _onMetaJs;
   JSFunction? _onPlayJs;
@@ -663,6 +785,24 @@ class WebAudioClipController {
   JSFunction? _onErrJs;
   bool _disposed = false;
   double _playbackRate = 1.0;
+  double _fallbackDuration;
+
+  void setFallbackDuration(double seconds) {
+    if (seconds.isFinite && seconds > 0) {
+      _fallbackDuration = seconds;
+    }
+  }
+
+  double _effectiveDuration(web.HTMLAudioElement audio) {
+    final dur = audio.duration;
+    if (dur.isFinite && dur > 0) return dur;
+    return _fallbackDuration > 0 ? _fallbackDuration : 0.0;
+  }
+
+  void _stopProgressTimer() {
+    _progressTimer?.cancel();
+    _progressTimer = null;
+  }
 
   web.HTMLAudioElement _ensureAudio() {
     if (_audio != null) return _audio!;
@@ -673,8 +813,7 @@ class WebAudioClipController {
 
     void emit() {
       if (_disposed) return;
-      final dur = audio.duration;
-      final validDur = dur.isFinite && dur > 0 ? dur : 0.0;
+      final validDur = _effectiveDuration(audio);
       final cur = audio.currentTime.isFinite ? audio.currentTime : 0.0;
       final progress = validDur > 0 ? (cur / validDur).clamp(0.0, 1.0) : 0.0;
       onStateChanged(!audio.paused && !audio.ended, progress, validDur);
@@ -682,15 +821,26 @@ class WebAudioClipController {
 
     _onTimeJs = ((web.Event _) => emit()).toJS;
     _onMetaJs = ((web.Event _) => emit()).toJS;
-    _onPlayJs = ((web.Event _) => emit()).toJS;
-    _onPauseJs = ((web.Event _) => emit()).toJS;
+    _onPlayJs = ((web.Event _) {
+      _stopProgressTimer();
+      _progressTimer = Timer.periodic(
+        const Duration(milliseconds: 60),
+        (_) => emit(),
+      );
+      emit();
+    }).toJS;
+    _onPauseJs = ((web.Event _) {
+      _stopProgressTimer();
+      emit();
+    }).toJS;
     _onEndedJs = ((web.Event _) {
+      _stopProgressTimer();
       if (_disposed) return;
-      final dur = audio.duration;
-      final validDur = dur.isFinite && dur > 0 ? dur : 0.0;
+      final validDur = _effectiveDuration(audio);
       onStateChanged(false, 0.0, validDur);
     }).toJS;
     _onErrJs = ((web.Event _) {
+      _stopProgressTimer();
       if (!_disposed) onError?.call();
     }).toJS;
 
@@ -719,6 +869,7 @@ class WebAudioClipController {
   }
 
   void pause() {
+    _stopProgressTimer();
     _audio?.pause();
   }
 
@@ -730,14 +881,19 @@ class WebAudioClipController {
   void seek(double ratio) {
     final audio = _audio;
     if (audio == null) return;
-    final dur = audio.duration;
-    if (dur.isFinite && dur > 0) {
-      audio.currentTime = dur * ratio.clamp(0.0, 1.0);
+    final dur = _effectiveDuration(audio);
+    if (dur > 0) {
+      final clamped = ratio.clamp(0.0, 1.0);
+      audio.currentTime = dur * clamped;
+      if (!_disposed) {
+        onStateChanged(!audio.paused && !audio.ended, clamped, dur);
+      }
     }
   }
 
   void dispose() {
     _disposed = true;
+    _stopProgressTimer();
     final audio = _audio;
     _audio = null;
     if (audio == null) return;

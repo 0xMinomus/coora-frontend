@@ -20,8 +20,10 @@ bool isWebPushSupported() {
 }
 
 String webPushPermissionState() {
-  if (!isWebPushSupported()) return 'unsupported';
   try {
+    if (!web.window.isSecureContext || !web.window.has('Notification')) {
+      return 'unsupported';
+    }
     final notif = web.window.getProperty<JSObject?>('Notification'.toJS);
     final raw = notif?.getProperty<JSAny?>('permission'.toJS)?.dartify();
     return raw is String && raw.isNotEmpty ? raw : 'default';
@@ -65,15 +67,26 @@ Future<JSObject?> _ensureServiceWorkerReady() async {
   return reg as JSObject?;
 }
 
+Future<JSObject?> _findExistingRegistration() async {
+  if (!isWebPushSupported()) return null;
+  final sw = web.window.navigator.getProperty<JSObject?>('serviceWorker'.toJS);
+  if (sw == null) return null;
+  for (final scope in <JSAny?>['/'.toJS, '/sw.js'.toJS, null]) {
+    try {
+      final prom = scope == null
+          ? sw.callMethod<JSPromise<JSAny?>>('getRegistration'.toJS)
+          : sw.callMethod<JSPromise<JSAny?>>('getRegistration'.toJS, scope);
+      final reg = await prom.toDart;
+      if (reg != null) return reg as JSObject?;
+    } catch (_) {}
+  }
+  return null;
+}
+
 Future<PushSubscriptionData?> getExistingPushSubscription() async {
   if (!isWebPushSupported()) return null;
   try {
-    final sw = web.window.navigator.getProperty<JSObject?>('serviceWorker'.toJS);
-    if (sw == null) return null;
-    final regAny = await sw
-        .callMethod<JSPromise<JSAny?>>('getRegistration'.toJS, '/sw.js'.toJS)
-        .toDart;
-    final reg = regAny as JSObject?;
+    final reg = await _findExistingRegistration();
     if (reg == null) return null;
     final pm = reg.getProperty<JSObject?>('pushManager'.toJS);
     if (pm == null) return null;
@@ -84,18 +97,7 @@ Future<PushSubscriptionData?> getExistingPushSubscription() async {
   }
 }
 
-Future<PushSubscriptionData> subscribeWebPush(String vapidPublicKey) async {
-  if (!isWebPushSupported()) {
-    throw StateError('push_unsupported');
-  }
-  final notif = web.window.getProperty<JSObject>('Notification'.toJS);
-  final permJs = await notif
-      .callMethod<JSPromise<JSString>>('requestPermission'.toJS)
-      .toDart;
-  final perm = permJs.toDart;
-  if (perm != 'granted') {
-    throw StateError('push_permission_$perm');
-  }
+Future<PushSubscriptionData> _subscribeWithReadySw(String vapidPublicKey) async {
   final reg = await _ensureServiceWorkerReady();
   final pm = reg?.getProperty<JSObject?>('pushManager'.toJS);
   if (pm == null) throw StateError('push_unsupported');
@@ -119,15 +121,102 @@ Future<PushSubscriptionData> subscribeWebPush(String vapidPublicKey) async {
   return parsed;
 }
 
+Future<PushSubscriptionData> subscribeWebPush(String vapidPublicKey) async {
+  if (!isWebPushSupported()) {
+    throw StateError('push_unsupported');
+  }
+  final notif = web.window.getProperty<JSObject>('Notification'.toJS);
+  final permJs = await notif
+      .callMethod<JSPromise<JSString>>('requestPermission'.toJS)
+      .toDart;
+  final perm = permJs.toDart;
+  if (perm != 'granted') {
+    throw StateError('push_permission_$perm');
+  }
+  return _subscribeWithReadySw(vapidPublicKey);
+}
+
+Future<PushSubscriptionData?> syncWebPushIfGranted(String vapidPublicKey) async {
+  if (!isWebPushSupported() ||
+      webPushPermissionState() != 'granted' ||
+      vapidPublicKey.trim().isEmpty) {
+    return null;
+  }
+  try {
+    return await _subscribeWithReadySw(vapidPublicKey);
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<String> requestOsNotificationPermission() async {
+  try {
+    if (!web.window.isSecureContext || !web.window.has('Notification')) {
+      return 'unsupported';
+    }
+    final notif = web.window.getProperty<JSObject>('Notification'.toJS);
+    final permJs = await notif
+        .callMethod<JSPromise<JSString>>('requestPermission'.toJS)
+        .toDart;
+    final perm = permJs.toDart;
+    if (perm == 'granted' && isWebPushSupported()) {
+      await _ensureServiceWorkerReady().catchError((_) => null);
+    }
+    return perm;
+  } catch (_) {
+    return 'unsupported';
+  }
+}
+
+Future<void> showOsNotification({
+  required String title,
+  required String body,
+  String tag = '',
+  String url = '/',
+}) async {
+  try {
+    if (!web.window.isSecureContext || !web.window.has('Notification')) return;
+    if (webPushPermissionState() != 'granted') return;
+    final effectiveTag =
+        tag.trim().isNotEmpty ? tag.trim() : 'coora-notification';
+    final effectiveUrl = url.trim().isNotEmpty ? url.trim() : '/';
+    if (isWebPushSupported()) {
+      try {
+        final reg = await _ensureServiceWorkerReady();
+        if (reg != null) {
+          final data = JSObject()..setProperty('url'.toJS, effectiveUrl.toJS);
+          final opts = JSObject()
+            ..setProperty('body'.toJS, body.toJS)
+            ..setProperty('tag'.toJS, effectiveTag.toJS)
+            ..setProperty('icon'.toJS, '/icons/Icon-192.png'.toJS)
+            ..setProperty('badge'.toJS, '/icons/Icon-192.png'.toJS)
+            ..setProperty('data'.toJS, data);
+          await reg
+              .callMethod<JSPromise<JSAny?>>(
+                'showNotification'.toJS,
+                title.toJS,
+                opts,
+              )
+              .toDart;
+          return;
+        }
+      } catch (_) {}
+    }
+    web.Notification(
+      title,
+      web.NotificationOptions(
+        body: body,
+        tag: effectiveTag,
+        icon: '/icons/Icon-192.png',
+      ),
+    );
+  } catch (_) {}
+}
+
 Future<String?> unsubscribeWebPush() async {
   if (!isWebPushSupported()) return null;
   try {
-    final sw = web.window.navigator.getProperty<JSObject?>('serviceWorker'.toJS);
-    if (sw == null) return null;
-    final regAny = await sw
-        .callMethod<JSPromise<JSAny?>>('getRegistration'.toJS, '/sw.js'.toJS)
-        .toDart;
-    final reg = regAny as JSObject?;
+    final reg = await _findExistingRegistration();
     final pm = reg?.getProperty<JSObject?>('pushManager'.toJS);
     if (pm == null) return null;
     final subAny = await pm

@@ -7,7 +7,9 @@ import 'package:coora/core/models.dart';
 import 'package:coora/core/notification_chime.dart';
 import 'package:coora/core/pkce.dart';
 import 'package:coora/core/session.dart';
+import 'package:coora/core/web_push_types.dart';
 import 'package:coora/features/calendar/schedule_layout.dart';
+import 'package:coora/features/chat/chat_attachments.dart';
 import 'package:coora/features/files/files_keepalive.dart';
 import 'package:coora/features/voice/voice_music.dart';
 import 'package:coora/shared/ui.dart';
@@ -655,6 +657,104 @@ void main() {
     expect(
       fileEmbedUrl(publicForm, preview: false),
       'https://docs.google.com/forms/d/e/1FAIpQLSdDemo/viewform?embedded=true',
+    );
+  });
+
+  test('ChatServerAttachment parses fallback size keys and fileCardSubtitle never shows 0 B', () {
+    final zeroTopWithNestedSize = ChatServerAttachment.fromMessageJson({
+      'id': 'msg-size-1',
+      'message_type': 'document',
+      'attachment_id': 'att-size-1',
+      'attachment_name': 'Tugas Mandiri II.pdf',
+      'attachment_size': 0,
+      'attachment': {
+        'id': 'att-size-1',
+        'file_size': 245760,
+        'file_url': '/api/v1/workspaces/w1/attachments/att-size-1',
+      },
+    });
+    expect(zeroTopWithNestedSize, isNotNull);
+    expect(zeroTopWithNestedSize!.sizeBytes, 245760);
+
+    final topLevelFileSize = ChatServerAttachment.fromMessageJson({
+      'id': 'msg-size-2',
+      'message_type': 'document',
+      'attachment_id': 'att-size-2',
+      'file_name': 'Laporan.docx',
+      'file_size': '10240',
+      'attachment_url': '/api/v1/workspaces/w1/attachments/att-size-2',
+    });
+    expect(topLevelFileSize, isNotNull);
+    expect(topLevelFileSize!.sizeBytes, 10240);
+
+    final unknownSizePdf = const ChatAttachment(
+      kind: ChatAttachmentKind.file,
+      name: 'Tugas Mandiri II.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 0,
+      remoteUrl: '/api/v1/workspaces/w1/attachments/att-zero',
+    );
+    final unknownLabel = fileCardSubtitle(unknownSizePdf);
+    expect(unknownLabel, isNot('0 B'));
+    expect(unknownLabel, contains('PDF'));
+
+    expect(
+      fileCardSubtitle(unknownSizePdf, resolvedSizeBytes: 2048),
+      '2.0 KB',
+    );
+
+    final localBytesOnly = ChatAttachment(
+      kind: ChatAttachmentKind.file,
+      name: 'catatan.txt',
+      mimeType: 'text/plain',
+      sizeBytes: 0,
+      bytes: Uint8List(1536),
+    );
+    expect(fileCardSubtitle(localBytesOnly), '1.5 KB');
+  });
+
+  test('resampleWaveformPeaks preserves dynamic peaks and fallbackWaveformBars is organic', () {
+    final resampled = resampleWaveformPeaks([
+      0.0,
+      0.05,
+      0.1,
+      0.85,
+      0.2,
+      0.95,
+      0.15,
+      0.02,
+    ], targetCount: 36);
+    expect(resampled.length, 36);
+    for (final v in resampled) {
+      expect(v, inInclusiveRange(0.12, 1.0));
+    }
+    final minVal = resampled.reduce((a, b) => a < b ? a : b);
+    final maxVal = resampled.reduce((a, b) => a > b ? a : b);
+    expect(maxVal - minVal, greaterThan(0.5));
+
+    final downsampled = resampleWaveformPeaks(
+      List<double>.generate(120, (i) => i % 10 == 0 ? 0.9 : 0.1),
+      targetCount: 24,
+    );
+    expect(downsampled.length, 24);
+
+    final a = fallbackWaveformBars('/api/v1/workspaces/w1/voice-notes/vn-1');
+    final b = fallbackWaveformBars('/api/v1/workspaces/w1/voice-notes/vn-2');
+    expect(a.length, 36);
+    expect(a, equals(fallbackWaveformBars('/api/v1/workspaces/w1/voice-notes/vn-1')));
+    expect(a, isNot(equals(b)));
+    expect(a.toSet().length, greaterThan(10));
+  });
+
+  test('normalizeWorkspaceRouteTarget maps /workspaces/:id push URLs to /w/:id routes', () {
+    expect(normalizeWorkspaceRouteTarget('ws-123'), '/w/ws-123');
+    expect(
+      normalizeWorkspaceRouteTarget('ws-123', section: 'chat'),
+      '/w/ws-123/chat',
+    );
+    expect(
+      normalizeWorkspaceRouteTarget('ws-123', section: 'tasks', query: 't=42'),
+      '/w/ws-123/tasks?t=42',
     );
   });
 }

@@ -6,6 +6,26 @@ self.addEventListener('activate', function (event) {
   event.waitUntil(self.clients.claim());
 });
 
+function normalizeAppPath(path) {
+  return path.replace(/^\/workspaces\/([^/?#]+)(\/[^?#]*)?/, function (_, id, rest) {
+    return '/w/' + id + (rest || '');
+  });
+}
+
+function resolveSafeUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return '/';
+  if (rawUrl.startsWith('/') && !rawUrl.startsWith('//')) {
+    return normalizeAppPath(rawUrl);
+  }
+  try {
+    var parsed = new URL(rawUrl, self.location.origin);
+    if (parsed.origin === self.location.origin) {
+      return normalizeAppPath(parsed.pathname + parsed.search + parsed.hash);
+    }
+  } catch (e) {}
+  return '/';
+}
+
 self.addEventListener('push', function (event) {
   var data = {};
   if (event.data) {
@@ -32,24 +52,11 @@ self.addEventListener('push', function (event) {
       tag: tag,
       icon: '/icons/Icon-192.png',
       badge: '/icons/Icon-192.png',
-      data: { url: rawUrl }
+      vibrate: [120, 60, 120],
+      data: { url: resolveSafeUrl(rawUrl) }
     })
   );
 });
-
-function resolveSafeUrl(rawUrl) {
-  if (typeof rawUrl !== 'string' || !rawUrl) return '/';
-  if (rawUrl.startsWith('/') && !rawUrl.startsWith('//')) {
-    return rawUrl;
-  }
-  try {
-    var parsed = new URL(rawUrl, self.location.origin);
-    if (parsed.origin === self.location.origin) {
-      return parsed.pathname + parsed.search + parsed.hash;
-    }
-  } catch (e) {}
-  return '/';
-}
 
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();

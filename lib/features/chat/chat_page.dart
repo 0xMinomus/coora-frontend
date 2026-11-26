@@ -19,6 +19,33 @@ import '../workspace/workspace_frame.dart';
 import 'chat_attachments.dart';
 import 'chat_mentions.dart';
 
+final Map<String, ({List<double> peaks, double durationSeconds})>
+_sessionVoiceWaveCache = {};
+final Map<String, int> _sessionFileSizeCache = {};
+
+void _rememberSessionFileSize(String key, int bytes) {
+  if (key.isEmpty || bytes <= 0) return;
+  if (_sessionFileSizeCache.length >= 120) {
+    _sessionFileSizeCache.remove(_sessionFileSizeCache.keys.first);
+  }
+  _sessionFileSizeCache[key] = bytes;
+}
+
+void _rememberSessionVoiceWave(
+  String key,
+  List<double> peaks,
+  double durationSeconds,
+) {
+  if (key.isEmpty || peaks.isEmpty) return;
+  if (_sessionVoiceWaveCache.length >= 120) {
+    _sessionVoiceWaveCache.remove(_sessionVoiceWaveCache.keys.first);
+  }
+  _sessionVoiceWaveCache[key] = (
+    peaks: List<double>.unmodifiable(peaks),
+    durationSeconds: durationSeconds,
+  );
+}
+
 /// F-15: chat kelompok realtime.
 class ChatPage extends StatelessWidget {
   const ChatPage({super.key, required this.id});
@@ -85,10 +112,11 @@ class _ChatState extends State<_Chat> {
   bool _attachBusy = false;
   VoiceNoteRecorder? _recorder;
   bool _recording = false;
+  bool _startingRecording = false;
   bool _sendingVoice = false;
   int _recordSeconds = 0;
-  final List<double> _recordLevels = List<double>.filled(28, 0.14);
-  int _waveTick = 0;
+  final List<double> _recordLevels = List<double>.filled(48, 0.06);
+  final List<double> _recordedPeaks = <double>[];
   Timer? _recordTimer;
   final Map<String, Future<({Uint8List bytes, String mimeType})>> _mediaCache =
       {};
@@ -371,26 +399,29 @@ class _ChatState extends State<_Chat> {
   }
 
   Future<void> _startRecording() async {
-    if (_recording || _sendingVoice) return;
+    if (_recording || _startingRecording || _sendingVoice) return;
     final rec = VoiceNoteRecorder();
+    _startingRecording = true;
     try {
       _hideAttachMenu();
+      _recordedPeaks.clear();
       setState(() {
         _emojiOpen = false;
-        _waveTick = 0;
         for (var i = 0; i < _recordLevels.length; i++) {
-          _recordLevels[i] = 0.14;
+          _recordLevels[i] = 0.06;
         }
       });
       await rec.start(
         onLevel: (lvl) {
-          if (!mounted || !_recording) return;
-          final floor = 0.14 + (_waveTick++ % 3) * 0.03;
-          final next = math.max(floor, lvl).clamp(0.14, 1.0);
+          if (!mounted || (!_recording && !_startingRecording)) return;
+          final clamped = lvl.clamp(0.05, 1.0);
+          if (_recordedPeaks.length < 12000) {
+            _recordedPeaks.add(clamped);
+          }
           setState(() {
             _recordLevels
               ..removeAt(0)
-              ..add(next);
+              ..add(clamped);
           });
         },
       );
@@ -418,6 +449,7 @@ class _ChatState extends State<_Chat> {
       });
     } catch (_) {
       rec.dispose();
+      _recordedPeaks.clear();
       if (mounted) {
         toast(
           context,
@@ -427,12 +459,15 @@ class _ChatState extends State<_Chat> {
           ),
         );
       }
+    } finally {
+      _startingRecording = false;
     }
   }
 
   void _cancelRecording() {
     _recordTimer?.cancel();
     _recorder?.cancel();
+    _recordedPeaks.clear();
     setState(() {
       _recording = false;
       _recordSeconds = 0;
@@ -442,6 +477,10 @@ class _ChatState extends State<_Chat> {
   Future<void> _finishRecordingAndSend() async {
     if (!_recording || _sendingVoice) return;
     _recordTimer?.cancel();
+    final capturedPeaks = _recordedPeaks.any((v) => v > 0.09)
+        ? resampleWaveformPeaks(_recordedPeaks, targetCount: 36)
+        : null;
+    _recordedPeaks.clear();
     setState(() => _sendingVoice = true);
     try {
       final recorded = await _recorder?.stop();
@@ -463,6 +502,7 @@ class _ChatState extends State<_Chat> {
         dataUrl: recorded.dataUrl,
         bytes: recorded.bytes,
         isVoiceNote: true,
+        waveformPeaks: capturedPeaks,
       );
       await _sendAttachment(att, '');
     } on FormatException catch (e) {
@@ -684,45 +724,71 @@ class _ChatState extends State<_Chat> {
     _toBottom();
     _focus.requestFocus();
     try {
-      final ChatMessage m;
+      var m = await () async {
+        final bytes = att.bytes;
+        if (bytes != null && bytes.isNotEmpty) {
+          return att.isVoiceNote
+              ? _api.sendVoiceNoteMessage(
+                  widget.w.id,
+                  bytes: bytes,
+                  fileName: att.name,
+                  mimeType: att.mimeType,
+                  durationSeconds: att.durationSeconds,
+                  replyToId: replyId,
+                )
+              : _api.sendAttachmentMessage(
+                  widget.w.id,
+                  bytes: bytes,
+                  fileName: att.name,
+                  mimeType: att.mimeType,
+                  caption: caption,
+                  replyToId: replyId,
+                );
+        }
+        return _api.sendMessage(
+          widget.w.id,
+          encodeChatAttachment(att, caption: caption),
+          replyToId: replyId,
+        );
+      }();
       final bytes = att.bytes;
       if (bytes != null && bytes.isNotEmpty) {
-        m = att.isVoiceNote
-            ? await _api.sendVoiceNoteMessage(
-                widget.w.id,
-                bytes: bytes,
-                fileName: att.name,
-                mimeType: att.mimeType,
-                durationSeconds: att.durationSeconds,
-                replyToId: replyId,
-              )
-            : await _api.sendAttachmentMessage(
-                widget.w.id,
-                bytes: bytes,
-                fileName: att.name,
-                mimeType: att.mimeType,
-                caption: caption,
-                replyToId: replyId,
-              );
         final serverAtt = m.attachment;
         if (serverAtt != null) {
           final remoteUrl = ChatAttachment.fromServer(
             serverAtt,
             workspaceId: widget.w.id,
           ).remoteUrl;
+          if (serverAtt.sizeBytes <= 0 ||
+              (serverAtt.isVoiceNote &&
+                  serverAtt.durationSeconds <= 0 &&
+                  att.durationSeconds > 0)) {
+            m = m.copyWith(
+              attachment: serverAtt.copyWith(
+                sizeBytes: serverAtt.sizeBytes > 0
+                    ? serverAtt.sizeBytes
+                    : bytes.length,
+                durationSeconds: serverAtt.durationSeconds > 0
+                    ? serverAtt.durationSeconds
+                    : att.durationSeconds,
+              ),
+            );
+          }
           if (remoteUrl.isNotEmpty) {
             _mediaCache[remoteUrl] = Future.value((
               bytes: bytes,
               mimeType: att.mimeType,
             ));
+            _rememberSessionFileSize(remoteUrl, bytes.length);
+            if (att.waveformPeaks != null && att.waveformPeaks!.isNotEmpty) {
+              _rememberSessionVoiceWave(
+                remoteUrl,
+                att.waveformPeaks!,
+                att.durationSeconds.toDouble(),
+              );
+            }
           }
         }
-      } else {
-        m = await _api.sendMessage(
-          widget.w.id,
-          encodeChatAttachment(att, caption: caption),
-          replyToId: replyId,
-        );
       }
       if (mounted) {
         setState(() {
@@ -2652,7 +2718,7 @@ class _PendingAttachmentBanner extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                Text(formatFileSize(att.sizeBytes), style: T.small),
+                Text(fileCardSubtitle(att), style: T.small),
               ],
             ),
           ),
@@ -2853,27 +2919,19 @@ class _RecordingBar extends StatelessWidget {
                       builder: (context, box) {
                         final count = box.maxWidth < 120
                             ? 16
-                            : math.min(levels.length, (box.maxWidth / 6).floor());
+                            : math.min(
+                                levels.length,
+                                math.max(18, (box.maxWidth / 5.5).floor()),
+                              );
                         final visible = count <= 0
                             ? const <double>[]
                             : levels.sublist(levels.length - count);
-                        return Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            for (final lvl in visible)
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 75),
-                                width: 3,
-                                height: (4 + 22 * lvl).clamp(4.0, 26.0),
-                                decoration: BoxDecoration(
-                                  color: C.danger.withValues(
-                                    alpha: 0.45 + 0.55 * lvl.clamp(0.0, 1.0),
-                                  ),
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
-                          ],
+                        return CustomPaint(
+                          size: Size(box.maxWidth, 28),
+                          painter: _LiveRecordingWavePainter(
+                            levels: visible,
+                            color: C.danger,
+                          ),
                         );
                       },
                     ),
@@ -3028,54 +3086,166 @@ class _AttachmentView extends StatelessWidget {
           senderAvatar: senderAvatar,
         );
       case ChatAttachmentKind.file:
-        final cardBg = mine
-            ? Colors.white.withValues(alpha: .16)
-            : C.surface;
-        final fg = mine ? Colors.white : C.text;
-        final sub = mine
-            ? Colors.white.withValues(alpha: .78)
-            : C.textSecondary;
-        return Container(
-          constraints: const BoxConstraints(maxWidth: 280),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: cardBg,
-            borderRadius: BorderRadius.circular(S.rSm),
-            border: Border.all(
-              color: mine ? Colors.white.withValues(alpha: .2) : C.border,
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(_iconForFileName(attachment.name), size: 22, color: fg),
-              const SizedBox(width: S.s2),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      attachment.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: T.smallStrong.copyWith(color: fg),
-                    ),
-                    Text(
-                      formatFileSize(attachment.sizeBytes),
-                      style: T.small.copyWith(fontSize: 11, color: sub),
-                    ),
-                  ],
-                ),
-              ),
-              _RemoteDownloadIconBtn(
-                attachment: attachment,
-                loadMedia: loadMedia,
-                color: fg,
-                size: 18,
-              ),
-            ],
-          ),
+        return _FileAttachmentCard(
+          attachment: attachment,
+          loadMedia: loadMedia,
+          mine: mine,
         );
     }
+  }
+}
+
+class _LiveRecordingWavePainter extends CustomPainter {
+  const _LiveRecordingWavePainter({
+    required this.levels,
+    required this.color,
+  });
+
+  final List<double> levels;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (levels.isEmpty || size.width <= 0 || size.height <= 0) return;
+    final n = levels.length;
+    final barW = math.min(3.2, math.max(2.0, (size.width / (n * 1.85))));
+    final spacing = n > 1 ? (size.width - n * barW) / (n - 1) : 0.0;
+    final centerY = size.height / 2;
+    final maxH = size.height - 2.0;
+
+    for (var i = 0; i < n; i++) {
+      final lvl = levels[i].clamp(0.05, 1.0);
+      final h = (4.0 + (maxH - 4.0) * lvl).clamp(4.0, maxH);
+      final edgeFade = n <= 4 ? 1.0 : (0.45 + 0.55 * (i / (n - 1)));
+      final alpha = ((0.38 + 0.62 * lvl) * edgeFade).clamp(0.28, 1.0);
+      final paint = Paint()
+        ..color = color.withValues(alpha: alpha)
+        ..style = PaintingStyle.fill;
+      final left = n == 1 ? (size.width - barW) / 2 : i * (barW + spacing);
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(left + barW / 2, centerY),
+          width: barW,
+          height: h,
+        ),
+        const Radius.circular(2),
+      );
+      canvas.drawRRect(rect, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiveRecordingWavePainter oldDelegate) => true;
+}
+
+class _FileAttachmentCard extends StatefulWidget {
+  const _FileAttachmentCard({
+    required this.attachment,
+    required this.loadMedia,
+    required this.mine,
+  });
+
+  final ChatAttachment attachment;
+  final _MediaLoader loadMedia;
+  final bool mine;
+
+  @override
+  State<_FileAttachmentCard> createState() => _FileAttachmentCardState();
+}
+
+class _FileAttachmentCardState extends State<_FileAttachmentCard> {
+  int? _resolvedSize;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncKnownSize();
+  }
+
+  @override
+  void didUpdateWidget(covariant _FileAttachmentCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.attachment.remoteUrl != widget.attachment.remoteUrl ||
+        oldWidget.attachment.sizeBytes != widget.attachment.sizeBytes) {
+      _syncKnownSize();
+    }
+  }
+
+  void _syncKnownSize() {
+    final att = widget.attachment;
+    if (att.sizeBytes > 0) {
+      _resolvedSize = att.sizeBytes;
+      if (att.remoteUrl.isNotEmpty) {
+        _rememberSessionFileSize(att.remoteUrl, att.sizeBytes);
+      }
+      return;
+    }
+    final localLen = att.bytes?.length ?? 0;
+    if (localLen > 0) {
+      _resolvedSize = localLen;
+      return;
+    }
+    if (att.remoteUrl.isNotEmpty) {
+      _resolvedSize = _sessionFileSizeCache[att.remoteUrl];
+    } else {
+      _resolvedSize = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = widget.mine;
+    final att = widget.attachment;
+    final cardBg = mine ? Colors.white.withValues(alpha: .16) : C.surface;
+    final fg = mine ? Colors.white : C.text;
+    final sub = mine ? Colors.white.withValues(alpha: .78) : C.textSecondary;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 280),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(S.rSm),
+        border: Border.all(
+          color: mine ? Colors.white.withValues(alpha: .2) : C.border,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(_iconForFileName(att.name), size: 22, color: fg),
+          const SizedBox(width: S.s2),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  att.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: T.smallStrong.copyWith(color: fg),
+                ),
+                Text(
+                  fileCardSubtitle(att, resolvedSizeBytes: _resolvedSize),
+                  style: T.small.copyWith(fontSize: 11, color: sub),
+                ),
+              ],
+            ),
+          ),
+          _RemoteDownloadIconBtn(
+            attachment: att,
+            loadMedia: widget.loadMedia,
+            color: fg,
+            size: 18,
+            onDownloaded: (bytesLen) {
+              if (bytesLen <= 0) return;
+              if (att.remoteUrl.isNotEmpty) {
+                _rememberSessionFileSize(att.remoteUrl, bytesLen);
+              }
+              if (mounted) setState(() => _resolvedSize = bytesLen);
+            },
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -3205,12 +3375,14 @@ class _RemoteDownloadIconBtn extends StatefulWidget {
     required this.loadMedia,
     required this.color,
     required this.size,
+    this.onDownloaded,
   });
 
   final ChatAttachment attachment;
   final _MediaLoader loadMedia;
   final Color color;
   final double size;
+  final void Function(int bytes)? onDownloaded;
 
   @override
   State<_RemoteDownloadIconBtn> createState() => _RemoteDownloadIconBtnState();
@@ -3227,6 +3399,7 @@ class _RemoteDownloadIconBtnState extends State<_RemoteDownloadIconBtn> {
       return;
     }
     if (att.bytes != null && att.bytes!.isNotEmpty) {
+      widget.onDownloaded?.call(att.bytes!.length);
       downloadBytes(att.bytes!, att.mimeType, att.name);
       return;
     }
@@ -3234,6 +3407,7 @@ class _RemoteDownloadIconBtnState extends State<_RemoteDownloadIconBtn> {
     setState(() => _busy = true);
     try {
       final res = await widget.loadMedia(att.remoteUrl);
+      widget.onDownloaded?.call(res.bytes.length);
       downloadBytes(res.bytes, res.mimeType, att.name);
     } catch (e) {
       if (mounted) toast(context, errorText(e));
@@ -3477,6 +3651,8 @@ class _VoiceNotePlayer extends StatefulWidget {
 }
 
 class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
+  static const _kBarCount = 36;
+
   WebAudioClipController? _ctrl;
   String? _blobUrl;
   Uint8List? _cachedBytes;
@@ -3487,23 +3663,70 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
   double _progress = 0;
   double _duration = 0;
   double _rate = 1.0;
+  double? _pendingSeekRatio;
+  int _waveGen = 0;
 
   @override
   void initState() {
     super.initState();
-    _bars = _buildWaveformBars(widget.attachment);
-    _initAudioSource();
+    _initWaveformAndSource();
   }
 
-  List<double> _buildWaveformBars(ChatAttachment att) {
-    final seedBase = att.name.codeUnits.fold<int>(
-      att.remoteUrl.length + att.dataUrl.length,
-      (a, b) => a + b * 13,
-    );
-    return List<double>.generate(28, (i) {
-      final v = math.sin((seedBase + i * 19) * 0.47).abs();
-      return 0.28 + v * 0.72;
-    });
+  String _cacheKeyFor(ChatAttachment att) {
+    if (att.remoteUrl.isNotEmpty) return att.remoteUrl;
+    if (att.dataUrl.isNotEmpty) return 'data:${att.dataUrl.length}:${att.name}';
+    return 'mem:${att.name}:${att.sizeBytes}:${att.durationSeconds}';
+  }
+
+  void _initWaveformAndSource() {
+    _waveGen++;
+    final att = widget.attachment;
+    final key = _cacheKeyFor(att);
+    final cached = _sessionVoiceWaveCache[key];
+    _duration = (cached != null && cached.durationSeconds > 0)
+        ? cached.durationSeconds
+        : att.durationSeconds.toDouble();
+    if (cached != null && cached.peaks.isNotEmpty) {
+      _bars = cached.peaks;
+    } else if (att.waveformPeaks != null && att.waveformPeaks!.isNotEmpty) {
+      _bars = att.waveformPeaks!;
+      _rememberSessionVoiceWave(key, _bars, _duration);
+    } else {
+      _bars = fallbackWaveformBars(key, count: _kBarCount);
+    }
+    _initAudioSource();
+    if (cached == null) {
+      unawaited(_ensureDecodedWaveform(key, _waveGen));
+    }
+  }
+
+  Future<void> _ensureDecodedWaveform(String key, int gen) async {
+    try {
+      var bytes = _cachedBytes ?? widget.attachment.bytes;
+      if ((bytes == null || bytes.isEmpty) &&
+          widget.attachment.remoteUrl.isNotEmpty) {
+        final res = await widget.loadMedia(widget.attachment.remoteUrl);
+        if (!mounted || gen != _waveGen) return;
+        _cachedBytes = res.bytes;
+        _cachedMime = res.mimeType;
+        bytes = res.bytes;
+      }
+      if (bytes == null || bytes.isEmpty) return;
+      final decoded = await decodeAudioWaveform(bytes, barCount: _kBarCount);
+      if (decoded == null) return;
+      final effectiveDur = decoded.durationSeconds > 0
+          ? decoded.durationSeconds
+          : _duration;
+      _rememberSessionVoiceWave(key, decoded.peaks, effectiveDur);
+      if (!mounted || gen != _waveGen) return;
+      setState(() {
+        _bars = decoded.peaks;
+        if (effectiveDur > 0) _duration = effectiveDur;
+      });
+      if (effectiveDur > 0) {
+        _ctrl?.setFallbackDuration(effectiveDur);
+      }
+    } catch (_) {}
   }
 
   void _releaseAudio() {
@@ -3518,8 +3741,12 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
 
   void _attachSource(String src) {
     _ctrl?.dispose();
+    final fallbackDur = _duration > 0
+        ? _duration
+        : widget.attachment.durationSeconds.toDouble();
     _ctrl = WebAudioClipController(
       src: src,
+      fallbackDurationSeconds: fallbackDur,
       onStateChanged: (playing, progress, dur) {
         if (!mounted) return;
         setState(() {
@@ -3540,10 +3767,14 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
         );
       },
     )..setPlaybackRate(_rate);
+    final pendingSeek = _pendingSeekRatio;
+    _pendingSeekRatio = null;
+    if (pendingSeek != null && pendingSeek > 0) {
+      _ctrl?.seek(pendingSeek);
+    }
   }
 
   void _initAudioSource() {
-    _duration = widget.attachment.durationSeconds.toDouble();
     if (widget.attachment.dataUrl.isNotEmpty) {
       _attachSource(widget.attachment.dataUrl);
     } else if (widget.attachment.bytes != null &&
@@ -3569,11 +3800,20 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
     if (widget.attachment.remoteUrl.isEmpty || _loadingAudio) return;
     setState(() => _loadingAudio = true);
     try {
-      final res = await widget.loadMedia(widget.attachment.remoteUrl);
-      if (!mounted) return;
-      _cachedBytes = res.bytes;
-      _cachedMime = res.mimeType;
-      final url = createBlobUrl(res.bytes, res.mimeType);
+      var bytes = _cachedBytes;
+      var mime = _cachedMime;
+      if (bytes == null || bytes.isEmpty) {
+        final res = await widget.loadMedia(widget.attachment.remoteUrl);
+        if (!mounted) return;
+        bytes = res.bytes;
+        mime = res.mimeType;
+        _cachedBytes = bytes;
+        _cachedMime = mime;
+      }
+      final url = createBlobUrl(
+        bytes,
+        mime ?? widget.attachment.mimeType,
+      );
       if (url.isEmpty) {
         toast(
           context,
@@ -3633,11 +3873,11 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
       _releaseAudio();
       _cachedBytes = null;
       _cachedMime = null;
-      _bars = _buildWaveformBars(widget.attachment);
       _playing = false;
       _progress = 0;
+      _pendingSeekRatio = null;
       _rate = 1.0;
-      _initAudioSource();
+      _initWaveformAndSource();
     }
   }
 
@@ -3652,13 +3892,13 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
     final mine = widget.mine;
     final activeBar = mine ? Colors.white : C.primary;
     final inactiveBar = mine
-        ? Colors.white.withValues(alpha: .36)
-        : C.borderStrong.withValues(alpha: .55);
-    final sub = mine ? Colors.white.withValues(alpha: .82) : C.textSecondary;
+        ? Colors.white.withValues(alpha: .38)
+        : C.textSecondary.withValues(alpha: .36);
+    final sub = mine ? Colors.white.withValues(alpha: .84) : C.textSecondary;
     final totalSec = _duration > 0
         ? _duration.round()
         : widget.attachment.durationSeconds;
-    final shownSec = _playing && _progress > 0
+    final shownSec = (_playing || _progress > 0) && totalSec > 0
         ? (totalSec * _progress).round().clamp(0, totalSec)
         : totalSec;
     final clampedProgress = _progress.clamp(0.0, 1.0);
@@ -3669,8 +3909,8 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
         : 'User';
 
     return Container(
-      constraints: const BoxConstraints(minWidth: 235, maxWidth: 300),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      constraints: const BoxConstraints(minWidth: 245, maxWidth: 312),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: mine ? Colors.white.withValues(alpha: .14) : C.surface,
         borderRadius: BorderRadius.circular(14),
@@ -3706,7 +3946,7 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
                     ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 9),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3716,59 +3956,41 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
                   builder: (context, box) {
                     final width = box.maxWidth <= 0 ? 120.0 : box.maxWidth;
                     void seekAt(double dx) {
-                      _ctrl?.seek((dx / width).clamp(0.0, 1.0));
+                      final ratio = (dx / width).clamp(0.0, 1.0);
+                      if (_ctrl != null) {
+                        _ctrl!.seek(ratio);
+                      } else {
+                        setState(() {
+                          _progress = ratio;
+                          _pendingSeekRatio = ratio;
+                        });
+                      }
                     }
 
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapDown: (d) => seekAt(d.localPosition.dx),
-                      onHorizontalDragStart: (d) => seekAt(d.localPosition.dx),
-                      onHorizontalDragUpdate: (d) => seekAt(d.localPosition.dx),
-                      child: SizedBox(
-                        height: 28,
-                        child: Stack(
-                          alignment: Alignment.centerLeft,
-                          clipBehavior: Clip.none,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                for (var i = 0; i < _bars.length; i++)
-                                  Container(
-                                    width: 2.5,
-                                    height: (20 * _bars[i]).clamp(4.0, 20.0),
-                                    decoration: BoxDecoration(
-                                      color: (i + 0.5) / _bars.length <=
-                                              clampedProgress
-                                          ? activeBar
-                                          : inactiveBar,
-                                      borderRadius: BorderRadius.circular(2),
-                                    ),
-                                  ),
-                              ],
+                    return MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapDown: (d) => seekAt(d.localPosition.dx),
+                        onTap: () {
+                          if (_ctrl == null) unawaited(_togglePlay());
+                        },
+                        onHorizontalDragStart: (d) => seekAt(d.localPosition.dx),
+                        onHorizontalDragUpdate: (d) =>
+                            seekAt(d.localPosition.dx),
+                        child: SizedBox(
+                          height: 30,
+                          child: CustomPaint(
+                            size: Size(width, 30),
+                            painter: _VoiceWaveformPainter(
+                              bars: _bars,
+                              progress: clampedProgress,
+                              activeColor: activeBar,
+                              inactiveColor: inactiveBar,
+                              thumbColor: mine ? Colors.white : C.primary,
+                              thumbRingColor: mine ? C.primary : C.surface,
                             ),
-                            Positioned(
-                              left: ((width - 10) * clampedProgress).clamp(
-                                0.0,
-                                math.max(0.0, width - 10),
-                              ),
-                              child: Container(
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  color: mine ? Colors.white : C.primary,
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(alpha: .2),
-                                      blurRadius: 2,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     );
@@ -3779,7 +4001,11 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
                   children: [
                     Text(
                       formatDurationSeconds(shownSec),
-                      style: T.small.copyWith(fontSize: 11, color: sub),
+                      style: T.small.copyWith(
+                        fontSize: 11,
+                        color: sub,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                     const Spacer(),
                     InkWell(
@@ -3860,4 +4086,83 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
       ),
     );
   }
+}
+
+class _VoiceWaveformPainter extends CustomPainter {
+  const _VoiceWaveformPainter({
+    required this.bars,
+    required this.progress,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.thumbColor,
+    required this.thumbRingColor,
+  });
+
+  final List<double> bars;
+  final double progress;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color thumbColor;
+  final Color thumbRingColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (bars.isEmpty || size.width <= 0 || size.height <= 0) return;
+    final n = bars.length;
+    final barW = math.min(3.0, math.max(2.0, size.width / (n * 1.9)));
+    final usableW = math.max(barW, size.width - 4.0);
+    final startX = 2.0;
+    final spacing = n > 1 ? (usableW - n * barW) / (n - 1) : 0.0;
+    final centerY = size.height / 2;
+    final maxH = size.height - 4.0;
+    final thumbX =
+        startX + ((usableW - 10.0) * progress).clamp(0.0, math.max(0.0, usableW - 10.0)) + 5.0;
+
+    final activePaint = Paint()
+      ..color = activeColor
+      ..style = PaintingStyle.fill;
+    final inactivePaint = Paint()
+      ..color = inactiveColor
+      ..style = PaintingStyle.fill;
+
+    for (var i = 0; i < n; i++) {
+      final amp = bars[i].clamp(0.12, 1.0);
+      final h = (4.5 + (maxH - 4.5) * amp).clamp(4.5, maxH);
+      final left = startX + (n == 1 ? (usableW - barW) / 2 : i * (barW + spacing));
+      final barCenter = left + barW / 2;
+      final isPlayed = progress > 0 && barCenter <= thumbX;
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(barCenter, centerY),
+          width: barW,
+          height: h,
+        ),
+        const Radius.circular(2),
+      );
+      canvas.drawRRect(rect, isPlayed ? activePaint : inactivePaint);
+    }
+
+    final shadowPaint = Paint()
+      ..color = Colors.black.withValues(alpha: 0.22)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.0);
+    canvas.drawCircle(Offset(thumbX, centerY + 0.6), 5.6, shadowPaint);
+
+    final ringPaint = Paint()
+      ..color = thumbRingColor
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(Offset(thumbX, centerY), 6.2, ringPaint);
+
+    final dotPaint = Paint()
+      ..color = thumbColor
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(Offset(thumbX, centerY), 4.7, dotPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _VoiceWaveformPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.activeColor != activeColor ||
+      oldDelegate.inactiveColor != inactiveColor ||
+      oldDelegate.thumbColor != thumbColor ||
+      oldDelegate.bars != bars;
 }

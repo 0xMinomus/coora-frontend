@@ -26,12 +26,32 @@ class ChatServerAttachment {
   final int durationSeconds;
   final bool isVoiceNote;
 
+  ChatServerAttachment copyWith({int? sizeBytes, int? durationSeconds}) =>
+      ChatServerAttachment(
+        id: id,
+        kind: kind,
+        fileName: fileName,
+        fileUrl: fileUrl,
+        mimeType: mimeType,
+        sizeBytes: sizeBytes ?? this.sizeBytes,
+        durationSeconds: durationSeconds ?? this.durationSeconds,
+        isVoiceNote: isVoiceNote,
+      );
+
   static int _parseInt(Object? v) => switch (v) {
     int n => n,
     num n => n.round(),
     String s => int.tryParse(s) ?? 0,
     _ => 0,
   };
+
+  static int _firstPositiveInt(List<Object?> candidates) {
+    for (final c in candidates) {
+      final parsed = _parseInt(c);
+      if (parsed > 0) return parsed;
+    }
+    return 0;
+  }
 
   static ChatServerAttachment? fromMessageJson(Map<String, dynamic> j) {
     final msgType = (j['message_type'] as String? ?? '').trim().toLowerCase();
@@ -105,19 +125,29 @@ class ChatServerAttachment {
             _ => 'application/octet-stream',
           };
 
-    final sizeBytes = _parseInt(
-      j['attachment_size'] ??
-          j['size_bytes'] ??
-          attMap?['size_bytes'] ??
-          vnMap?['size_bytes'],
-    );
-    final durationSeconds = _parseInt(
-      j['voice_note_duration_seconds'] ??
-          j['duration_seconds'] ??
-          j['attachment_duration_seconds'] ??
-          attMap?['duration_seconds'] ??
-          vnMap?['duration_seconds'],
-    );
+    final sizeBytes = _firstPositiveInt([
+      j['attachment_size'],
+      j['attachment_size_bytes'],
+      j['file_size'],
+      j['file_size_bytes'],
+      j['size_bytes'],
+      j['size'],
+      attMap?['size_bytes'],
+      attMap?['file_size'],
+      attMap?['file_size_bytes'],
+      attMap?['attachment_size'],
+      attMap?['size'],
+      vnMap?['size_bytes'],
+      vnMap?['file_size'],
+      vnMap?['size'],
+    ]);
+    final durationSeconds = _firstPositiveInt([
+      j['voice_note_duration_seconds'],
+      j['duration_seconds'],
+      j['attachment_duration_seconds'],
+      attMap?['duration_seconds'],
+      vnMap?['duration_seconds'],
+    ]);
 
     return ChatServerAttachment(
       id: isVoice && voiceId.isNotEmpty ? voiceId : attId,

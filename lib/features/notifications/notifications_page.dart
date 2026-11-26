@@ -1,9 +1,12 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/scope.dart';
 import '../../app/theme.dart';
 import '../../core/api.dart';
+import '../../core/session.dart';
+import '../../core/web_push.dart';
 import '../../shared/ui.dart';
 
 /// F-19: pusat notifikasi lintas workspace.
@@ -14,6 +17,8 @@ class NotificationsPage extends StatefulWidget {
 }
 
 class _NotificationsPageState extends State<NotificationsPage> {
+  static const _kPushEndpoint = 'coora.push.endpoint';
+
   NotificationPage? _page;
   bool _unreadOnly = false;
   bool _loading = false;
@@ -22,11 +27,317 @@ class _NotificationsPageState extends State<NotificationsPage> {
   HomeStore? _home;
   int _lastHomeEpoch = 0;
   int? _lastHomeUnread;
+  bool _pushSupported = false;
+  bool _pushEnabled = false;
+  bool _pushBusy = false;
+  bool _pushTestBusy = false;
+  String _pushPermission = 'default';
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _load();
+      _loadPushState();
+    });
+  }
+
+  Future<void> _loadPushState() async {
+    final supported = isWebPushSupported();
+    var perm = webPushPermissionState();
+    var existing = await getExistingPushSubscription();
+    if (!demoMode && supported && perm == 'granted' && existing == null && mounted) {
+      try {
+        final scope = AppScope.of(context);
+        final key = await scope.session.api.pushVapidPublicKey();
+        if (key.isNotEmpty) {
+          final synced = await syncWebPushIfGranted(key);
+          if (synced != null) {
+            await scope.session.api.subscribePush(
+              endpoint: synced.endpoint,
+              p256dh: synced.p256dh,
+              auth: synced.auth,
+            );
+            existing = synced;
+          }
+        }
+      } catch (_) {}
+    }
+    if (existing != null) {
+      final p = await SharedPreferences.getInstance();
+      await p.setString(_kPushEndpoint, existing.endpoint);
+    }
+    if (!mounted) return;
+    setState(() {
+      _pushSupported = supported || perm != 'unsupported';
+      _pushPermission = perm;
+      _pushEnabled = perm == 'granted' && (existing != null || !supported);
+    });
+  }
+
+  Future<void> _enablePush() async {
+    if (_pushBusy) return;
+    final scope = AppScope.of(context);
+    if (demoMode) {
+      setState(() {
+        _pushEnabled = true;
+        _pushPermission = 'granted';
+      });
+      toast(
+        context,
+        tr(
+          'Push notifikasi diaktifkan (mode uji).',
+          'Push notifications enabled (demo).',
+        ),
+      );
+      return;
+    }
+    setState(() => _pushBusy = true);
+    try {
+      final p = await SharedPreferences.getInstance();
+      String vapidKey = '';
+      try {
+        vapidKey = await scope.session.api.pushVapidPublicKey();
+      } catch (_) {}
+
+      if (vapidKey.isNotEmpty && isWebPushSupported()) {
+        final sub = await subscribeWebPush(vapidKey);
+        await scope.session.api.subscribePush(
+          endpoint: sub.endpoint,
+          p256dh: sub.p256dh,
+          auth: sub.auth,
+        );
+        await p.setString(_kPushEndpoint, sub.endpoint);
+        if (mounted) {
+          setState(() {
+            _pushEnabled = true;
+            _pushPermission = webPushPermissionState();
+          });
+          toast(
+            context,
+            tr(
+              'Push notifikasi perangkat diaktifkan.',
+              'Device push notifications enabled.',
+            ),
+          );
+        }
+      } else {
+        final perm = await requestOsNotificationPermission();
+        if (!mounted) return;
+        setState(() {
+          _pushPermission = perm;
+          _pushEnabled = perm == 'granted';
+        });
+        if (perm == 'granted') {
+          toast(
+            context,
+            tr(
+              'Notifikasi browser diaktifkan saat Coora terbuka.',
+              'Browser notifications enabled while Coora is open.',
+            ),
+          );
+        } else {
+          toast(
+            context,
+            tr(
+              'Izin notifikasi belum diberikan di browser.',
+              'Browser notification permission was not granted.',
+            ),
+          );
+        }
+      }
+    } on StateError catch (e) {
+      if (mounted) {
+        setState(() => _pushPermission = webPushPermissionState());
+        toast(
+          context,
+          e.message.startsWith('push_permission_')
+              ? tr(
+                  'Izin notifikasi browser ditolak. Aktifkan lewat ikon gembok di address bar.',
+                  'Browser notification permission denied. Enable it from browser site settings.',
+                )
+              : tr(
+                  'Gagal mengaktifkan push notifikasi di browser ini.',
+                  'Could not enable push notifications in this browser.',
+                ),
+        );
+      }
+    } catch (e) {
+      if (mounted) toast(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _pushBusy = false);
+    }
+  }
+
+  Future<void> _testPush() async {
+    if (_pushTestBusy) return;
+    final scope = AppScope.of(context);
+    setState(() => _pushTestBusy = true);
+    try {
+      var sentServer = false;
+      if (!demoMode) {
+        try {
+          await scope.session.api.testPush();
+          sentServer = true;
+        } catch (_) {}
+      }
+      if (!sentServer) {
+        await showOsNotification(
+          title: 'Coora',
+          body: tr(
+            'Push notifikasi aktif di perangkat ini.',
+            'Push notifications are active on this device.',
+          ),
+          tag: 'coora-test',
+          url: '/notifications',
+        );
+      }
+      if (mounted) {
+        toast(
+          context,
+          tr(
+            'Notifikasi uji dikirim ke perangkat ini.',
+            'Test notification sent to this device.',
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) toast(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _pushTestBusy = false);
+    }
+  }
+
+  Widget? _buildPushBanner(BuildContext context) {
+    if (!_pushSupported && !demoMode) return null;
+    if (_pushEnabled) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: S.s4),
+        padding: const EdgeInsets.symmetric(horizontal: S.s4, vertical: S.s3),
+        decoration: BoxDecoration(
+          color: C.surface,
+          borderRadius: BorderRadius.circular(S.rMd),
+          border: Border.all(color: C.border),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 9,
+              height: 9,
+              decoration: BoxDecoration(
+                color: C.success,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: S.s2),
+            Expanded(
+              child: Text(
+                tr(
+                  'Push notifikasi perangkat aktif',
+                  'Device push notifications active',
+                ),
+                style: T.smallStrong.copyWith(color: C.text),
+              ),
+            ),
+            TextLink(
+              _pushTestBusy ? tr('Mengirim...', 'Sending...') : tr('Tes', 'Test'),
+              onTap: _pushTestBusy ? () {} : _testPush,
+            ),
+            const SizedBox(width: S.s3),
+            TextLink(
+              tr('Atur', 'Settings'),
+              onTap: () => context.go('/settings'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_pushPermission == 'denied') {
+      return Container(
+        margin: const EdgeInsets.only(bottom: S.s4),
+        padding: const EdgeInsets.symmetric(horizontal: S.s4, vertical: S.s3),
+        decoration: BoxDecoration(
+          color: C.subtle,
+          borderRadius: BorderRadius.circular(S.rMd),
+          border: Border.all(color: C.border),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.notifications_off_outlined, size: 18, color: C.textSecondary),
+            const SizedBox(width: S.s3),
+            Expanded(
+              child: Text(
+                tr(
+                  'Izin notifikasi diblokir browser. Izinkan notifikasi untuk situs ini di pengaturan browser.',
+                  'Notifications are blocked by your browser. Allow notifications in browser site settings.',
+                ),
+                style: T.small,
+              ),
+            ),
+            const SizedBox(width: S.s2),
+            TextLink(
+              tr('Atur', 'Settings'),
+              onTap: () => context.go('/settings'),
+            ),
+          ],
+        ),
+      );
+    }
+    return Container(
+      margin: const EdgeInsets.only(bottom: S.s4),
+      padding: const EdgeInsets.all(S.s4),
+      decoration: BoxDecoration(
+        color: C.surface,
+        borderRadius: BorderRadius.circular(S.rMd),
+        border: Border.all(color: C.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: C.accentSubtle,
+              borderRadius: BorderRadius.circular(S.rSm),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              Icons.notifications_active_outlined,
+              size: 20,
+              color: C.primary,
+            ),
+          ),
+          const SizedBox(width: S.s3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr('Aktifkan push notifikasi', 'Enable push notifications'),
+                  style: T.bodyStrong,
+                ),
+                Text(
+                  tr(
+                    'Terima pemberitahuan chat, mention, dan tugas di perangkat walau tab diminimize atau ditutup.',
+                    'Get chat, mention, and task alerts on your device even when the tab is minimized or closed.',
+                  ),
+                  style: T.small,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: S.s3),
+          Btn(
+            _pushBusy
+                ? tr('Mengaktifkan...', 'Enabling...')
+                : tr('Aktifkan', 'Enable'),
+            kind: BtnKind.primary,
+            busy: _pushBusy,
+            onPressed: _pushBusy ? null : _enablePush,
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -209,6 +520,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
             ],
           ),
           const SizedBox(height: S.s4),
+          ?_buildPushBanner(context),
           Align(
             alignment: Alignment.centerLeft,
             child: SegmentedTabs(

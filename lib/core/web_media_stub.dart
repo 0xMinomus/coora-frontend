@@ -42,6 +42,11 @@ Future<PickedFileData?> pickChatFileData({
 
 void downloadDataUrl(String dataUrl, String fileName) {}
 
+Future<({List<double> peaks, double durationSeconds})?> decodeAudioWaveform(
+  Uint8List bytes, {
+  int barCount = 36,
+}) async => null;
+
 void installNotificationSoundUnlocker() {}
 
 void playNotificationSound({bool force = false}) {}
@@ -65,11 +70,15 @@ class WebAudioClipController {
     required this.src,
     required this.onStateChanged,
     this.onError,
+    this.fallbackDurationSeconds = 0,
   });
 
   final String src;
   final AudioClipStateCallback onStateChanged;
   final void Function()? onError;
+  final double fallbackDurationSeconds;
+
+  void setFallbackDuration(double seconds) {}
 
   Future<void> toggle() async {}
 
