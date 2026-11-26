@@ -436,17 +436,24 @@ class VoiceNoteRecorder {
     return '';
   }
 
-  void _startLevelMonitor(web.MediaStream stream, AudioLevelCallback onLevel) {
-    final existingCtx = _audioCtx;
-    _audioCtx = null;
-    _stopLevelMonitor();
+  void _startLevelMonitor(
+    web.MediaStream stream,
+    AudioLevelCallback onLevel, {
+    bool retried = false,
+  }) {
+    final existingCtx = retried ? null : _audioCtx;
+    if (retried) {
+      _stopLevelMonitor();
+    } else {
+      _audioCtx = null;
+      _stopLevelMonitor();
+    }
     try {
-      web.MediaStream? cloned;
-      try {
-        cloned = stream.clone();
-      } catch (_) {}
-      final activeStream = cloned ?? stream;
-      _monitorStream = cloned;
+      // Analyser membaca stream mic asli (bukan clone): clone track mic asli
+      // di Chrome bisa menghasilkan sinyal sunyi di Web Audio, sehingga bar
+      // soundwave diam padahal MediaRecorder tetap merekam.
+      final activeStream = stream;
+      _monitorStream = null;
 
       final ctx = (existingCtx != null && existingCtx.state != 'closed')
           ? existingCtx
@@ -473,6 +480,7 @@ class VoiceNoteRecorder {
       final timeBuf = Uint8List(analyser.fftSize).toJS;
       final freqBuf = Uint8List(analyser.frequencyBinCount).toJS;
       var runningPeak = 0.025;
+      var silentReads = 0;
       _levelTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
         final node = _analyser;
         final audioCtx = _audioCtx;
@@ -512,6 +520,22 @@ class VoiceNoteRecorder {
               }
               rms = math.sqrt(sumSq / data.length);
             }
+          }
+          // Mic asli selalu punya noise floor; nol mutlak berturut-turut
+          // berarti graph Web Audio tidak menerima sinyal. Bangun ulang sekali.
+          if (peak == 0.0) {
+            silentReads++;
+            if (silentReads == 30 && !retried && !_cancelled) {
+              final s = _stream;
+              if (s != null) {
+                scheduleMicrotask(
+                  () => _startLevelMonitor(s, onLevel, retried: true),
+                );
+                return;
+              }
+            }
+          } else {
+            silentReads = 0;
           }
           var energy = math.max(rms * 1.6, peak * 0.85);
           if (energy <= 0.001) {
