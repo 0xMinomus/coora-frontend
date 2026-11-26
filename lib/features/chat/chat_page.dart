@@ -131,6 +131,11 @@ class _ChatState extends State<_Chat> {
   String _myTypingState = 'idle';
   DateTime _lastTypingSent = DateTime.fromMillisecondsSinceEpoch(0);
   String _lastDraftText = '';
+  // Centang baca: userId -> waktu baca terakhir (GET /messages/reads).
+  Map<String, DateTime> _reads = const {};
+  bool _receiptsOn = true;
+  String? _lastMarkedId;
+  Timer? _markTimer;
   final Map<String, Future<({Uint8List bytes, String mimeType})>> _mediaCache =
       {};
   static const _maxVoiceSeconds = 600;
@@ -304,6 +309,7 @@ class _ChatState extends State<_Chat> {
     _recordTimer?.cancel();
     _typersTimer?.cancel();
     _typingIdleTimer?.cancel();
+    _markTimer?.cancel();
     _emitTyping('idle');
     _recorder?.dispose();
     _scroll
@@ -695,13 +701,60 @@ class _ChatState extends State<_Chat> {
     }
   }
 
+  Future<void> _loadReads() async {
+    if (!_receiptsOn) return;
+    try {
+      final reads = await _api.chatReads(widget.w.id);
+      if (mounted) setState(() => _reads = reads);
+    } on ApiError catch (e) {
+      // Backend lama belum punya endpoint ini: centang tetap abu-abu.
+      if (e.status == 404 || e.status == 405) _receiptsOn = false;
+    } catch (_) {}
+  }
+
+  /// Laporkan pesan terbaru yang sudah tampil sebagai terbaca (debounce).
+  void _scheduleMarkRead() {
+    if (!_receiptsOn) return;
+    _markTimer?.cancel();
+    _markTimer = Timer(const Duration(milliseconds: 800), () async {
+      if (!mounted || _byId.isEmpty) return;
+      final latest = _byId.values.reduce(
+        (a, b) => a.createdAt.isAfter(b.createdAt) ? a : b,
+      );
+      if (latest.id == _lastMarkedId) return;
+      _lastMarkedId = latest.id;
+      try {
+        await _api.markChatRead(widget.w.id, latest.id);
+      } on ApiError catch (e) {
+        if (e.status == 404 || e.status == 405) _receiptsOn = false;
+      } catch (_) {
+        _lastMarkedId = null;
+      }
+    });
+  }
+
+  void _onReceiptEvent(RealtimeEvent e) {
+    final p = e.payload is Map ? e.payload as Map : const {};
+    final uid = (p['user_id'] as String?) ?? e.actorId;
+    final at = DateTime.tryParse('${p['last_read_at'] ?? ''}');
+    if (uid.isEmpty || at == null) return;
+    final prev = _reads[uid];
+    if (prev != null && !at.isAfter(prev)) return;
+    setState(() => _reads = {..._reads, uid: at});
+  }
+
   void _onEvent(RealtimeEvent e) {
     if (e.type == 'typing.updated') {
       _onTypingEvent(e);
       return;
     }
+    if (e.type == 'receipt.updated') {
+      _onReceiptEvent(e);
+      return;
+    }
     if (e.type == 'chat.message_created' && e.payload is Map) {
       _typers.remove(e.actorId);
+      if (e.actorId != _me) _scheduleMarkRead();
       final nearBottom = !_scroll.hasClients || _scroll.position.pixels <= 140;
       final m = ChatMessage.fromJson(
         Map<String, dynamic>.from(e.payload as Map),
@@ -772,6 +825,8 @@ class _ChatState extends State<_Chat> {
       });
       _rememberCache();
       if (wasEmpty || nearBottom) _toBottom();
+      unawaited(_loadReads());
+      _scheduleMarkRead();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -1241,6 +1296,14 @@ class _ChatState extends State<_Chat> {
           senderAvatar: avatars[m.senderId],
           senderOnline: onlinePresence.isOnline(widget.w.id, m.senderId),
           mine: m.senderId == _me,
+          receipt: m.senderId == _me && _me != null
+              ? receiptFor(
+                  messageAt: m.createdAt,
+                  me: _me!,
+                  memberIds: widget.members.map((x) => x.userId),
+                  reads: _reads,
+                )
+              : null,
           showName: m.senderId != lastSender,
           pinned: pinnedSet.contains(m.id),
           highlighted: _highlightedId == m.id,
@@ -2104,8 +2167,11 @@ class _Bubble extends StatefulWidget {
     this.myHandle,
     this.replyTarget,
     this.onJumpToReply,
+    this.receipt,
   });
 
+  /// Centang untuk pesan sendiri; null untuk pesan orang lain.
+  final ReceiptState? receipt;
   final ChatMessage m;
   final String workspaceId;
   final _MediaLoader loadMedia;
@@ -2408,6 +2474,10 @@ class _BubbleState extends State<_Bubble> {
                     meta,
                     style: T.small.copyWith(fontSize: 11, color: subFg),
                   ),
+                  if (widget.receipt != null) ...[
+                    const SizedBox(width: 4),
+                    _ReceiptTicks(state: widget.receipt!, onBlue: widget.mine),
+                  ],
                   if (widget.compact) ...[
                     const SizedBox(width: 4),
                     _buildPopupButton(
@@ -2535,6 +2605,36 @@ class _BubbleState extends State<_Bubble> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Dua centang: abu-abu = terkirim, biru = sudah dibaca semua anggota.
+/// Gelembung sendiri berwarna kobalt, jadi "biru" di sini memakai biru
+/// muda terang agar tetap terlihat di atas kobalt.
+class _ReceiptTicks extends StatelessWidget {
+  const _ReceiptTicks({required this.state, required this.onBlue});
+  final ReceiptState state;
+  final bool onBlue;
+
+  static const _readOnCobalt = Color(0xFF9EE7FF);
+
+  @override
+  Widget build(BuildContext context) {
+    final read = state == ReceiptState.readByAll;
+    final color = read
+        ? (onBlue ? _readOnCobalt : C.primaryText)
+        : (onBlue ? Colors.white.withValues(alpha: .72) : C.textSecondary);
+    final label = read
+        ? tr('Dibaca semua anggota', 'Read by everyone')
+        : tr('Terkirim', 'Sent');
+    // Tooltip memberi petunjuk selain warna.
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        label: label,
+        child: Icon(Icons.done_all_rounded, size: 15, color: color),
       ),
     );
   }

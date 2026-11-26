@@ -90,6 +90,12 @@ abstract class CooraApi {
   Future<ChatMessage> editMessage(String id, String messageId, String content);
   Future<void> deleteMessage(String id, String messageId);
 
+  /// Posisi baca terakhir chat tiap anggota: userId -> waktu baca terakhir.
+  Future<Map<String, DateTime>> chatReads(String id);
+
+  /// Tandai chat sudah dibaca sampai [messageId] (pesan terbaru yang terlihat).
+  Future<void> markChatRead(String id, String messageId);
+
   Future<Schedule> createSchedule(
     String id, {
     required String title,
@@ -615,6 +621,21 @@ class HttpApi implements CooraApi {
   @override
   Future<void> deleteMessage(String id, String messageId) async {
     await _send('DELETE', '/workspaces/$id/messages/$messageId');
+  }
+
+  @override
+  Future<Map<String, DateTime>> chatReads(String id) async {
+    // _send sudah membuka amplop `data`.
+    return parseChatReads(await _send('GET', '/workspaces/$id/messages/reads'));
+  }
+
+  @override
+  Future<void> markChatRead(String id, String messageId) async {
+    await _send(
+      'POST',
+      '/workspaces/$id/messages/read',
+      body: {'message_id': messageId},
+    );
   }
 
   Map<String, dynamic> _scheduleBody(

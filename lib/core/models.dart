@@ -921,3 +921,37 @@ bool canSubmitCheckin({
   bool loading = false,
   bool busy = false,
 }) => !loading && !busy && (progress != initial || hasBlocker);
+
+
+/// `[{user_id, last_read_at}]` dari `GET /messages/reads` menjadi peta.
+Map<String, DateTime> parseChatReads(Object? raw) {
+  final out = <String, DateTime>{};
+  final items = raw is Map ? raw['items'] ?? raw['reads'] : raw;
+  if (items is! List) return out;
+  for (final item in items) {
+    if (item is! Map) continue;
+    final uid = item['user_id'];
+    final at = DateTime.tryParse('${item['last_read_at'] ?? ''}');
+    if (uid is String && uid.isNotEmpty && at != null) out[uid] = at;
+  }
+  return out;
+}
+
+/// Status pesan milik sendiri untuk centang: terkirim, atau sudah dibaca
+/// semua anggota lain. `null` bila tidak ada anggota lain.
+enum ReceiptState { sent, readByAll }
+
+ReceiptState receiptFor({
+  required DateTime messageAt,
+  required String me,
+  required Iterable<String> memberIds,
+  required Map<String, DateTime> reads,
+}) {
+  final others = memberIds.where((id) => id != me).toList();
+  if (others.isEmpty) return ReceiptState.sent;
+  for (final id in others) {
+    final at = reads[id];
+    if (at == null || at.isBefore(messageAt)) return ReceiptState.sent;
+  }
+  return ReceiptState.readByAll;
+}

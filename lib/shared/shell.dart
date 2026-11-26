@@ -18,6 +18,7 @@ import '../features/files/files_page.dart';
 import '../features/voice/voice_controller.dart';
 import '../features/voice/voice_presence.dart';
 import '../features/workspace/dialogs.dart';
+import '../features/workspace/leave_workspace.dart';
 import 'ui.dart';
 import 'workspace_tile.dart';
 
@@ -1024,6 +1025,11 @@ class _SidebarState extends State<_Sidebar> {
         pinned: pinned,
         onToggle: () => setState(() => _toggled[w.id] = !open),
         onTogglePin: () => Prefs.togglePinWorkspace(w.id),
+        onLeave: () => leaveWorkspaceFlow(
+          context,
+          workspaceId: w.id,
+          workspaceName: w.name,
+        ),
         canAcceptDrop: (draggedId) =>
             draggedId != w.id && pinnedIds.contains(draggedId) == pinned,
         onReorderDrop: (draggedId, targetId) => Prefs.setWorkspaceOrder(

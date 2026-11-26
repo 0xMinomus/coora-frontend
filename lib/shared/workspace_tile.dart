@@ -68,12 +68,16 @@ class WorkspaceSidebarTile extends StatefulWidget {
     required this.pinned,
     required this.onToggle,
     required this.onTogglePin,
+    this.onLeave,
     required this.canAcceptDrop,
     required this.onReorderDrop,
   });
   final WorkspaceSummary w;
   final bool open, pinned;
   final VoidCallback onToggle, onTogglePin;
+
+  /// Keluar dari workspace; item menu disembunyikan bila null.
+  final VoidCallback? onLeave;
   final bool Function(String draggedId) canAcceptDrop;
   final void Function(String draggedId, String targetId) onReorderDrop;
 
@@ -107,6 +111,32 @@ class _WorkspaceSidebarTileState extends State<WorkspaceSidebarTile> {
     ),
   );
 
+  List<PopupMenuEntry<String>> _menuItems() => [
+    _pinMenuItem(),
+    if (widget.onLeave != null) ...[
+      const PopupMenuDivider(height: 9),
+      PopupMenuItem<String>(
+        value: 'leave',
+        height: 36,
+        child: Row(
+          children: [
+            Icon(Icons.logout, size: 16, color: C.danger),
+            const SizedBox(width: 10),
+            Text(
+              tr('Keluar dari workspace', 'Leave workspace'),
+              style: T.body.copyWith(color: C.danger),
+            ),
+          ],
+        ),
+      ),
+    ],
+  ];
+
+  void _onMenuSelected(String? v) {
+    if (v == 'pin') widget.onTogglePin();
+    if (v == 'leave') widget.onLeave?.call();
+  }
+
   Future<void> _openContextMenu(BuildContext context, Offset globalPos) async {
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
     if (overlay == null) return;
@@ -123,13 +153,11 @@ class _WorkspaceSidebarTileState extends State<WorkspaceSidebarTile> {
         Rect.fromLTWH(globalPos.dx, globalPos.dy, 0, 0),
         Offset.zero & overlay.size,
       ),
-      items: [_pinMenuItem()],
+      items: _menuItems(),
     );
     if (!mounted) return;
     setState(() => _menuOpen = false);
-    if (selected == 'pin') {
-      widget.onTogglePin();
-    }
+    _onMenuSelected(selected);
   }
 
   @override
@@ -300,9 +328,9 @@ class _WorkspaceSidebarTileState extends State<WorkspaceSidebarTile> {
                             },
                             onSelected: (v) {
                               if (mounted) setState(() => _menuOpen = false);
-                              if (v == 'pin') widget.onTogglePin();
+                              _onMenuSelected(v);
                             },
-                            itemBuilder: (_) => [_pinMenuItem()],
+                            itemBuilder: (_) => _menuItems(),
                             child: SizedBox(
                               width: 26,
                               height: height,

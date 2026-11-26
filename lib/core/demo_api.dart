@@ -806,6 +806,13 @@ class DemoApi implements CooraApi {
   }
 
   @override
+  Future<Map<String, DateTime>> chatReads(String id) =>
+      _later(const <String, DateTime>{});
+
+  @override
+  Future<void> markChatRead(String id, String messageId) => _later(null);
+
+  @override
   Future<Schedule> createSchedule(
     String id, {
     required String title,

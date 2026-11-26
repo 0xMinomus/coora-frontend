@@ -515,4 +515,41 @@ void main() {
       MentionKind.self,
     );
   });
+
+  test('receiptFor is read only when every other member read past the message', () {
+    final at = DateTime.utc(2026, 11, 27, 10);
+    final members = ['me', 'a', 'b'];
+    expect(
+      receiptFor(messageAt: at, me: 'me', memberIds: members, reads: {}),
+      ReceiptState.sent,
+    );
+    expect(
+      receiptFor(
+        messageAt: at,
+        me: 'me',
+        memberIds: members,
+        reads: {'a': at.add(const Duration(seconds: 5))},
+      ),
+      ReceiptState.sent,
+    );
+    expect(
+      receiptFor(
+        messageAt: at,
+        me: 'me',
+        memberIds: members,
+        reads: {
+          'a': at.add(const Duration(seconds: 5)),
+          'b': at,
+        },
+      ),
+      ReceiptState.readByAll,
+    );
+    expect(
+      parseChatReads([
+        {'user_id': 'a', 'last_read_at': '2026-11-27T10:00:05Z'},
+        {'user_id': '', 'last_read_at': 'x'},
+      ]).keys,
+      ['a'],
+    );
+  });
 }
