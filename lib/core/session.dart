@@ -32,6 +32,11 @@ class Session extends ChangeNotifier {
   static const _kProfileDonePrefix = 'coora.profile_done.';
   static const _kNeedsProfilePrefix = 'coora.needs_profile.';
 
+  /// Akun ini sudah melewati langkah profil di browser ini. Kunci baru
+  /// (bukan `profile_done`) supaya penanda dari alur lama yang hanya
+  /// menyimpan username di browser tidak ikut melewatkan langkahnya.
+  static const _kProfileConfirmedPrefix = 'coora.profile_confirmed.';
+
   final SharedPreferences _prefs;
   late final CooraApi api;
 
@@ -43,17 +48,19 @@ class Session extends ChangeNotifier {
 
   bool get isSignedIn => user != null;
 
-  /// Per akun, bukan per browser (permintaan Anggra 26 Nov 2026): setiap
-  /// akun yang belum punya username diminta mengisi nama tampilan dan
-  /// username setelah login. Tebakan "akun baru" dari created_at/updated_at
-  /// dibuang karena gagal di produksi. Selama backend belum menyimpan
-  /// username, akun yang mengisinya di browser lain akan ditanya sekali lagi
-  /// di browser ini; begitu backend mengirim `username`, langkah ini
-  /// otomatis berhenti muncul untuk akun itu.
+  /// Per akun (permintaan Anggra 26 Nov 2026). Sejak backend 4ee4e13 setiap
+  /// akun mendapat username otomatis dari email, dengan
+  /// `username_changed_at` kosong; kolom itu baru terisi saat pemilik akun
+  /// memilih username sendiri. Jadi langkah profil muncul selama username
+  /// belum pernah dipilih. Bila pemilik menyimpan username otomatis apa
+  /// adanya, backend tidak mengisi `username_changed_at`, sehingga penanda
+  /// lokal [_kProfileConfirmedPrefix] mencegah langkah ini berulang.
   bool get needsProfileSetup {
     final u = user;
     if (u == null || demoMode) return false;
-    return u.username.trim().isEmpty;
+    if (u.username.trim().isEmpty) return true;
+    if (u.usernameChangedAt != null) return false;
+    return !(_prefs.getBool('$_kProfileConfirmedPrefix${u.id}') ?? false);
   }
 
   String? get pendingInvite => _prefs.getString(_kInvite);
@@ -98,7 +105,10 @@ class Session extends ChangeNotifier {
         out = out.copyWith(avatarUrl: savedAvatar.trim());
       }
     }
-    if (out.usernameChangedAt == null) {
+    // Waktu ganti username lokal hanya untuk akun yang username-nya belum
+    // dari backend; kalau backend sudah mengirim username, `null` dari
+    // backend berarti username masih otomatis dan tidak boleh ditimpa.
+    if (out.usernameChangedAt == null && u.username.trim().isEmpty) {
       final rawChanged =
           _prefs.getString('$_kUsernameChangedPrefix${out.id}') ?? '';
       final parsed = rawChanged.isEmpty ? null : DateTime.tryParse(rawChanged);
@@ -294,6 +304,7 @@ class Session extends ChangeNotifier {
     );
     await _prefs.setString('$_kUsernamePrefix${merged.id}', finalUsername);
     await _prefs.setBool('$_kProfileDonePrefix${merged.id}', true);
+    await _prefs.setBool('$_kProfileConfirmedPrefix${merged.id}', true);
     await _prefs.remove('$_kNeedsProfilePrefix${merged.id}');
     user = merged;
     pageCache.clear();

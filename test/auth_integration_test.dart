@@ -268,10 +268,83 @@ void main() {
     expect(reloaded.isSignedIn, isTrue);
     expect(reloaded.needsProfileSetup, isTrue);
 
-    // Username yang sudah tersimpan untuk akun ini menghentikan langkah profil.
+    // Langkah profil yang sudah diselesaikan untuk akun ini menghentikannya.
     await prefs.setString('coora.username.u-existing', 'akun.lama');
+    await prefs.setBool('coora.profile_confirmed.u-existing', true);
     final withUsername = await Session.load(api: api);
     expect(withUsername.needsProfileSetup, isFalse);
+  });
+
+  test('Backend auto-generated username still asks for profile until chosen', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    String? changedAt;
+    var username = 'anggrakrishna000';
+    final client = MockClient((req) async {
+      Map<String, dynamic> userJson() => {
+        'id': 'u-auto',
+        'email': 'anggrakrishna000@gmail.com',
+        'display_name': 'Anggra',
+        'avatar_url': '',
+        'username': username,
+        'username_changed_at': ?changedAt,
+      };
+      if (req.url.path == '/api/v1/auth/google/exchange') {
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'access_token': 'acc-auto',
+              'refresh_token': 'ref-auto',
+              'user': userJson(),
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (req.method == 'PATCH' && req.url.path == '/api/v1/auth/me') {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        final next = body['username'] as String?;
+        // Sama seperti backend 4ee4e13: changed_at hanya terisi bila berubah.
+        if (next != null && next != username) {
+          username = next;
+          changedAt = DateTime.now().toUtc().toIso8601String();
+        }
+        return http.Response(
+          jsonEncode({'data': userJson()}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('not found', 404);
+    });
+    final api = HttpApi(
+      token: () => 'acc-auto',
+      onRefresh: () async => null,
+      client: client,
+    );
+
+    final session = Session(prefs, api: api);
+    await session.signInWithCode('code-auto');
+    expect(session.user?.username, 'anggrakrishna000');
+    expect(session.needsProfileSetup, isTrue);
+
+    // Menyimpan username otomatis apa adanya tetap menandai langkah selesai.
+    await session.completeProfile(
+      displayName: 'Anggra',
+      username: 'anggrakrishna000',
+    );
+    expect(session.needsProfileSetup, isFalse);
+    expect((await Session.load(api: api)).needsProfileSetup, isFalse);
+
+    // Akun yang sudah memilih username (changed_at terisi) tidak ditanya,
+    // walau di browser yang belum pernah melihatnya.
+    SharedPreferences.setMockInitialValues({});
+    final fresh = Session(await SharedPreferences.getInstance(), api: api);
+    username = 'anggra.k';
+    changedAt = DateTime.now().toUtc().toIso8601String();
+    await fresh.signInWithCode('code-auto');
+    expect(fresh.needsProfileSetup, isFalse);
   });
 
   test('isNewlyCreatedUser distinguishes fresh signups from returning logins', () {
