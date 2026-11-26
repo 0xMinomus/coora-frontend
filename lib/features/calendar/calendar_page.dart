@@ -1270,7 +1270,7 @@ class _GridState extends State<_Grid> {
                           border: Border.all(color: C.border),
                           boxShadow: const [
                             BoxShadow(
-                              color: Color(0x141B1B1A),
+                              color: Color(0x14151B2B),
                               blurRadius: 16,
                               offset: Offset(0, 6),
                             ),

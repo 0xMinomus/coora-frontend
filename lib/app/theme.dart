@@ -25,22 +25,23 @@ abstract final class C {
   static Color get selected =>
       dark ? const Color(0xFF233657) : const Color(0xFFE3E7F1);
   static Color get inverse =>
-      dark ? const Color(0xFF2A3C5E) : const Color(0xFF1B1B1A);
+      dark ? const Color(0xFF2A3C5E) : const Color(0xFF1B2233);
   static Color get border =>
       dark ? const Color(0xFF24375A) : const Color(0xFFDEE2EC);
   static Color get borderStrong =>
-      dark ? const Color(0xFF4A5F88) : const Color(0xFF92928C);
+      dark ? const Color(0xFF4A5F88) : const Color(0xFF8A93A6);
   static Color get text =>
-      dark ? const Color(0xFFE7EDF8) : const Color(0xFF1B1B1A);
+      dark ? const Color(0xFFE7EDF8) : const Color(0xFF151B2B);
   static Color get textSecondary =>
-      dark ? const Color(0xFFA5B3CC) : const Color(0xFF5E5E59);
+      dark ? const Color(0xFFA5B3CC) : const Color(0xFF535D70);
 
-  /// Desain memakai #7A7A74 (4,3:1 di atas putih). Digelapkan agar lolos AA,
+  /// Netral terang memakai slate dingin (26 Nov 2026) supaya serasi dengan
+  /// latar kebiruan dan kobalt; abu hangat lama terlihat kusam. Lolos AA,
   /// termasuk di atas [subtle].
   static Color get textPlaceholder =>
-      dark ? const Color(0xFF8A99B6) : const Color(0xFF6B6B65);
+      dark ? const Color(0xFF8A99B6) : const Color(0xFF636D80);
   static Color get icon =>
-      dark ? const Color(0xFFA5B3CC) : const Color(0xFF5E5E59);
+      dark ? const Color(0xFFA5B3CC) : const Color(0xFF535D70);
   static Color get primary =>
       dark ? const Color(0xFF4A6BE0) : const Color(0xFF3D63DD);
   static Color get primaryHover =>
@@ -127,10 +128,10 @@ abstract final class ScheduleColors {
     SchedulePalette(
       key: 'abu',
       label: 'Abu',
-      bg: Color(0xFFF0F0ED),
-      border: Color(0xFF7A7A74),
-      title: Color(0xFF1B1B1A),
-      meta: Color(0xFF5E5E59),
+      bg: Color(0xFFEEF1F6),
+      border: Color(0xFF7C8699),
+      title: Color(0xFF151B2B),
+      meta: Color(0xFF535D70),
     ),
   ];
 
@@ -199,8 +200,8 @@ abstract final class S {
 /// Kedalaman: permukaan diam memakai garis, yang terangkat memakai bayangan.
 abstract final class E {
   static const _raisedLight = [
-    BoxShadow(color: Color(0x0F1B1B1A), blurRadius: 2, offset: Offset(0, 1)),
-    BoxShadow(color: Color(0x141B1B1A), blurRadius: 14, offset: Offset(0, 6)),
+    BoxShadow(color: Color(0x0F151B2B), blurRadius: 2, offset: Offset(0, 1)),
+    BoxShadow(color: Color(0x14151B2B), blurRadius: 14, offset: Offset(0, 6)),
   ];
 
   /// Di navy, bayangan hitam tipis hilang; dibuat lebih pekat agar elevasi
@@ -224,10 +225,15 @@ abstract final class T {
         color: C.text,
       );
 
-  static TextStyle get display => _b(40, FontWeight.w500, 1.1, -1.2);
-  static TextStyle get title => _b(30, FontWeight.w500, 1.15, -.75);
-  static TextStyle get heading => _b(20, FontWeight.w500, 1.25, -.3);
-  static TextStyle get section => _b(16, FontWeight.w500, 1.3, -.16);
+  /// Judul besar memakai SemiBold di mode terang agar hierarki terbaca;
+  /// di mode gelap tetap Medium karena teks terang di atas navy sudah
+  /// tampak lebih tebal (kompensasi optik).
+  static FontWeight get _strong => C.dark ? FontWeight.w500 : FontWeight.w600;
+
+  static TextStyle get display => _b(40, _strong, 1.1, -1.2);
+  static TextStyle get title => _b(30, _strong, 1.15, -.8);
+  static TextStyle get heading => _b(20, _strong, 1.25, -.3);
+  static TextStyle get section => _b(16, _strong, 1.3, -.16);
   static TextStyle get body => _b(15, FontWeight.w400, 1.45);
   static TextStyle get bodyStrong => _b(15, FontWeight.w500, 1.4);
   static TextStyle get small => _b(
