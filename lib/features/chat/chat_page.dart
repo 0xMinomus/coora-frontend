@@ -294,7 +294,7 @@ class _ChatState extends State<_Chat> {
               : '${join(typing)} are typing',
         ),
     ];
-    return parts.join(' Â· ');
+    return parts.join(' · ');
   }
 
   @override
@@ -1367,8 +1367,8 @@ class _ChatState extends State<_Chat> {
                   const SizedBox(width: 6),
                   Text(
                     tr(
-                      '$onlineCount online Â· ${widget.members.length} anggota',
-                      '$onlineCount online Â· ${widget.members.length} members',
+                      '$onlineCount online · ${widget.members.length} anggota',
+                      '$onlineCount online · ${widget.members.length} members',
                     ),
                     style: T.small,
                   ),
@@ -2243,7 +2243,7 @@ class _BubbleState extends State<_Bubble> {
     final m = widget.m;
     final mine = widget.mine;
     final meta =
-        '${hhmm(m.createdAt)}${m.editedAt != null ? tr(' Â· diedit', ' Â· edited') : ''}';
+        '${hhmm(m.createdAt)}${m.editedAt != null ? tr(' · diedit', ' · edited') : ''}';
     final bubbleBg = mine ? C.primary : C.subtle;
     final fg = mine ? Colors.white : C.text;
     final subFg = mine
