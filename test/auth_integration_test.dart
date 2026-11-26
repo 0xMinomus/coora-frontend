@@ -390,9 +390,29 @@ void main() {
     expect(peers[1].speaking, isFalse);
   });
 
-  test('canSubmitCheckin requires progress change and not loading or busy', () {
+  test('canSubmitCheckin allows blocker report without changing progress while blocking loading/busy', () {
     expect(canSubmitCheckin(progress: 0, initial: 0), isFalse);
     expect(canSubmitCheckin(progress: 50, initial: 50), isFalse);
+    expect(canSubmitCheckin(progress: 0, initial: 0, hasBlocker: true), isTrue);
+    expect(canSubmitCheckin(progress: 50, initial: 50, hasBlocker: true), isTrue);
+    expect(
+      canSubmitCheckin(
+        progress: 0,
+        initial: 0,
+        hasBlocker: true,
+        loading: true,
+      ),
+      isFalse,
+    );
+    expect(
+      canSubmitCheckin(
+        progress: 0,
+        initial: 0,
+        hasBlocker: true,
+        busy: true,
+      ),
+      isFalse,
+    );
     expect(canSubmitCheckin(progress: 50, initial: 25, loading: true), isFalse);
     expect(canSubmitCheckin(progress: 50, initial: 25, busy: true), isFalse);
     expect(canSubmitCheckin(progress: 50, initial: 25), isTrue);

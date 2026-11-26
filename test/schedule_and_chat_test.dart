@@ -439,4 +439,80 @@ void main() {
     reloaded.removeMessage('m-1');
     expect(reloaded.items(), isEmpty);
   });
+
+  test('memberMentionHandle prioritizes username with underscores and syncMembersWithSessionUser updates active member', () {
+    final withUsername = Member(
+      userId: 'u1',
+      displayName: 'Anggra',
+      email: 'anggra@gmail.com',
+      role: 'owner',
+      username: 'anggra_krishna',
+    );
+    expect(memberMentionHandle(withUsername), 'anggra_krishna');
+    expect(
+      memberMentionHandles(withUsername),
+      containsAll(['anggra_krishna', 'anggra']),
+    );
+
+    final cooraAccount = Member(
+      userId: 'u2',
+      displayName: 'Art Rumagit',
+      email: 'art_dev@coora.invalid',
+      role: 'member',
+    );
+    expect(memberMentionHandle(cooraAccount), 'art_dev');
+    expect(
+      memberMentionHandles(cooraAccount),
+      containsAll(['art_dev', 'art.rumagit']),
+    );
+
+    final parsedAlias = Member.fromJson({
+      'user_id': 'u3',
+      'display_name': 'Abilian',
+      'email': 'abilian@example.com',
+      'role': 'member',
+      'user_name': 'abilian_99',
+    });
+    expect(parsedAlias.username, 'abilian_99');
+    expect(memberMentionHandle(parsedAlias), 'abilian_99');
+
+    final staleMe = Member(
+      userId: 'u-me',
+      displayName: 'Anggra',
+      email: 'anggra@gmail.com',
+      role: 'owner',
+    );
+    final updatedSession = User(
+      id: 'u-me',
+      email: 'anggra@gmail.com',
+      displayName: 'Anggra Krishna',
+      username: 'anggra_krishna',
+      avatarUrl: 'https://cdn.coora.tech/me.png',
+    );
+    final synced = syncMembersWithSessionUser(
+      [staleMe, cooraAccount],
+      updatedSession,
+    );
+    expect(synced[0].displayName, 'Anggra Krishna');
+    expect(synced[0].username, 'anggra_krishna');
+    expect(memberMentionHandle(synced[0]), 'anggra_krishna');
+    expect(synced[1].username, '');
+
+    final uHandles = userMentionHandles(updatedSession);
+    expect(uHandles, containsAll(['anggra_krishna', 'anggra.krishna']));
+    expect(
+      detectUserMentionInMessage(
+        ChatMessage(
+          id: 'm-und',
+          senderId: 'u2',
+          senderName: 'Art Rumagit',
+          content: 'Halo @anggra_krishna tolong cek',
+          createdAt: DateTime(2026, 11, 26, 20, 0),
+        ),
+        myUserId: 'u-me',
+        myHandles: uHandles,
+      ),
+      MentionKind.self,
+    );
+  });
 }

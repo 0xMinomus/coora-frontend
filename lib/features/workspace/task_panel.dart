@@ -828,6 +828,7 @@ class _CheckinFormState extends State<_CheckinForm> {
   bool get _canSubmit => canSubmitCheckin(
     progress: _progress.round(),
     initial: widget.initial,
+    hasBlocker: _hasBlocker,
     loading: widget.loading,
     busy: _busy,
   );
@@ -961,6 +962,9 @@ class _CheckinFormState extends State<_CheckinForm> {
           TextField(
             controller: _blocker,
             style: T.body,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
             decoration: InputDecoration(
               hintText: tr(
                 'Contoh: butuh akses dataset',
@@ -974,7 +978,9 @@ class _CheckinFormState extends State<_CheckinForm> {
           Text(_error!, style: T.small.copyWith(color: C.danger)),
           const SizedBox(height: S.s2),
         ],
-        if (!widget.loading && _progress.round() == widget.initial) ...[
+        if (!widget.loading &&
+            !_hasBlocker &&
+            _progress.round() == widget.initial) ...[
           Text(
             tr(
               'Ubah progress terlebih dulu untuk mengirim progress.',
@@ -987,7 +993,9 @@ class _CheckinFormState extends State<_CheckinForm> {
         Align(
           alignment: Alignment.centerRight,
           child: Btn(
-            tr('Kirim progress', 'Send progress'),
+            (_hasBlocker && _progress.round() == widget.initial)
+                ? tr('Kirim masalah', 'Send problem')
+                : tr('Kirim progress', 'Send progress'),
             kind: BtnKind.primary,
             busy: _busy,
             onPressed: _canSubmit ? _submit : null,

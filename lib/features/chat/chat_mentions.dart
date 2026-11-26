@@ -6,13 +6,40 @@ String _normalizeTag(String raw) => raw
     .replaceAll(RegExp(r'[^a-z0-9]+'), '.')
     .replaceAll(RegExp(r'^\.+|\.+$'), '');
 
-/// Menghasilkan handle mention yang stabil untuk seorang anggota.
+String _normalizeUsername(String raw) => raw
+    .trim()
+    .toLowerCase()
+    .replaceAll(RegExp(r'[^a-z0-9_.]+'), '.')
+    .replaceAll(RegExp(r'\.{2,}'), '.')
+    .replaceAll(RegExp(r'^\.+|\.+$'), '');
+
+/// Menghasilkan handle mention utama (memprioritaskan `@username`, lalu fallback display name).
 String memberMentionHandle(Member m) {
+  final explicit = _normalizeUsername(m.username);
+  if (explicit.isNotEmpty) return explicit;
+  if (m.email.toLowerCase().endsWith('@$usernameDomain')) {
+    final local = m.email.substring(0, m.email.length - usernameDomain.length - 1);
+    final byAccount = _normalizeUsername(local);
+    if (byAccount.isNotEmpty) return byAccount;
+  }
   final byName = _normalizeTag(m.displayName);
   if (byName.isNotEmpty) return byName;
   final emailLocal = m.email.split('@').first;
   final byEmail = _normalizeTag(emailLocal);
   return byEmail.isNotEmpty ? byEmail : 'member';
+}
+
+/// Mengumpulkan semua handle yang dikenali untuk [m] agar mention lama & `@username` tetap tersorot.
+Set<String> memberMentionHandles(Member m) {
+  final out = <String>{memberMentionHandle(m)};
+  final explicit = _normalizeUsername(m.username);
+  if (explicit.isNotEmpty) out.add(explicit);
+  final byName = _normalizeTag(m.displayName);
+  if (byName.isNotEmpty) out.add(byName);
+  final emailLocal = m.email.split('@').first;
+  final byEmail = _normalizeUsername(emailLocal);
+  if (byEmail.isNotEmpty) out.add(byEmail);
+  return out;
 }
 
 /// Posisi dan query mention aktif di belakang kursor input chat.

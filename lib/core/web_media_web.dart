@@ -407,6 +407,7 @@ void downloadDataUrl(String dataUrl, String fileName) {
 
 class VoiceNoteRecorder {
   web.MediaStream? _stream;
+  web.MediaStream? _monitorStream;
   web.MediaRecorder? _recorder;
   web.AudioContext? _audioCtx;
   web.MediaStreamAudioSourceNode? _audioSrc;
@@ -440,18 +441,27 @@ class VoiceNoteRecorder {
     _audioCtx = null;
     _stopLevelMonitor();
     try {
-      final ctx = existingCtx ?? web.AudioContext();
+      web.MediaStream? cloned;
+      try {
+        cloned = stream.clone();
+      } catch (_) {}
+      final activeStream = cloned ?? stream;
+      _monitorStream = cloned;
+
+      final ctx = (existingCtx != null && existingCtx.state != 'closed')
+          ? existingCtx
+          : web.AudioContext();
       _audioCtx = ctx;
       try {
         if (ctx.state != 'running') ctx.resume();
       } catch (_) {}
-      final src = ctx.createMediaStreamSource(stream);
+      final src = ctx.createMediaStreamSource(activeStream);
       final analyser = ctx.createAnalyser()
         ..fftSize = 512
-        ..smoothingTimeConstant = 0.35;
-      // Mute-gain sink keeps Blink/WebKit pulling PCM frames without audio feedback.
+        ..smoothingTimeConstant = 0.25;
+      // Near-zero (-100 dB) inaudible sink prevents Blink from culling gain=0 branches.
       final muteGain = ctx.createGain();
-      muteGain.gain.value = 0.0;
+      muteGain.gain.value = 0.00001;
       src.connect(analyser);
       analyser.connect(muteGain);
       muteGain.connect(ctx.destination);
@@ -459,9 +469,11 @@ class VoiceNoteRecorder {
       _analyser = analyser;
       _muteGain = muteGain;
 
+      final floatBuf = Float32List(analyser.fftSize).toJS;
       final timeBuf = Uint8List(analyser.fftSize).toJS;
       final freqBuf = Uint8List(analyser.frequencyBinCount).toJS;
-      _levelTimer = Timer.periodic(const Duration(milliseconds: 55), (_) {
+      var runningPeak = 0.025;
+      _levelTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
         final node = _analyser;
         final audioCtx = _audioCtx;
         if (node == null || _cancelled) return;
@@ -469,32 +481,59 @@ class VoiceNoteRecorder {
           if (audioCtx != null && audioCtx.state != 'running') {
             audioCtx.resume();
           }
-          node.getByteTimeDomainData(timeBuf);
-          final data = timeBuf.toDart;
-          if (data.isEmpty) return;
-          var sumSq = 0.0;
+          var rms = 0.0;
           var peak = 0.0;
-          for (var i = 0; i < data.length; i++) {
-            final norm = (data[i] - 128) / 128.0;
-            final absN = norm.abs();
-            if (absN > peak) peak = absN;
-            sumSq += norm * norm;
-          }
-          final rms = math.sqrt(sumSq / data.length);
-          var raw = math.max(rms * 7.0, peak * 1.9);
-          if (raw <= 0.01) {
-            node.getByteFrequencyData(freqBuf);
-            final fData = freqBuf.toDart;
-            var fPeak = 0;
-            for (var i = 0; i < fData.length; i++) {
-              if (fData[i] > fPeak) fPeak = fData[i];
+          var readFloat = false;
+          try {
+            node.getFloatTimeDomainData(floatBuf);
+            final fData = floatBuf.toDart;
+            if (fData.isNotEmpty) {
+              var sumSq = 0.0;
+              for (var i = 0; i < fData.length; i++) {
+                final s = fData[i];
+                final a = s.abs();
+                if (a > peak) peak = a;
+                sumSq += s * s;
+              }
+              rms = math.sqrt(sumSq / fData.length);
+              readFloat = true;
             }
-            if (fPeak > 4) raw = fPeak / 180.0;
+          } catch (_) {}
+          if (!readFloat) {
+            node.getByteTimeDomainData(timeBuf);
+            final data = timeBuf.toDart;
+            if (data.isNotEmpty) {
+              var sumSq = 0.0;
+              for (var i = 0; i < data.length; i++) {
+                final norm = (data[i] - 128) / 128.0;
+                final a = norm.abs();
+                if (a > peak) peak = a;
+                sumSq += norm * norm;
+              }
+              rms = math.sqrt(sumSq / data.length);
+            }
           }
-          final clamped = raw.clamp(0.0, 1.0);
-          final level = clamped <= 0.015
-              ? 0.0
-              : math.pow(clamped, 0.62).toDouble().clamp(0.0, 1.0);
+          var energy = math.max(rms * 1.6, peak * 0.85);
+          if (energy <= 0.001) {
+            node.getByteFrequencyData(freqBuf);
+            final fBins = freqBuf.toDart;
+            var fPeak = 0;
+            for (var i = 0; i < fBins.length; i++) {
+              if (fBins[i] > fPeak) fPeak = fBins[i];
+            }
+            if (fPeak > 3) energy = (fPeak / 255.0) * 0.25;
+          }
+          // Adaptive running peak keeps quiet laptop mics just as responsive as loud mics.
+          runningPeak = math.max(0.014, math.max(energy, runningPeak * 0.96));
+          final level = energy < 0.001
+              ? 0.05
+              : (0.12 +
+                        0.88 *
+                            math.pow(
+                              (energy / runningPeak).clamp(0.0, 1.0),
+                              0.58,
+                            ))
+                    .clamp(0.05, 1.0);
           onLevel(level);
         } catch (_) {}
       });
@@ -526,6 +565,15 @@ class VoiceNoteRecorder {
     try {
       _audioCtx?.close();
     } catch (_) {}
+    final mon = _monitorStream;
+    _monitorStream = null;
+    if (mon != null) {
+      for (final t in mon.getTracks().toDart) {
+        try {
+          t.stop();
+        } catch (_) {}
+      }
+    }
     _audioSrc = null;
     _analyser = null;
     _muteGain = null;

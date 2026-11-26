@@ -147,7 +147,7 @@ class User {
     id: j['id'] as String,
     email: j['email'] as String? ?? '',
     displayName: j['display_name'] as String? ?? '',
-    username: j['username'] as String? ?? '',
+    username: _readUsername(j),
     avatarUrl: j['avatar_url'] as String? ?? '',
     usernameChangedAt: _date(j['username_changed_at']),
     createdAt: _date(j['created_at']),
@@ -259,6 +259,14 @@ class Workspace {
   }
 }
 
+String _readUsername(Map<String, dynamic> j) =>
+    ((j['username'] as String?) ??
+            (j['user_name'] as String?) ??
+            (j['handle'] as String?) ??
+            '')
+        .trim()
+        .toLowerCase();
+
 class Member {
   Member({
     required this.userId,
@@ -272,15 +280,79 @@ class Member {
   final String userId, displayName, email, role, username, avatarUrl;
   final DateTime? joinedAt;
 
-  factory Member.fromJson(Map<String, dynamic> j) => Member(
-    userId: j['user_id'] as String,
-    displayName: j['display_name'] as String? ?? '',
-    email: j['email'] as String? ?? '',
-    role: j['role'] as String? ?? 'member',
-    username: j['username'] as String? ?? '',
-    avatarUrl: j['avatar_url'] as String? ?? '',
-    joinedAt: _date(j['joined_at']),
+  Member copyWith({
+    String? displayName,
+    String? username,
+    String? avatarUrl,
+  }) => Member(
+    userId: userId,
+    displayName: displayName ?? this.displayName,
+    email: email,
+    role: role,
+    username: username ?? this.username,
+    avatarUrl: avatarUrl ?? this.avatarUrl,
+    joinedAt: joinedAt,
   );
+
+  factory Member.fromJson(Map<String, dynamic> j) {
+    final nestedUser = j['user'] is Map
+        ? Map<String, dynamic>.from(j['user'] as Map)
+        : null;
+    final rawUsername = _readUsername(j);
+    final username = rawUsername.isNotEmpty || nestedUser == null
+        ? rawUsername
+        : _readUsername(nestedUser);
+    return Member(
+      userId: j['user_id'] as String,
+      displayName: j['display_name'] as String? ?? '',
+      email: j['email'] as String? ?? '',
+      role: j['role'] as String? ?? 'member',
+      username: username,
+      avatarUrl: j['avatar_url'] as String? ?? '',
+      joinedAt: _date(j['joined_at']),
+    );
+  }
+}
+
+/// Menyelaraskan profil terbaru akun aktif ke daftar anggota workspace agar perubahan
+/// display name atau username langsung terbaca di mention dan header.
+List<Member> syncMembersWithSessionUser(
+  List<Member> members,
+  User? currentUser,
+) {
+  if (currentUser == null || members.isEmpty) return members;
+  var changed = false;
+  final synced = <Member>[];
+  for (final m in members) {
+    if (m.userId != currentUser.id) {
+      synced.add(m);
+      continue;
+    }
+    final nextName = currentUser.displayName.trim().isNotEmpty
+        ? currentUser.displayName.trim()
+        : m.displayName;
+    final nextUsername = currentUser.username.trim().isNotEmpty
+        ? currentUser.username.trim().toLowerCase()
+        : m.username;
+    final nextAvatar = currentUser.avatarUrl.trim().isNotEmpty
+        ? currentUser.avatarUrl.trim()
+        : m.avatarUrl;
+    if (nextName != m.displayName ||
+        nextUsername != m.username ||
+        nextAvatar != m.avatarUrl) {
+      changed = true;
+      synced.add(
+        m.copyWith(
+          displayName: nextName,
+          username: nextUsername,
+          avatarUrl: nextAvatar,
+        ),
+      );
+    } else {
+      synced.add(m);
+    }
+  }
+  return changed ? synced : members;
 }
 
 List<Member> sortMembersByJoinOrder(List<Member> members) {
@@ -845,6 +917,7 @@ class HomeData {
 bool canSubmitCheckin({
   required int progress,
   required int initial,
+  bool hasBlocker = false,
   bool loading = false,
   bool busy = false,
-}) => !loading && !busy && progress != initial;
+}) => !loading && !busy && (progress != initial || hasBlocker);

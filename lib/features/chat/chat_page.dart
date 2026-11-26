@@ -115,7 +115,7 @@ class _ChatState extends State<_Chat> {
   bool _startingRecording = false;
   bool _sendingVoice = false;
   int _recordSeconds = 0;
-  final List<double> _recordLevels = List<double>.filled(48, 0.06);
+  final List<double> _recordLevels = List<double>.filled(96, 0.06);
   final List<double> _recordedPeaks = <double>[];
   Timer? _recordTimer;
   final Map<String, Future<({Uint8List bytes, String mimeType})>> _mediaCache =
@@ -189,8 +189,12 @@ class _ChatState extends State<_Chat> {
     super.dispose();
   }
 
+  List<Member> _resolvedMembers(AppScope scope) =>
+      syncMembersWithSessionUser(widget.members, scope.session.user);
+
   List<({String handle, String title, Member? member})> _mentionCandidates(
     String query,
+    List<Member> members,
   ) {
     final q = query.trim().toLowerCase();
     final out = <({String handle, String title, Member? member})>[];
@@ -198,13 +202,13 @@ class _ChatState extends State<_Chat> {
       out.add((
         handle: 'all',
         title: tr(
-          'Semua anggota (${widget.members.length})',
-          'All members (${widget.members.length})',
+          'Semua anggota (${members.length})',
+          'All members (${members.length})',
         ),
         member: null,
       ));
     }
-    final sorted = [...widget.members]
+    final sorted = [...members]
       ..sort((a, b) {
         final am = a.userId == _me ? 1 : 0;
         final bm = b.userId == _me ? 1 : 0;
@@ -217,6 +221,7 @@ class _ChatState extends State<_Chat> {
       final handle = memberMentionHandle(m);
       if (q.isEmpty ||
           handle.contains(q) ||
+          m.username.toLowerCase().contains(q) ||
           m.displayName.toLowerCase().contains(q)) {
         out.add((
           handle: handle,
@@ -1031,23 +1036,24 @@ class _ChatState extends State<_Chat> {
   Widget _buildChat(BuildContext context, AppScope scope) {
     final compact = isCompact(context);
     final onlinePresence = scope.onlinePresence;
+    final members = _resolvedMembers(scope);
     final meAvatar = scope.session.user?.avatarUrl ?? '';
     final avatars = {
-      for (final m in widget.members) m.userId: m.avatarUrl,
+      for (final m in members) m.userId: m.avatarUrl,
       if (_me != null && meAvatar.isNotEmpty) _me!: meAvatar,
     };
     final onlineCount = onlinePresence.onlineCount(
       widget.w.id,
-      widget.members.map((m) => m.userId),
+      members.map((m) => m.userId),
     );
     final knownHandles = <String>{
-      for (final m in widget.members) memberMentionHandle(m),
+      for (final m in members) ...memberMentionHandles(m),
     };
-    final meMember = widget.members.where((m) => m.userId == _me).firstOrNull;
+    final meMember = members.where((m) => m.userId == _me).firstOrNull;
     final myHandle = meMember == null ? null : memberMentionHandle(meMember);
     final mentionCandidates = _activeMention == null
         ? const <({String handle, String title, Member? member})>[]
-        : _mentionCandidates(_activeMention!.query);
+        : _mentionCandidates(_activeMention!.query, members);
     final selectedMentionIdx = mentionCandidates.isEmpty
         ? 0
         : _mentionIndex.clamp(0, mentionCandidates.length - 1);
@@ -1268,76 +1274,86 @@ class _ChatState extends State<_Chat> {
                   Container(
                     constraints: const BoxConstraints(maxHeight: 210),
                     margin: const EdgeInsets.only(bottom: S.s2),
+                    clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
                       color: C.surface,
                       borderRadius: BorderRadius.circular(S.rMd),
                       border: Border.all(color: C.border),
                       boxShadow: E.raised,
                     ),
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      itemCount: mentionCandidates.length,
-                      itemBuilder: (context, i) {
-                        final item = mentionCandidates[i];
-                        final active = i == selectedMentionIdx;
-                        return InkWell(
-                          onTap: () => _pickMention(item.handle),
-                          child: Container(
-                            color: active ? C.accentSubtle : C.clear,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: S.s3,
-                              vertical: 8,
-                            ),
-                            child: Row(
-                              children: [
-                                if (item.member == null)
-                                  Container(
-                                    width: 28,
-                                    height: 28,
-                                    decoration: BoxDecoration(
-                                      color: C.accentSubtle,
-                                      shape: BoxShape.circle,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        itemCount: mentionCandidates.length,
+                        itemBuilder: (context, i) {
+                          final item = mentionCandidates[i];
+                          final active = i == selectedMentionIdx;
+                          return InkWell(
+                            hoverColor: C.accentSubtle,
+                            onHover: (hovering) {
+                              if (hovering && _mentionIndex != i) {
+                                setState(() => _mentionIndex = i);
+                              }
+                            },
+                            onTap: () => _pickMention(item.handle),
+                            child: Container(
+                              color: active ? C.accentSubtle : null,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: S.s3,
+                                vertical: 8,
+                              ),
+                              child: Row(
+                                children: [
+                                  if (item.member == null)
+                                    Container(
+                                      width: 28,
+                                      height: 28,
+                                      decoration: BoxDecoration(
+                                        color: C.accentSubtle,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Icon(
+                                        Icons.groups_outlined,
+                                        size: 16,
+                                        color: C.primary,
+                                      ),
+                                    )
+                                  else
+                                    Avatar(
+                                      item.member!.displayName,
+                                      size: 28,
+                                      url: avatars[item.member!.userId] ??
+                                          item.member!.avatarUrl,
+                                      online: onlinePresence.isOnline(
+                                        widget.w.id,
+                                        item.member!.userId,
+                                      ),
                                     ),
-                                    alignment: Alignment.center,
-                                    child: Icon(
-                                      Icons.groups_outlined,
-                                      size: 16,
+                                  const SizedBox(width: S.s2),
+                                  Expanded(
+                                    child: Text(
+                                      item.title,
+                                      style: T.bodyStrong.copyWith(fontSize: 13.5),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: S.s2),
+                                  Text(
+                                    '@${item.handle}',
+                                    style: T.smallStrong.copyWith(
+                                      fontSize: 12,
                                       color: C.primary,
                                     ),
-                                  )
-                                else
-                                  Avatar(
-                                    item.member!.displayName,
-                                    size: 28,
-                                    url: avatars[item.member!.userId] ??
-                                        item.member!.avatarUrl,
-                                    online: onlinePresence.isOnline(
-                                      widget.w.id,
-                                      item.member!.userId,
-                                    ),
                                   ),
-                                const SizedBox(width: S.s2),
-                                Expanded(
-                                  child: Text(
-                                    item.title,
-                                    style: T.bodyStrong.copyWith(fontSize: 13.5),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(width: S.s2),
-                                Text(
-                                  '@${item.handle}',
-                                  style: T.smallStrong.copyWith(
-                                    fontSize: 12,
-                                    color: C.primary,
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                        );
-                      },
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ],
@@ -2918,10 +2934,10 @@ class _RecordingBar extends StatelessWidget {
                     child: LayoutBuilder(
                       builder: (context, box) {
                         final count = box.maxWidth < 120
-                            ? 16
+                            ? 18
                             : math.min(
                                 levels.length,
-                                math.max(18, (box.maxWidth / 5.5).floor()),
+                                math.max(24, (box.maxWidth / 5.5).floor()),
                               );
                         final visible = count <= 0
                             ? const <double>[]

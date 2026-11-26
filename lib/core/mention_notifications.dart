@@ -16,18 +16,30 @@ String _normHandle(String raw) => raw
     .replaceAll(RegExp(r'[^a-z0-9]+'), '.')
     .replaceAll(RegExp(r'^\.+|\.+$'), '');
 
+String _normUsername(String raw) => raw
+    .trim()
+    .toLowerCase()
+    .replaceAll(RegExp(r'[^a-z0-9_.]+'), '.')
+    .replaceAll(RegExp(r'\.{2,}'), '.')
+    .replaceAll(RegExp(r'^\.+|\.+$'), '');
+
 /// Mengumpulkan kemungkinan handle mention untuk pengguna aktif [user].
 Set<String> userMentionHandles(User user) {
   final out = <String>{};
-  void add(String raw) {
+  void addDisplay(String raw) {
     final norm = _normHandle(raw);
     if (norm.isNotEmpty) out.add(norm);
   }
 
-  add(user.displayName);
-  add(user.username);
+  addDisplay(user.displayName);
+  final explicitUsername = _normUsername(user.username);
+  if (explicitUsername.isNotEmpty) out.add(explicitUsername);
   final emailLocal = user.email.split('@').first;
-  if (emailLocal.isNotEmpty) add(emailLocal);
+  if (emailLocal.isNotEmpty) {
+    final normEmail = _normUsername(emailLocal);
+    if (normEmail.isNotEmpty) out.add(normEmail);
+    addDisplay(emailLocal);
+  }
   return out;
 }
 
