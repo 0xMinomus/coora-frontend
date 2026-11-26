@@ -15,11 +15,11 @@ Future<PushSubscriptionData?> syncWebPushIfGranted(String vapidPublicKey) async 
 
 Future<String> requestOsNotificationPermission() async => 'unsupported';
 
-Future<void> showOsNotification({
+Future<bool> showOsNotification({
   required String title,
   required String body,
   String tag = '',
   String url = '/',
-}) async {}
+}) async => false;
 
 Future<String?> unsubscribeWebPush() async => null;

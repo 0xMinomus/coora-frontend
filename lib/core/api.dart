@@ -733,7 +733,10 @@ class HttpApi implements CooraApi {
   @override
   Future<String> pushVapidPublicKey() async {
     final d = _m(await _send('GET', '/notifications/push/vapid-public-key'));
-    return (d['public_key'] as String? ?? '').trim();
+    return ((d['public_key'] as String?) ??
+            (d['vapid_public_key'] as String?) ??
+            '')
+        .trim();
   }
 
   @override

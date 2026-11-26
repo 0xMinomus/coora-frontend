@@ -18,6 +18,7 @@ class NotificationsPage extends StatefulWidget {
 
 class _NotificationsPageState extends State<NotificationsPage> {
   static const _kPushEndpoint = 'coora.push.endpoint';
+  static const _kPushLocalOnly = 'coora.push.local_only';
 
   NotificationPage? _page;
   bool _unreadOnly = false;
@@ -29,6 +30,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
   int? _lastHomeUnread;
   bool _pushSupported = false;
   bool _pushEnabled = false;
+  bool _pushLocalOnly = false;
   bool _pushBusy = false;
   bool _pushTestBusy = false;
   String _pushPermission = 'default';
@@ -44,7 +46,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   Future<void> _loadPushState() async {
     final supported = isWebPushSupported();
-    var perm = webPushPermissionState();
+    final perm = webPushPermissionState();
+    final p = await SharedPreferences.getInstance();
     var existing = await getExistingPushSubscription();
     if (!demoMode && supported && perm == 'granted' && existing == null && mounted) {
       try {
@@ -64,14 +67,16 @@ class _NotificationsPageState extends State<NotificationsPage> {
       } catch (_) {}
     }
     if (existing != null) {
-      final p = await SharedPreferences.getInstance();
       await p.setString(_kPushEndpoint, existing.endpoint);
+      await p.remove(_kPushLocalOnly);
     }
+    final localOnly = existing == null && (p.getBool(_kPushLocalOnly) ?? false);
     if (!mounted) return;
     setState(() {
       _pushSupported = supported || perm != 'unsupported';
       _pushPermission = perm;
-      _pushEnabled = perm == 'granted' && (existing != null || !supported);
+      _pushLocalOnly = perm == 'granted' && localOnly;
+      _pushEnabled = perm == 'granted' && (existing != null || localOnly);
     });
   }
 
@@ -81,6 +86,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     if (demoMode) {
       setState(() {
         _pushEnabled = true;
+        _pushLocalOnly = false;
         _pushPermission = 'granted';
       });
       toast(
@@ -92,60 +98,89 @@ class _NotificationsPageState extends State<NotificationsPage> {
       );
       return;
     }
+    // Minta izin tepat di dalam klik user sebelum await jaringan agar tidak diblokir Safari/Firefox.
+    final permFuture = requestOsNotificationPermission();
     setState(() => _pushBusy = true);
     try {
+      final perm = await permFuture;
+      if (!mounted) return;
+      setState(() => _pushPermission = perm);
+      if (perm == 'denied') {
+        toast(
+          context,
+          tr(
+            'Izin notifikasi browser ditolak. Aktifkan lewat ikon gembok di address bar.',
+            'Browser notification permission denied. Enable it from browser site settings.',
+          ),
+        );
+        return;
+      }
+      if (perm != 'granted') {
+        toast(
+          context,
+          tr(
+            'Izin notifikasi belum diberikan di browser.',
+            'Browser notification permission was not granted.',
+          ),
+        );
+        return;
+      }
+
       final p = await SharedPreferences.getInstance();
-      String vapidKey = '';
+      var vapidKey = '';
       try {
         vapidKey = await scope.session.api.pushVapidPublicKey();
       } catch (_) {}
 
       if (vapidKey.isNotEmpty && isWebPushSupported()) {
-        final sub = await subscribeWebPush(vapidKey);
-        await scope.session.api.subscribePush(
-          endpoint: sub.endpoint,
-          p256dh: sub.p256dh,
-          auth: sub.auth,
-        );
-        await p.setString(_kPushEndpoint, sub.endpoint);
-        if (mounted) {
-          setState(() {
-            _pushEnabled = true;
-            _pushPermission = webPushPermissionState();
-          });
-          toast(
-            context,
-            tr(
-              'Push notifikasi perangkat diaktifkan.',
-              'Device push notifications enabled.',
-            ),
+        try {
+          final sub = await subscribeWebPush(vapidKey);
+          await scope.session.api.subscribePush(
+            endpoint: sub.endpoint,
+            p256dh: sub.p256dh,
+            auth: sub.auth,
           );
-        }
-      } else {
-        final perm = await requestOsNotificationPermission();
-        if (!mounted) return;
-        setState(() {
-          _pushPermission = perm;
-          _pushEnabled = perm == 'granted';
-        });
-        if (perm == 'granted') {
-          toast(
-            context,
-            tr(
-              'Notifikasi browser diaktifkan saat Coora terbuka.',
-              'Browser notifications enabled while Coora is open.',
-            ),
-          );
-        } else {
-          toast(
-            context,
-            tr(
-              'Izin notifikasi belum diberikan di browser.',
-              'Browser notification permission was not granted.',
-            ),
-          );
-        }
+          await p.setString(_kPushEndpoint, sub.endpoint);
+          await p.remove(_kPushLocalOnly);
+          if (mounted) {
+            setState(() {
+              _pushEnabled = true;
+              _pushLocalOnly = false;
+              _pushPermission = webPushPermissionState();
+            });
+            toast(
+              context,
+              tr(
+                'Push notifikasi perangkat diaktifkan.',
+                'Device push notifications enabled.',
+              ),
+            );
+          }
+          return;
+        } on ApiError {
+          rethrow;
+        } on StateError catch (e) {
+          if (e.message.startsWith('push_permission_')) rethrow;
+        } catch (_) {}
       }
+
+      await p.setBool(_kPushLocalOnly, true);
+      if (mounted) {
+        setState(() {
+          _pushEnabled = true;
+          _pushLocalOnly = true;
+          _pushPermission = webPushPermissionState();
+        });
+        toast(
+          context,
+          tr(
+            'Notifikasi OS diaktifkan saat tab Coora terbuka (layanan push latar belakang browser ini tidak tersedia).',
+            'OS notifications enabled while Coora is open (background push service unavailable in this browser).',
+          ),
+        );
+      }
+    } on ApiError catch (e) {
+      if (mounted) toast(context, errorText(e));
     } on StateError catch (e) {
       if (mounted) {
         setState(() => _pushPermission = webPushPermissionState());
@@ -162,8 +197,16 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 ),
         );
       }
-    } catch (e) {
-      if (mounted) toast(context, errorText(e));
+    } catch (_) {
+      if (mounted) {
+        toast(
+          context,
+          tr(
+            'Gagal mengaktifkan push notifikasi di browser ini.',
+            'Could not enable push notifications in this browser.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _pushBusy = false);
     }
@@ -175,14 +218,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
     setState(() => _pushTestBusy = true);
     try {
       var sentServer = false;
-      if (!demoMode) {
+      if (!demoMode && !_pushLocalOnly) {
         try {
           await scope.session.api.testPush();
           sentServer = true;
         } catch (_) {}
       }
+      var shownLocal = false;
       if (!sentServer) {
-        await showOsNotification(
+        shownLocal = await showOsNotification(
           title: 'Coora',
           body: tr(
             'Push notifikasi aktif di perangkat ini.',
@@ -195,10 +239,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
       if (mounted) {
         toast(
           context,
-          tr(
-            'Notifikasi uji dikirim ke perangkat ini.',
-            'Test notification sent to this device.',
-          ),
+          (sentServer || shownLocal)
+              ? tr(
+                  'Notifikasi uji dikirim ke perangkat ini.',
+                  'Test notification sent to this device.',
+                )
+              : tr(
+                  'Izin notifikasi OS belum aktif di browser atau pengaturan sistem.',
+                  'OS notification permission is not active in browser or system settings.',
+                ),
         );
       }
     } catch (e) {
@@ -232,10 +281,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
             const SizedBox(width: S.s2),
             Expanded(
               child: Text(
-                tr(
-                  'Push notifikasi perangkat aktif',
-                  'Device push notifications active',
-                ),
+                _pushLocalOnly
+                    ? tr(
+                        'Notifikasi OS aktif (saat tab Coora terbuka)',
+                        'OS notifications active (while Coora is open)',
+                      )
+                    : tr(
+                        'Push notifikasi perangkat aktif',
+                        'Device push notifications active',
+                      ),
                 style: T.smallStrong.copyWith(color: C.text),
               ),
             ),

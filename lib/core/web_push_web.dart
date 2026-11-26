@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
@@ -33,11 +34,51 @@ String webPushPermissionState() {
 }
 
 Uint8List _decodeBase64Url(String input) {
-  var normalized = input.trim().replaceAll('-', '+').replaceAll('_', '/');
+  var normalized = input
+      .replaceAll(RegExp(r'\s+'), '')
+      .replaceAll('-', '+')
+      .replaceAll('_', '/');
   while (normalized.length % 4 != 0) {
     normalized += '=';
   }
   return base64Decode(normalized);
+}
+
+class _JsPushError implements Exception {
+  const _JsPushError({required this.name, required this.message});
+  final String name;
+  final String message;
+
+  @override
+  String toString() => name.isEmpty ? message : '$name: $message';
+}
+
+Future<JSAny?> _awaitPromiseSafe(JSPromise<JSAny?> promise) {
+  final c = Completer<JSAny?>();
+  final onFulfilled = ((JSAny? v) {
+    if (!c.isCompleted) c.complete(v);
+  }).toJS;
+  final onRejected = ((JSAny? reason) {
+    if (c.isCompleted) return;
+    var name = '';
+    var message = reason?.toString() ?? 'push_error';
+    try {
+      if (reason != null && reason.isA<JSObject>()) {
+        final obj = reason as JSObject;
+        final n = obj.getProperty<JSAny?>('name'.toJS)?.dartify();
+        final m = obj.getProperty<JSAny?>('message'.toJS)?.dartify();
+        if (n is String && n.isNotEmpty) name = n;
+        if (m is String && m.isNotEmpty) message = m;
+      }
+    } catch (_) {}
+    c.completeError(_JsPushError(name: name, message: message));
+  }).toJS;
+  (promise as JSObject).callMethod<JSAny?>(
+    'then'.toJS,
+    onFulfilled,
+    onRejected,
+  );
+  return c.future;
 }
 
 PushSubscriptionData? _parseSubscription(JSObject? sub) {
@@ -60,11 +101,18 @@ Future<JSObject?> _ensureServiceWorkerReady() async {
   if (!isWebPushSupported()) return null;
   final sw = web.window.navigator.getProperty<JSObject?>('serviceWorker'.toJS);
   if (sw == null) return null;
-  await sw
+  final regAny = await sw
       .callMethod<JSPromise<JSAny?>>('register'.toJS, '/sw.js'.toJS)
       .toDart;
-  final reg = await sw.getProperty<JSPromise<JSAny?>>('ready'.toJS).toDart;
-  return reg as JSObject?;
+  try {
+    final reg = await sw
+        .getProperty<JSPromise<JSAny?>>('ready'.toJS)
+        .toDart
+        .timeout(const Duration(seconds: 6));
+    return (reg as JSObject?) ?? (regAny as JSObject?);
+  } catch (_) {
+    return regAny as JSObject?;
+  }
 }
 
 Future<JSObject?> _findExistingRegistration() async {
@@ -98,40 +146,125 @@ Future<PushSubscriptionData?> getExistingPushSubscription() async {
 }
 
 Future<PushSubscriptionData> _subscribeWithReadySw(String vapidPublicKey) async {
-  final reg = await _ensureServiceWorkerReady();
+  final JSObject? reg;
+  try {
+    reg = await _ensureServiceWorkerReady();
+  } catch (_) {
+    throw StateError('push_service_unavailable');
+  }
   final pm = reg?.getProperty<JSObject?>('pushManager'.toJS);
   if (pm == null) throw StateError('push_unsupported');
 
-  final existingAny = await pm
-      .callMethod<JSPromise<JSAny?>>('getSubscription'.toJS)
-      .toDart;
-  final existing = _parseSubscription(existingAny as JSObject?);
-  if (existing != null) return existing;
+  JSObject? existingObj;
+  try {
+    final existingAny = await pm
+        .callMethod<JSPromise<JSAny?>>('getSubscription'.toJS)
+        .toDart;
+    existingObj = existingAny as JSObject?;
+    final existing = _parseSubscription(existingObj);
+    if (existing != null) return existing;
+    if (existingObj != null) {
+      await existingObj
+          .callMethod<JSPromise<JSBoolean>>('unsubscribe'.toJS)
+          .toDart;
+    }
+  } catch (_) {}
 
-  final keyBytes = _decodeBase64Url(vapidPublicKey);
-  final opts = JSObject()
-    ..setProperty('userVisibleOnly'.toJS, true.toJS)
-    ..setProperty('applicationServerKey'.toJS, keyBytes.toJS);
+  final keyClean = vapidPublicKey.replaceAll(RegExp(r'\s+'), '');
+  if (keyClean.isEmpty) throw StateError('push_subscribe_failed');
 
-  final subAny = await pm
-      .callMethod<JSPromise<JSAny?>>('subscribe'.toJS, opts)
-      .toDart;
-  final parsed = _parseSubscription(subAny as JSObject?);
-  if (parsed == null) throw StateError('push_subscribe_failed');
-  return parsed;
+  Future<PushSubscriptionData> attempt(JSAny keyVal) async {
+    final opts = JSObject()
+      ..setProperty('userVisibleOnly'.toJS, true.toJS)
+      ..setProperty('applicationServerKey'.toJS, keyVal);
+    final subAny = await _awaitPromiseSafe(
+      pm.callMethod<JSPromise<JSAny?>>('subscribe'.toJS, opts),
+    ).timeout(const Duration(seconds: 10));
+    final parsed = _parseSubscription(subAny as JSObject?);
+    if (parsed == null) throw StateError('push_subscribe_failed');
+    return parsed;
+  }
+
+  JSAny primaryKey;
+  var triedStringKey = false;
+  try {
+    primaryKey = _decodeBase64Url(keyClean).toJS;
+  } catch (_) {
+    primaryKey = keyClean.toJS;
+    triedStringKey = true;
+  }
+
+  try {
+    return await attempt(primaryKey);
+  } catch (err) {
+    if (err is StateError) rethrow;
+    if (err is TimeoutException) throw StateError('push_service_unavailable');
+    final info = err is _JsPushError
+        ? err
+        : _JsPushError(name: '', message: err.toString());
+    final lowerMsg = info.message.toLowerCase();
+
+    // Retry once when VAPID key type rejected or stale key subscription conflicts.
+    if (!triedStringKey &&
+        (info.name == 'InvalidAccessError' || info.name == 'TypeError')) {
+      try {
+        return await attempt(keyClean.toJS);
+      } catch (retryErr) {
+        if (retryErr is StateError) rethrow;
+        if (retryErr is TimeoutException) {
+          throw StateError('push_service_unavailable');
+        }
+      }
+    }
+    if (info.name == 'InvalidStateError') {
+      try {
+        final curAny = await pm
+            .callMethod<JSPromise<JSAny?>>('getSubscription'.toJS)
+            .toDart;
+        final curObj = curAny as JSObject?;
+        if (curObj != null) {
+          await curObj
+              .callMethod<JSPromise<JSBoolean>>('unsubscribe'.toJS)
+              .toDart;
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          return await attempt(primaryKey);
+        }
+      } catch (retryErr) {
+        if (retryErr is StateError) rethrow;
+        if (retryErr is TimeoutException) {
+          throw StateError('push_service_unavailable');
+        }
+      }
+    }
+
+    if (info.name == 'NotAllowedError') {
+      throw StateError('push_permission_denied');
+    }
+    if (info.name == 'AbortError' ||
+        lowerMsg.contains('push service') ||
+        lowerMsg.contains('registration failed') ||
+        lowerMsg.contains('fcm') ||
+        lowerMsg.contains('gcm')) {
+      throw StateError('push_service_unavailable');
+    }
+    throw StateError(
+      info.name.isEmpty
+          ? 'push_subscribe_failed'
+          : 'push_subscribe_failed:${info.name}',
+    );
+  }
 }
 
 Future<PushSubscriptionData> subscribeWebPush(String vapidPublicKey) async {
   if (!isWebPushSupported()) {
     throw StateError('push_unsupported');
   }
-  final notif = web.window.getProperty<JSObject>('Notification'.toJS);
-  final permJs = await notif
-      .callMethod<JSPromise<JSString>>('requestPermission'.toJS)
-      .toDart;
-  final perm = permJs.toDart;
-  if (perm != 'granted') {
-    throw StateError('push_permission_$perm');
+  final curPerm = webPushPermissionState();
+  if (curPerm != 'granted') {
+    final perm = await requestOsNotificationPermission();
+    if (perm != 'granted') {
+      throw StateError('push_permission_$perm');
+    }
   }
   return _subscribeWithReadySw(vapidPublicKey);
 }
@@ -154,6 +287,13 @@ Future<String> requestOsNotificationPermission() async {
     if (!web.window.isSecureContext || !web.window.has('Notification')) {
       return 'unsupported';
     }
+    final existing = webPushPermissionState();
+    if (existing == 'granted') {
+      if (isWebPushSupported()) {
+        unawaited(_ensureServiceWorkerReady().catchError((_) => null));
+      }
+      return 'granted';
+    }
     final notif = web.window.getProperty<JSObject>('Notification'.toJS);
     final permJs = await notif
         .callMethod<JSPromise<JSString>>('requestPermission'.toJS)
@@ -164,19 +304,22 @@ Future<String> requestOsNotificationPermission() async {
     }
     return perm;
   } catch (_) {
-    return 'unsupported';
+    final after = webPushPermissionState();
+    return after == 'unsupported' ? 'denied' : after;
   }
 }
 
-Future<void> showOsNotification({
+Future<bool> showOsNotification({
   required String title,
   required String body,
   String tag = '',
   String url = '/',
 }) async {
   try {
-    if (!web.window.isSecureContext || !web.window.has('Notification')) return;
-    if (webPushPermissionState() != 'granted') return;
+    if (!web.window.isSecureContext || !web.window.has('Notification')) {
+      return false;
+    }
+    if (webPushPermissionState() != 'granted') return false;
     final effectiveTag =
         tag.trim().isNotEmpty ? tag.trim() : 'coora-notification';
     final effectiveUrl = url.trim().isNotEmpty ? url.trim() : '/';
@@ -198,7 +341,7 @@ Future<void> showOsNotification({
                 opts,
               )
               .toDart;
-          return;
+          return true;
         }
       } catch (_) {}
     }
@@ -210,7 +353,10 @@ Future<void> showOsNotification({
         icon: '/icons/Icon-192.png',
       ),
     );
-  } catch (_) {}
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 Future<String?> unsubscribeWebPush() async {
