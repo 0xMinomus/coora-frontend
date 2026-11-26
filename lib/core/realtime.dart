@@ -54,6 +54,13 @@ class Realtime {
     );
     return out.stream;
   }
+
+  /// Mengirim event ringan (mis. status mengetik) ke anggota lain lewat
+  /// koneksi workspace yang sedang terbuka. Diabaikan bila belum tersambung.
+  void send(String workspaceId, String type, Map<String, Object?> payload) {
+    if (demoMode) return;
+    _channels[workspaceId]?.send(type, payload);
+  }
 }
 
 class _Channel {
@@ -94,6 +101,14 @@ class _Channel {
     if (!_controller.isClosed) {
       _controller.close();
     }
+  }
+
+  void send(String type, Map<String, Object?> payload) {
+    final ws = _socket;
+    if (_closed || ws == null || ws.readyState != web.WebSocket.OPEN) return;
+    try {
+      ws.send(jsonEncode({'type': type, 'payload': payload}).toJS);
+    } catch (_) {}
   }
 
   Future<void> _connect() async {

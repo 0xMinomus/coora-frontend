@@ -115,9 +115,22 @@ class _ChatState extends State<_Chat> {
   bool _startingRecording = false;
   bool _sendingVoice = false;
   int _recordSeconds = 0;
-  final List<double> _recordLevels = List<double>.filled(96, 0.06);
+  // Harus growable: tiap level baru menggeser jendela (removeAt + add).
+  final List<double> _recordLevels = List<double>.filled(
+    96,
+    0.06,
+    growable: true,
+  );
   final List<double> _recordedPeaks = <double>[];
   Timer? _recordTimer;
+  Realtime? _realtime;
+  // Status mengetik/merekam anggota lain: userId -> (state, kedaluwarsa).
+  final _typers = <String, ({String state, DateTime until})>{};
+  Timer? _typersTimer;
+  Timer? _typingIdleTimer;
+  String _myTypingState = 'idle';
+  DateTime _lastTypingSent = DateTime.fromMillisecondsSinceEpoch(0);
+  String _lastDraftText = '';
   final Map<String, Future<({Uint8List bytes, String mimeType})>> _mediaCache =
       {};
   static const _maxVoiceSeconds = 600;
@@ -163,14 +176,125 @@ class _ChatState extends State<_Chat> {
     }
     _scroll.addListener(_onScroll);
     _input.addListener(_syncMention);
+    _input.addListener(_onDraftChanged);
     _loadPinned();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final scope = AppScope.of(context);
       scope.onlinePresence.fetch(widget.w.id).then((_) {}, onError: (_) {});
       _load();
+      _realtime = scope.realtime;
       _sub = scope.realtime.watch(widget.w.id).listen(_onEvent);
     });
+  }
+
+  /// Kirim status mengetik/merekam. Status sama dikirim ulang tiap 3 detik
+  /// sebagai detak, supaya penerima tahu status masih berlangsung.
+  void _emitTyping(String state) {
+    if (state == 'idle' && _myTypingState == 'idle') return;
+    final now = DateTime.now();
+    if (state == _myTypingState &&
+        now.difference(_lastTypingSent) < const Duration(seconds: 3)) {
+      return;
+    }
+    _myTypingState = state;
+    _lastTypingSent = now;
+    _realtime?.send(widget.w.id, 'typing.update', {'state': state});
+  }
+
+  void _onDraftChanged() {
+    final text = _input.text;
+    if (text == _lastDraftText) return;
+    _lastDraftText = text;
+    if (_recording || _startingRecording) return;
+    _typingIdleTimer?.cancel();
+    if (text.trim().isEmpty) {
+      _emitTyping('idle');
+      return;
+    }
+    _emitTyping('typing');
+    _typingIdleTimer = Timer(const Duration(seconds: 4), () {
+      if (_myTypingState == 'typing') _emitTyping('idle');
+    });
+  }
+
+  void _onTypingEvent(RealtimeEvent e) {
+    final p = e.payload is Map ? e.payload as Map : const {};
+    final actor = e.actorId.isNotEmpty
+        ? e.actorId
+        : (p['user_id'] as String? ?? '');
+    if (actor.isEmpty || actor == _me) return;
+    final state = p['state'] as String? ?? 'idle';
+    setState(() {
+      if (state == 'typing' || state == 'recording') {
+        _typers[actor] = (
+          state: state,
+          until: DateTime.now().add(const Duration(seconds: 7)),
+        );
+      } else {
+        _typers.remove(actor);
+      }
+    });
+    if (_typers.isNotEmpty && _typersTimer == null) {
+      _typersTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        final now = DateTime.now();
+        final before = _typers.length;
+        _typers.removeWhere((_, v) => v.until.isBefore(now));
+        if (_typers.length != before) setState(() {});
+        if (_typers.isEmpty) {
+          _typersTimer?.cancel();
+          _typersTimer = null;
+        }
+      });
+    }
+  }
+
+  String? _typingLabel() {
+    if (_typers.isEmpty) return null;
+    String nameOf(String id) {
+      for (final m in widget.members) {
+        if (m.userId == id) {
+          final first = m.displayName.trim().split(RegExp(r'\s+')).first;
+          return first.isNotEmpty ? first : tr('Anggota', 'Member');
+        }
+      }
+      return tr('Anggota', 'Member');
+    }
+
+    final recording = [
+      for (final e in _typers.entries)
+        if (e.value.state == 'recording') nameOf(e.key),
+    ];
+    final typing = [
+      for (final e in _typers.entries)
+        if (e.value.state == 'typing') nameOf(e.key),
+    ];
+    String join(List<String> names) {
+      if (names.length == 1) return names.first;
+      if (names.length == 2) {
+        return tr('${names[0]} dan ${names[1]}', '${names[0]} and ${names[1]}');
+      }
+      return tr('${names.length} orang', '${names.length} people');
+    }
+
+    final parts = <String>[
+      if (recording.isNotEmpty)
+        tr(
+          '${join(recording)} sedang merekam voice note',
+          recording.length == 1
+              ? '${join(recording)} is recording a voice note'
+              : '${join(recording)} are recording voice notes',
+        ),
+      if (typing.isNotEmpty)
+        tr(
+          '${join(typing)} sedang mengetik',
+          typing.length == 1
+              ? '${join(typing)} is typing'
+              : '${join(typing)} are typing',
+        ),
+    ];
+    return parts.join(' Â· ');
   }
 
   @override
@@ -178,12 +302,16 @@ class _ChatState extends State<_Chat> {
     _sub?.cancel();
     _highlightTimer?.cancel();
     _recordTimer?.cancel();
+    _typersTimer?.cancel();
+    _typingIdleTimer?.cancel();
+    _emitTyping('idle');
     _recorder?.dispose();
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
     _input
       ..removeListener(_syncMention)
+      ..removeListener(_onDraftChanged)
       ..dispose();
     _focus.dispose();
     super.dispose();
@@ -443,8 +571,11 @@ class _ChatState extends State<_Chat> {
         _recordSeconds = 0;
         _emojiOpen = false;
       });
+      _typingIdleTimer?.cancel();
+      _emitTyping('recording');
       _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted || !_recording) return;
+        _emitTyping('recording');
         final next = _recordSeconds + 1;
         if (next >= _maxVoiceSeconds) {
           _finishRecordingAndSend();
@@ -471,6 +602,7 @@ class _ChatState extends State<_Chat> {
 
   void _cancelRecording() {
     _recordTimer?.cancel();
+    _emitTyping('idle');
     _recorder?.cancel();
     _recordedPeaks.clear();
     setState(() {
@@ -482,6 +614,7 @@ class _ChatState extends State<_Chat> {
   Future<void> _finishRecordingAndSend() async {
     if (!_recording || _sendingVoice) return;
     _recordTimer?.cancel();
+    _emitTyping('idle');
     final capturedPeaks = _recordedPeaks.any((v) => v > 0.09)
         ? resampleWaveformPeaks(_recordedPeaks, targetCount: 36)
         : null;
@@ -563,7 +696,12 @@ class _ChatState extends State<_Chat> {
   }
 
   void _onEvent(RealtimeEvent e) {
+    if (e.type == 'typing.updated') {
+      _onTypingEvent(e);
+      return;
+    }
     if (e.type == 'chat.message_created' && e.payload is Map) {
+      _typers.remove(e.actorId);
       final nearBottom = !_scroll.hasClients || _scroll.position.pixels <= 140;
       final m = ChatMessage.fromJson(
         Map<String, dynamic>.from(e.payload as Map),
@@ -1229,8 +1367,8 @@ class _ChatState extends State<_Chat> {
                   const SizedBox(width: 6),
                   Text(
                     tr(
-                      '$onlineCount online · ${widget.members.length} anggota',
-                      '$onlineCount online · ${widget.members.length} members',
+                      '$onlineCount online Â· ${widget.members.length} anggota',
+                      '$onlineCount online Â· ${widget.members.length} members',
                     ),
                     style: T.small,
                   ),
@@ -1270,6 +1408,7 @@ class _ChatState extends State<_Chat> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
+                _TypingIndicator(label: _typingLabel()),
                 if (mentionCandidates.isNotEmpty) ...[
                   Container(
                     constraints: const BoxConstraints(maxHeight: 210),
@@ -2104,7 +2243,7 @@ class _BubbleState extends State<_Bubble> {
     final m = widget.m;
     final mine = widget.mine;
     final meta =
-        '${hhmm(m.createdAt)}${m.editedAt != null ? tr(' · diedit', ' · edited') : ''}';
+        '${hhmm(m.createdAt)}${m.editedAt != null ? tr(' Â· diedit', ' Â· edited') : ''}';
     final bubbleBg = mine ? C.primary : C.subtle;
     final fg = mine ? Colors.white : C.text;
     final subFg = mine
@@ -2848,6 +2987,91 @@ class _AttachPopupItemState extends State<_AttachPopupItem> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Baris kecil di atas kolom pesan: "Bayu sedang mengetik" / merekam voice note.
+class _TypingIndicator extends StatelessWidget {
+  const _TypingIndicator({required this.label});
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = label;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOut,
+      alignment: Alignment.bottomLeft,
+      child: text == null
+          ? const SizedBox(width: double.infinity)
+          : Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: S.s2),
+              child: Row(
+                children: [
+                  const _TypingDots(),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: T.small.copyWith(color: C.textSecondary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _TypingDots extends StatefulWidget {
+  const _TypingDots();
+  @override
+  State<_TypingDots> createState() => _TypingDotsState();
+}
+
+class _TypingDotsState extends State<_TypingDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return SizedBox(
+      width: 22,
+      height: 10,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) => Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: List.generate(3, (i) {
+            final t = reduce ? 1.0 : (_c.value - i * 0.18) % 1.0;
+            final lift = t < 0.4 ? math.sin(t / 0.4 * math.pi) : 0.0;
+            return Transform.translate(
+              offset: Offset(0, -2.5 * lift),
+              child: Container(
+                width: 5,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: C.textSecondary.withValues(alpha: 0.45 + 0.55 * lift),
+                  shape: BoxShape.circle,
+                ),
+              ),
+            );
+          }),
         ),
       ),
     );

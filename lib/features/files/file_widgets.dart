@@ -203,6 +203,25 @@ final _formEditPattern = RegExp(
   r'docs\.google\.com\/forms\/d\/([a-zA-Z0-9_-]+)',
 );
 
+/// Google Forms dan Google Keep/Notes disembunyikan sementara (permintaan Anggra, 26 Nov 2026).
+/// Ubah ke `true` untuk menampilkannya lagi di menu buat, tautkan, dan daftar file.
+const kShowFormsAndNotes = false;
+
+/// `true` bila jenis file ini sedang disembunyikan dari UI Files.
+bool isHiddenFileType(String type) =>
+    !kShowFormsAndNotes && (type == 'form' || type == 'note' || type == 'keep');
+
+/// `true` bila link menunjuk Google Forms atau Google Keep.
+bool isFormOrKeepUrl(String rawUrl) {
+  final uri = Uri.tryParse(rawUrl.trim());
+  if (uri == null) return false;
+  final host = uri.host.toLowerCase();
+  return host == 'forms.gle' ||
+      host == 'keep.google.com' ||
+      (host == 'docs.google.com' &&
+          (uri.path.startsWith('/forms/') || uri.path == '/forms'));
+}
+
 /// Mengenali link Google Forms dan Google Keep untuk disimpan sebagai file workspace lokal.
 /// Mengembalikan `null` bila link adalah Docs/Sheets/Slides standar yang ditangani backend.
 GoogleFile? parseExtraGoogleWorkspaceUrl(

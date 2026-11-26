@@ -1170,8 +1170,8 @@ class _AccountPageState extends State<AccountPage> {
                                   ] else
                                     Text(
                                       tr(
-                                        'Opsional, untuk Google Docs, Sheets, Slides, Forms, dan Keep.',
-                                        'Optional, for Google Docs, Sheets, Slides, Forms, and Keep.',
+                                        'Opsional, untuk Google Docs, Sheets, dan Slides.',
+                                        'Optional, for Google Docs, Sheets, and Slides.',
                                       ),
                                       style: T.body.copyWith(
                                         color: C.textSecondary,

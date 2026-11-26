@@ -91,7 +91,9 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
   List<GoogleFile> get _files {
     final merged = [
       for (final f in [..._serverFiles, ..._localFiles])
-        if (_renames.containsKey(f.id) && _renames[f.id]!.trim().isNotEmpty)
+        if (isHiddenFileType(f.type))
+          ...const <GoogleFile>[]
+        else if (_renames.containsKey(f.id) && _renames[f.id]!.trim().isNotEmpty)
           f.copyWith(title: _renames[f.id]!.trim())
         else
           f,
@@ -510,8 +512,8 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
       children: [
         Text(
           tr(
-            '${files.length} file kelompok di Google Workspace (Docs, Sheets, Slides, Forms, Keep)',
-            '${files.length} group files on Google Workspace (Docs, Sheets, Slides, Forms, Keep)',
+            '${files.length} file kelompok di Google Workspace (Docs, Sheets, Slides)',
+            '${files.length} group files on Google Workspace (Docs, Sheets, Slides)',
           ),
           style: T.body.copyWith(color: C.textSecondary),
         ),
@@ -528,8 +530,8 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
               icon: Icons.insert_drive_file_outlined,
               title: tr('Belum ada file kelompok', 'No group files yet'),
               body: tr(
-                'Buat Docs, Sheets, Slides, Forms, atau Keep baru, atau tautkan file Google Workspace yang sudah ada.',
-                'Create a new Doc, Sheet, Slide, Form, or Keep note, or link an existing Google Workspace file.',
+                'Buat Docs, Sheets, atau Slides baru, atau tautkan file Google Workspace yang sudah ada.',
+                'Create a new Doc, Sheet, or Slide, or link an existing Google Workspace file.',
               ),
               action: Wrap(
                 spacing: S.s2,
@@ -1142,8 +1144,10 @@ class _CreateFileState extends State<_CreateFile> {
               _typeOption('doc', 'Google Docs'),
               _typeOption('sheet', 'Google Sheets'),
               _typeOption('slide', 'Google Slides'),
-              _typeOption('form', 'Google Forms'),
-              _typeOption('note', 'Google Notes'),
+              if (kShowFormsAndNotes) ...[
+                _typeOption('form', 'Google Forms'),
+                _typeOption('note', 'Google Notes'),
+              ],
             ],
             onChanged: (v) => setState(() {
               _type = v ?? 'doc';
@@ -1307,8 +1311,12 @@ class _LinkFileState extends State<_LinkFile> {
       children: [
         FieldLabel(
           tr(
-            'Link Docs, Sheets, Slides, Forms, Keep, atau Drive ID',
-            'Docs, Sheets, Slides, Forms, Keep link, or Drive ID',
+            kShowFormsAndNotes
+                ? 'Link Docs, Sheets, Slides, Forms, Keep, atau Drive ID'
+                : 'Link Docs, Sheets, Slides, atau Drive ID',
+            kShowFormsAndNotes
+                ? 'Docs, Sheets, Slides, Forms, Keep link, or Drive ID'
+                : 'Docs, Sheets, Slides link, or Drive ID',
           ),
         ),
         TextFormField(
@@ -1317,11 +1325,19 @@ class _LinkFileState extends State<_LinkFile> {
           style: T.body,
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
-            hintText: 'https://docs.google.com/... or https://keep.google.com/...',
+            hintText: 'https://docs.google.com/...',
           ),
-          validator: (v) => (v ?? '').trim().isEmpty
-              ? tr('Tempel link file.', 'Paste the file link.')
-              : null,
+          validator: (v) {
+            final raw = (v ?? '').trim();
+            if (raw.isEmpty) return tr('Tempel link file.', 'Paste the file link.');
+            if (!kShowFormsAndNotes && isFormOrKeepUrl(raw)) {
+              return tr(
+                'Google Forms dan Keep belum didukung. Tautkan Docs, Sheets, atau Slides.',
+                'Google Forms and Keep are not supported yet. Link Docs, Sheets, or Slides.',
+              );
+            }
+            return null;
+          },
           onFieldSubmitted: (_) => _submit(),
         ),
         if (_needsTypePicker) ...[
@@ -1333,12 +1349,14 @@ class _LinkFileState extends State<_LinkFile> {
             dropdownColor: C.surface,
             borderRadius: BorderRadius.circular(S.rMd),
             elevation: 2,
-            items: const [
-              DropdownMenuItem(value: 'doc', child: Text('Google Docs')),
-              DropdownMenuItem(value: 'sheet', child: Text('Google Sheets')),
-              DropdownMenuItem(value: 'slide', child: Text('Google Slides')),
-              DropdownMenuItem(value: 'form', child: Text('Google Forms')),
-              DropdownMenuItem(value: 'note', child: Text('Google Notes')),
+            items: [
+              const DropdownMenuItem(value: 'doc', child: Text('Google Docs')),
+              const DropdownMenuItem(value: 'sheet', child: Text('Google Sheets')),
+              const DropdownMenuItem(value: 'slide', child: Text('Google Slides')),
+              if (kShowFormsAndNotes) ...const [
+                DropdownMenuItem(value: 'form', child: Text('Google Forms')),
+                DropdownMenuItem(value: 'note', child: Text('Google Notes')),
+              ],
             ],
             onChanged: (v) => setState(() => _driveType = v ?? 'doc'),
           ),

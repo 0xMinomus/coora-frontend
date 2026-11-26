@@ -57,7 +57,9 @@ class OverviewPage extends StatelessWidget {
     var files = <GoogleFile>[];
     var google = false;
     try {
-      files = await api.googleFiles(id);
+      files = (await api.googleFiles(id))
+          .where((f) => !isHiddenFileType(f.type))
+          .toList();
       google = await api.googleConnected();
     } on ApiError {
       // Kartu file menampilkan keadaan belum terhubung.
@@ -1149,8 +1151,8 @@ class _FilesCard extends StatelessWidget {
             icon: Icons.insert_drive_file_outlined,
             title: tr('Belum ada file Google', 'No Google files yet'),
             body: tr(
-              'Tautkan Docs, Sheets, Slides, Forms, atau Keep yang dipakai kelompok.',
-              'Link Docs, Sheets, Slides, Forms, or Keep used by your group.',
+              'Tautkan Docs, Sheets, atau Slides yang dipakai kelompok.',
+              'Link Docs, Sheets, or Slides used by your group.',
             ),
             action: Btn(
               tr('Tambah file', 'Add file'),
