@@ -1030,7 +1030,7 @@ class _VoiceMusicPanelState extends State<VoiceMusicPanel> {
                                   'Jam paused · DJ: ${jam.hostName}',
                                 ),
                           style: T.small.copyWith(
-                            color: C.primary,
+                            color: C.primaryText,
                             fontSize: 11,
                           ),
                           overflow: TextOverflow.ellipsis,

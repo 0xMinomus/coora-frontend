@@ -213,6 +213,9 @@ class HoverLift extends StatelessWidget {
 
 enum BtnKind { primary, secondary, ghost, danger, onAccent }
 
+/// Label tombol [BtnKind.onAccent]: kobalt tua di atas putih (8:1).
+const _onAccentFg = Color(0xFF2A47A8);
+
 /// Satu keluarga tombol: hover menggelap, tekan mengecil 2%, ring fokus jelas.
 class Btn extends StatefulWidget {
   const Btn(
@@ -268,7 +271,7 @@ class _BtnState extends State<Btn> {
         return switch (k) {
           BtnKind.primary => Colors.white,
           BtnKind.danger => C.danger,
-          BtnKind.onAccent => C.accentText,
+          BtnKind.onAccent => _onAccentFg,
           _ => C.text,
         };
       }),
@@ -291,8 +294,12 @@ class _BtnState extends State<Btn> {
                 ? C.subtle
                 : (press ? C.selected : (hover ? C.subtle : C.surface)),
           BtnKind.ghost => press ? C.selected : (hover ? C.subtle : C.clear),
+          // Tombol di atas blok kobalt: terang di kedua mode supaya tetap
+          // jadi titik fokus, bukan lubang gelap di mode navy.
           BtnKind.onAccent =>
-            press ? C.accentDefault : (hover ? C.accentSubtle : C.surface),
+            press
+                ? const Color(0xFFD5DEFB)
+                : (hover ? const Color(0xFFE6ECFD) : const Color(0xFFFFFFFF)),
         };
       }),
       side: WidgetStateProperty.resolveWith((s) {
@@ -311,7 +318,7 @@ class _BtnState extends State<Btn> {
         ? Colors.white
         : (k == BtnKind.danger
               ? C.danger
-              : (k == BtnKind.onAccent ? C.accentText : C.text));
+              : (k == BtnKind.onAccent ? _onAccentFg : C.text));
     final child = Row(
       mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,

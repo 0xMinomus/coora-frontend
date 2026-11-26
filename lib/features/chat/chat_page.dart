@@ -1484,7 +1484,7 @@ class _ChatState extends State<_Chat> {
                                     '@${item.handle}',
                                     style: T.smallStrong.copyWith(
                                       fontSize: 12,
-                                      color: C.primary,
+                                      color: C.primaryText,
                                     ),
                                   ),
                                 ],
@@ -2028,7 +2028,7 @@ class _ReplyComposerBanner extends StatelessWidget {
                   'Membalas ${mine ? 'dirimu sendiri' : target.senderName}',
                   'Replying to ${mine ? 'yourself' : target.senderName}',
                 ),
-                style: T.smallStrong.copyWith(fontSize: 12, color: C.primary),
+                style: T.smallStrong.copyWith(fontSize: 12, color: C.primaryText),
               ),
               Text(
                 chatMessageDisplayPreview(target),
@@ -2330,7 +2330,7 @@ class _BubbleState extends State<_Bubble> {
                                 tr('Balasan', 'Reply'),
                             style: T.smallStrong.copyWith(
                               fontSize: 11.5,
-                              color: mine ? Colors.white : C.primary,
+                              color: mine ? Colors.white : C.primaryText,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -2378,7 +2378,7 @@ class _BubbleState extends State<_Bubble> {
                           style: switch (seg.kind) {
                             MentionKind.all || MentionKind.self => TextStyle(
                               fontWeight: FontWeight.w600,
-                              color: mine ? Colors.white : C.primary,
+                              color: mine ? Colors.white : C.primaryText,
                               backgroundColor: mine
                                   ? Colors.white.withValues(alpha: .22)
                                   : C.accentSubtle,
@@ -2979,7 +2979,7 @@ class _AttachPopupItemState extends State<_AttachPopupItem> {
                 child: Text(
                   widget.label,
                   style: T.body.copyWith(
-                    color: active ? C.primary : C.text,
+                    color: active ? C.primaryText : C.text,
                     fontWeight: active ? FontWeight.w500 : null,
                   ),
                   overflow: TextOverflow.ellipsis,

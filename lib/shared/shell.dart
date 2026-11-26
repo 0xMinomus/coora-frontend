@@ -1495,7 +1495,7 @@ class _VoiceBar extends StatelessWidget {
                                   'Jam: ${voice.jam!.track!.title}',
                                   style: T.small.copyWith(
                                     fontSize: 11,
-                                    color: C.primary,
+                                    color: C.primaryText,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,

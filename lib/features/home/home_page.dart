@@ -130,7 +130,7 @@ class _NextUp extends StatelessWidget {
             '${_dueSentence(t)} di ${t.workspaceName}. Status: ${t.status.label.toLowerCase()}.',
             '${_dueSentence(t)} in ${t.workspaceName}. Status: ${t.status.label.toLowerCase()}.',
           ),
-          style: T.body.copyWith(color: C.accentSubtle, fontSize: 14),
+          style: T.body.copyWith(color: C.onPrimaryMuted, fontSize: 14),
           overflow: TextOverflow.ellipsis,
         ),
       ],

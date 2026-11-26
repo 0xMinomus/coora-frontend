@@ -622,7 +622,7 @@ class _TaskFormState extends State<_TaskForm> {
                                 fontWeight: _assignee == null
                                     ? FontWeight.w600
                                     : null,
-                                color: _assignee == null ? C.primary : C.text,
+                                color: _assignee == null ? C.primaryText : C.text,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -660,7 +660,7 @@ class _TaskFormState extends State<_TaskForm> {
                                       ? FontWeight.w600
                                       : null,
                                   color: _assignee == m.userId
-                                      ? C.primary
+                                      ? C.primaryText
                                       : C.text,
                                 ),
                                 overflow: TextOverflow.ellipsis,

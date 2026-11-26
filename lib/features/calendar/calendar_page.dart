@@ -2283,7 +2283,7 @@ class _Agenda extends StatelessWidget {
           child: Text(
             longDate(d),
             style: T.smallStrong.copyWith(
-              color: _sameDay(d, activeDay) ? C.primary : C.text,
+              color: _sameDay(d, activeDay) ? C.primaryText : C.text,
             ),
           ),
         ),

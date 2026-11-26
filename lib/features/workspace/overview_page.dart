@@ -463,10 +463,15 @@ class _TaskTileState extends State<_TaskTile> {
   Widget build(BuildContext context) {
     final t = widget.task;
     final owner = widget.owner;
-    final bg = owner == null ? const Color(0xFF3B4254) : tintFor(owner).meta;
+    // Warna pemilik tetap jadi penanda (siapa pegang apa), tapi sebagai tint
+    // lembut: empat blok jenuh berdampingan terlalu ramai untuk ringkasan.
+    final pal = owner == null ? null : tintFor(owner);
+    final bg = pal?.bg ?? C.subtle;
+    final ink = pal?.title ?? C.text;
+    final bar = pal?.border ?? C.borderStrong;
     final (due, tone) = dueChip(t.dueAt);
     final pct = widget.progress ?? 0;
-    final soft = T.small.copyWith(color: Colors.white.withValues(alpha: .9));
+    final soft = T.small.copyWith(color: ink.withValues(alpha: .78));
     return HoverLift(
       lifted: _hover,
       child: Semantics(
@@ -508,19 +513,20 @@ class _TaskTileState extends State<_TaskTile> {
                 children: [
                   Row(
                     children: [
-                      _TilePill(t.status.label),
+                      _TilePill(t.status.label, ink: ink),
                       if (widget.blocked) ...[
                         const SizedBox(width: S.s1),
                         _TilePill(
                           tr('Masalah', 'Problem'),
                           icon: Icons.flag_outlined,
+                          ink: C.danger,
                         ),
                       ],
                       const Spacer(),
                       Text(
                         due,
                         style: tone == Tone.danger
-                            ? T.smallStrong.copyWith(color: Colors.white)
+                            ? T.smallStrong.copyWith(color: C.danger)
                             : soft,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -533,7 +539,7 @@ class _TaskTileState extends State<_TaskTile> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: T.section.copyWith(
-                        color: Colors.white,
+                        color: ink,
                         fontSize: 17,
                         height: 1.25,
                       ),
@@ -542,7 +548,20 @@ class _TaskTileState extends State<_TaskTile> {
                   Row(
                     children: [
                       if (owner != null) ...[
-                        Avatar(owner, size: 24, url: widget.ownerAvatar),
+                        // Cincin permukaan: avatar inisial memakai tint yang
+                        // sama dengan kartu, tanpa cincin lingkarannya hilang.
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: C.surface,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Avatar(
+                            owner,
+                            size: 22,
+                            url: widget.ownerAvatar,
+                          ),
+                        ),
                         const SizedBox(width: 6),
                       ],
                       Expanded(
@@ -556,7 +575,7 @@ class _TaskTileState extends State<_TaskTile> {
                         widget.progress == null
                             ? tr('Belum ada progress', 'No progress')
                             : '$pct%',
-                        style: T.smallStrong.copyWith(color: Colors.white),
+                        style: T.smallStrong.copyWith(color: ink),
                       ),
                     ],
                   ),
@@ -566,11 +585,11 @@ class _TaskTileState extends State<_TaskTile> {
                     child: SizedBox(
                       height: 4,
                       child: ColoredBox(
-                        color: Colors.white.withValues(alpha: .28),
+                        color: ink.withValues(alpha: .14),
                         child: FractionallySizedBox(
                           alignment: Alignment.centerLeft,
                           widthFactor: pct.clamp(0, 100) / 100,
-                          child: const ColoredBox(color: Colors.white),
+                          child: ColoredBox(color: bar),
                         ),
                       ),
                     ),
@@ -586,27 +605,28 @@ class _TaskTileState extends State<_TaskTile> {
 }
 
 class _TilePill extends StatelessWidget {
-  const _TilePill(this.label, {this.icon});
+  const _TilePill(this.label, {this.icon, required this.ink});
   final String label;
   final IconData? icon;
+  final Color ink;
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
     decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: .18),
+      color: ink.withValues(alpha: .1),
       borderRadius: BorderRadius.circular(6),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (icon != null) ...[
-          Icon(icon, size: 12, color: Colors.white),
+          Icon(icon, size: 12, color: ink),
           const SizedBox(width: 3),
         ],
         Text(
           label,
-          style: T.smallStrong.copyWith(color: Colors.white, fontSize: 12),
+          style: T.smallStrong.copyWith(color: ink, fontSize: 12),
         ),
       ],
     ),
@@ -753,7 +773,7 @@ class _WeekRoadmap extends StatelessWidget {
                               '${DateTime(monday.year, monday.month, monday.day + i).day}',
                               style: T.bodyStrong.copyWith(
                                 height: 1.1,
-                                color: i == todayCol ? C.primary : C.text,
+                                color: i == todayCol ? C.primaryText : C.text,
                               ),
                             ),
                             Text(
