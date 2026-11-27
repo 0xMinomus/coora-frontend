@@ -1,18 +1,21 @@
-{{flutter_js}}
-{{flutter_build_config}}
-
+// Shim Intl.v8BreakIterator dipasang SEBELUM loader Flutter: loader
+// memeriksa API ini saat mendeteksi browser, dan bila API asli yang
+// terbaca Chrome mencatat peringatan "deprecated" (Best Practices).
 (function () {
-  var ua = navigator.userAgent || '';
-  var vendor = navigator.vendor || '';
-  var isApple =
-    /iPhone|iPad|iPod|Macintosh/i.test(ua) || vendor === 'Apple Computer, Inc.';
-  var isBlink = vendor === 'Google Inc.' || ua.indexOf('Edg/') !== -1;
+  // Pasang berdasarkan fitur, bukan user agent: hanya Chromium yang punya
+  // Intl.v8BreakIterator bawaan. Cek UA lama melewatkan Chrome di Mac (dan
+  // Lighthouse desktop yang memakai UA Mac), sehingga API usang terpakai.
+  // Safari tidak punya API ini, jadi tidak tersentuh.
   if (
-    !isApple &&
-    isBlink &&
     typeof Intl !== 'undefined' &&
+    Object.prototype.hasOwnProperty.call(Intl, 'v8BreakIterator') &&
     typeof Intl.Segmenter === 'function'
   ) {
+    // Hapus slot asli dulu: Chrome menandai slot bawaan sebagai usang,
+    // jadi menimpa nilainya saja tetap memicu peringatan.
+    try {
+      delete Intl.v8BreakIterator;
+    } catch (e) {}
     Intl.v8BreakIterator = function V8BreakIteratorShim(locales, options) {
       var type = (options && options.type) || 'word';
       var gran =
@@ -63,6 +66,12 @@
     };
   }
 
+})();
+
+{{flutter_js}}
+{{flutter_build_config}}
+
+(function () {
   function removeShell() {
     var el = document.getElementById('coora-shell');
     if (!el) return;

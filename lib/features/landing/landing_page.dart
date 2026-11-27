@@ -778,9 +778,8 @@ class _StatementSection extends StatelessWidget {
     final compact = isCompact(context);
     return Container(
       color: _ink,
-      constraints: BoxConstraints(minHeight: compact ? 0 : minHeight * .8),
       alignment: Alignment.center,
-      padding: EdgeInsets.symmetric(vertical: compact ? S.s7 + S.s4 : S.s7 * 2),
+      padding: EdgeInsets.symmetric(vertical: compact ? 64 : 112),
       child: _Wrap(
         child: ScrollLitWords(
           controller: controller,
@@ -860,8 +859,7 @@ class _FeatureSection extends StatelessWidget {
     );
     return Container(
       color: imageFirst ? C.page : C.canvas,
-      constraints: BoxConstraints(minHeight: compact ? 0 : minHeight),
-      padding: EdgeInsets.symmetric(vertical: compact ? S.s7 : S.s7 + S.s5),
+      padding: EdgeInsets.symmetric(vertical: compact ? 56 : 88),
       alignment: Alignment.center,
       child: _Wrap(
         child: compact
@@ -962,10 +960,7 @@ class _TogetherSection extends StatelessWidget {
     );
     return Container(
       color: C.canvas,
-      constraints: BoxConstraints(minHeight: compact ? 0 : minHeight),
-      padding: EdgeInsets.symmetric(
-        vertical: isCompact(context) ? S.s7 : S.s7 + S.s5,
-      ),
+      padding: EdgeInsets.symmetric(vertical: isCompact(context) ? 56 : 88),
       alignment: Alignment.center,
       child: _Wrap(
         child: Column(
@@ -1313,13 +1308,8 @@ class _StepsSection extends StatelessWidget {
     ];
     return Container(
       color: C.page,
-      constraints: BoxConstraints(
-        minHeight: isCompact(context) ? 0 : MediaQuery.sizeOf(context).height,
-      ),
       alignment: Alignment.center,
-      padding: EdgeInsets.symmetric(
-        vertical: isCompact(context) ? S.s7 : S.s7 + S.s6,
-      ),
+      padding: EdgeInsets.symmetric(vertical: isCompact(context) ? 56 : 88),
       child: _Wrap(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1494,11 +1484,8 @@ class _FaqSection extends StatelessWidget {
     );
     return Container(
       color: C.canvas,
-      constraints: BoxConstraints(
-        minHeight: compact ? 0 : MediaQuery.sizeOf(context).height,
-      ),
       alignment: Alignment.center,
-      padding: EdgeInsets.symmetric(vertical: compact ? S.s7 : S.s7 + S.s6),
+      padding: EdgeInsets.symmetric(vertical: compact ? 56 : 88),
       child: _Wrap(
         child: compact
             ? Column(
@@ -1596,7 +1583,7 @@ class _CloseSection extends StatelessWidget {
     final compact = isCompact(context);
     return Container(
       color: _heroBlue,
-      padding: EdgeInsets.only(top: compact ? S.s7 : S.s7 + S.s6),
+      padding: EdgeInsets.only(top: compact ? 56 : 88),
       child: Column(
         children: [
           _Wrap(
@@ -1631,7 +1618,7 @@ class _CloseSection extends StatelessWidget {
               ],
             ),
           ),
-          SizedBox(height: compact ? S.s7 : S.s7 + S.s6),
+          SizedBox(height: compact ? 56 : 88),
           Container(
             decoration: BoxDecoration(
               border: Border(
