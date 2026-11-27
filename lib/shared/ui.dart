@@ -14,8 +14,10 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/page_cache.dart';
 import '../core/web_media.dart';
+import 'coora_mark.dart';
 
 export '../core/i18n.dart';
+export 'coora_mark.dart';
 
 bool isAllowedExternalUrl(String rawUrl) {
   final clean = rawUrl.trim();
@@ -1784,21 +1786,9 @@ class CooraLogo extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 28,
-            height: 28,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: C.inverse,
-              borderRadius: BorderRadius.circular(S.rSm),
-            ),
-            child: Text(
-              'c',
-              style: T.bodyStrong.copyWith(color: Colors.white, height: 1),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Text('Coora', style: T.heading),
+          CooraMark(height: 28, color: C.primaryText),
+          const SizedBox(width: 8),
+          Text('coora', style: T.heading),
         ],
       ),
     );

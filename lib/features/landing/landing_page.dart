@@ -698,22 +698,10 @@ class _WhiteLogo extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(S.rSm),
-            ),
-            child: Text(
-              'c',
-              style: T.bodyStrong.copyWith(color: _heroBlue, height: 1),
-            ),
-          ),
-          const SizedBox(width: 10),
+          const CooraMark(height: 30, color: Colors.white),
+          const SizedBox(width: 8),
           Text(
-            'Coora',
+            'coora',
             style: T.heading.copyWith(
               color: Colors.white,
               fontWeight: FontWeight.w600,
