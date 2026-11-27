@@ -107,6 +107,24 @@
           localStorage.removeItem('flutter.coora.access');
           localStorage.removeItem('flutter.coora.refresh');
           localStorage.removeItem('flutter.coora.user');
+          access = '';
+        }
+        // Landing tamu (/ dan /welcome) dikirim dengan COOP/COEP supaya
+        // skwasm merender di worker (lihat vercel.json). Cookie ini memberi
+        // tahu Vercel bahwa browser punya sesi, sehingga dokumen app tidak
+        // pernah terisolasi dan embed Google Docs tetap jalan.
+        var secure = location.protocol === 'https:' ? '; Secure' : '';
+        if (access) {
+          document.cookie = 'coora_auth=1; Path=/; Max-Age=31536000; SameSite=Lax' + secure;
+          // Sesi sudah ada tapi dokumen ini terlanjur terisolasi (cookie
+          // belum ada saat request): muat ulang sekali tanpa isolasi.
+          if (window.crossOriginIsolated && !sessionStorage.getItem('coora.iso_reloaded')) {
+            sessionStorage.setItem('coora.iso_reloaded', '1');
+            location.reload();
+            return;
+          }
+        } else if (document.cookie.indexOf('coora_auth=') !== -1) {
+          document.cookie = 'coora_auth=; Path=/; Max-Age=0; SameSite=Lax' + secure;
         }
       } catch (e) {}
       try {

@@ -1,5 +1,9 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:web/web.dart' as web;
 
 import '../../app/theme.dart';
 import '../../shared/google_logo.dart';
@@ -32,15 +36,66 @@ class _LandingPageState extends State<LandingPage> {
   final _steps = GlobalKey();
   final _faq = GlobalKey();
 
+  // Section di bawah hero baru dibangun saat pengunjung mulai berinteraksi
+  // (pointer, roda, sentuh, keyboard) atau pembaca layar aktif. Frame
+  // pertama cukup hero; teks dan tiga screenshot di bawahnya tidak ikut
+  // dibangun, di-layout, dan di-decode saat engine baru siap. Sebelum
+  // interaksi pengunjung belum bisa menggulir, jadi placeholder setinggi
+  // perkiraan tidak pernah terlihat.
+  bool _full = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (SemanticsBinding.instance.semanticsEnabled) {
+      _full = true;
+      return;
+    }
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.addHandler(_onKey);
+    SemanticsBinding.instance.addSemanticsEnabledListener(_onSemantics);
+  }
+
+  void _onPointer(PointerEvent _) => _reveal();
+
+  bool _onKey(KeyEvent _) {
+    _reveal();
+    return false;
+  }
+
+  void _onSemantics() {
+    if (SemanticsBinding.instance.semanticsEnabled) _reveal();
+  }
+
+  void _stopListening() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    SemanticsBinding.instance.removeSemanticsEnabledListener(_onSemantics);
+  }
+
+  void _reveal() {
+    if (_full) return;
+    _stopListening();
+    if (mounted) setState(() => _full = true);
+  }
+
   @override
   void dispose() {
+    if (!_full) _stopListening();
     _scroll.dispose();
     super.dispose();
   }
 
-  void _jump(GlobalKey key) {
+  Future<void> _jump(GlobalKey key) async {
+    // Pointer-down dari klik ini sudah membuka section, tapi frame yang
+    // membangunnya belum jalan: tunggu sampai target ada.
+    _reveal();
+    if (key.currentContext == null) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
     final ctx = key.currentContext;
-    if (ctx == null) return;
+    if (ctx == null || !ctx.mounted) return;
     Scrollable.ensureVisible(
       ctx,
       duration: MediaQuery.disableAnimationsOf(context)
@@ -50,7 +105,16 @@ class _LandingPageState extends State<LandingPage> {
     );
   }
 
-  void _start() => context.go('/login');
+  void _start() {
+    // Landing tamu berjalan terisolasi (COOP/COEP, lihat web/vercel.json)
+    // demi performa. App tidak boleh ikut terisolasi karena embed Google
+    // Docs akan diblokir, jadi pindah ke login dengan muat ulang penuh.
+    if (web.window.crossOriginIsolated) {
+      web.window.location.assign('/login');
+      return;
+    }
+    context.go('/login');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -73,81 +137,85 @@ class _LandingPageState extends State<LandingPage> {
                   onSteps: () => _jump(_steps),
                   onFaq: () => _jump(_faq),
                 ),
-                _StatementSection(controller: _scroll, minHeight: screenH),
-                _FeatureSection(
-                  key: _features,
-                  minHeight: screenH,
-                  question: tr(
-                    'Bagian query jadi siapa yang pegang?',
-                    'Who is handling the query part?',
-                  ),
-                  asker: 'Dewi',
-                  title: tr(
-                    'Semua tahu siapa mengerjakan apa.',
-                    'Everyone knows who is doing what.',
-                  ),
-                  body: tr(
-                    'Setiap tugas punya satu pemilik, tenggat, dan progres. Kalau ada yang macet, anggota menandai masalah dan koordinator langsung melihatnya.',
-                    'Every task has one owner, a deadline, and progress. When someone is stuck, they flag a problem and the coordinator sees it right away.',
-                  ),
-                  points: [
-                    tr(
-                      'Papan Belum mulai, Dikerjakan, dan Selesai',
-                      'A board for Not started, In progress, and Done',
+                if (!_full)
+                  SizedBox(height: screenH * 6)
+                else ...[
+                  _StatementSection(controller: _scroll, minHeight: screenH),
+                  _FeatureSection(
+                    key: _features,
+                    minHeight: screenH,
+                    question: tr(
+                      'Bagian query jadi siapa yang pegang?',
+                      'Who is handling the query part?',
                     ),
-                    tr(
-                      'Check-in progres dengan catatan singkat',
-                      'Progress check-ins with a short note',
+                    asker: 'Dewi',
+                    title: tr(
+                      'Semua tahu siapa mengerjakan apa.',
+                      'Everyone knows who is doing what.',
                     ),
-                    tr(
-                      'Notifikasi sehari sebelum tenggat',
-                      'A notification the day before a deadline',
+                    body: tr(
+                      'Setiap tugas punya satu pemilik, tenggat, dan progres. Kalau ada yang macet, anggota menandai masalah dan koordinator langsung melihatnya.',
+                      'Every task has one owner, a deadline, and progress. When someone is stuck, they flag a problem and the coordinator sees it right away.',
                     ),
-                  ],
-                  shot: _shot('board'),
-                  shotLabel: tr(
-                    'Papan tugas Coora dengan tugas per anggota',
-                    'Coora task board with tasks per member',
-                  ),
-                  imageFirst: false,
-                ),
-                _FeatureSection(
-                  minHeight: screenH,
-                  question: tr(
-                    'Rapat progresnya jadi jam berapa?',
-                    'What time is the progress meeting?',
-                  ),
-                  asker: 'Sinta',
-                  title: tr(
-                    'Satu kalender yang dilihat semua anggota.',
-                    'One calendar the whole group sees.',
-                  ),
-                  body: tr(
-                    'Jadwal rapat dan tenggat tugas ada di kalender workspace. Anggota bisa menandai jam sibuk, jadi rapat tidak bentrok dengan kelas.',
-                    'Meetings and task deadlines live on the workspace calendar. Members can mark busy hours, so meetings stop clashing with classes.',
-                  ),
-                  points: [
-                    tr('Tampilan minggu dan bulan', 'Week and month views'),
-                    tr(
-                      'Ketersediaan anggota sebelum memilih jam',
-                      'Member availability before you pick a time',
+                    points: [
+                      tr(
+                        'Papan Belum mulai, Dikerjakan, dan Selesai',
+                        'A board for Not started, In progress, and Done',
+                      ),
+                      tr(
+                        'Check-in progres dengan catatan singkat',
+                        'Progress check-ins with a short note',
+                      ),
+                      tr(
+                        'Notifikasi sehari sebelum tenggat',
+                        'A notification the day before a deadline',
+                      ),
+                    ],
+                    shot: _shot('board'),
+                    shotLabel: tr(
+                      'Papan tugas Coora dengan tugas per anggota',
+                      'Coora task board with tasks per member',
                     ),
-                    tr(
-                      'Kalender saya: jadwal dari semua workspace',
-                      'My calendar: schedules from every workspace',
-                    ),
-                  ],
-                  shot: _shot('calendar'),
-                  shotLabel: tr(
-                    'Kalender minggu Coora dengan jadwal rapat kelompok',
-                    'Coora week calendar with a group meeting',
+                    imageFirst: false,
                   ),
-                  imageFirst: true,
-                ),
-                _TogetherSection(minHeight: screenH),
-                _StepsSection(key: _steps, onStart: _start),
-                _FaqSection(key: _faq),
-                _CloseSection(onStart: _start),
+                  _FeatureSection(
+                    minHeight: screenH,
+                    question: tr(
+                      'Rapat progresnya jadi jam berapa?',
+                      'What time is the progress meeting?',
+                    ),
+                    asker: 'Sinta',
+                    title: tr(
+                      'Satu kalender yang dilihat semua anggota.',
+                      'One calendar the whole group sees.',
+                    ),
+                    body: tr(
+                      'Jadwal rapat dan tenggat tugas ada di kalender workspace. Anggota bisa menandai jam sibuk, jadi rapat tidak bentrok dengan kelas.',
+                      'Meetings and task deadlines live on the workspace calendar. Members can mark busy hours, so meetings stop clashing with classes.',
+                    ),
+                    points: [
+                      tr('Tampilan minggu dan bulan', 'Week and month views'),
+                      tr(
+                        'Ketersediaan anggota sebelum memilih jam',
+                        'Member availability before you pick a time',
+                      ),
+                      tr(
+                        'Kalender saya: jadwal dari semua workspace',
+                        'My calendar: schedules from every workspace',
+                      ),
+                    ],
+                    shot: _shot('calendar'),
+                    shotLabel: tr(
+                      'Kalender minggu Coora dengan jadwal rapat kelompok',
+                      'Coora week calendar with a group meeting',
+                    ),
+                    imageFirst: true,
+                  ),
+                  _TogetherSection(minHeight: screenH),
+                  _StepsSection(key: _steps, onStart: _start),
+                  _FaqSection(key: _faq),
+                  _CloseSection(onStart: _start),
+                ],
               ],
             ),
           ),
