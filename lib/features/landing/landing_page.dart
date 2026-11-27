@@ -5,6 +5,7 @@ import '../../app/theme.dart';
 import '../../shared/google_logo.dart';
 import '../../shared/ui.dart';
 import '../files/file_widgets.dart';
+import 'landing_motion.dart';
 
 /// Landing page untuk pengunjung yang belum masuk (permintaan Anggra 27 Nov
 /// 2026). Semua gambar adalah tangkapan layar Coora asli dari build demo;
@@ -60,94 +61,95 @@ class _LandingPageState extends State<LandingPage> {
         controller: _scroll,
         child: SingleChildScrollView(
           controller: _scroll,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Hero(
-                minHeight: screenH,
-                onStart: _start,
-                onFeatures: () => _jump(_features),
-                onSteps: () => _jump(_steps),
-                onFaq: () => _jump(_faq),
-              ),
-              _FeatureSection(
-                key: _features,
-                minHeight: screenH,
-                question: tr(
-                  'Bagian query jadi siapa yang pegang?',
-                  'Who is handling the query part?',
+          child: SmoothWheelScroll(
+            controller: _scroll,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Hero(
+                  minHeight: screenH,
+                  onStart: _start,
+                  onFeatures: () => _jump(_features),
+                  onSteps: () => _jump(_steps),
+                  onFaq: () => _jump(_faq),
                 ),
-                asker: 'Dewi',
-                title: tr(
-                  'Semua tahu siapa mengerjakan apa.',
-                  'Everyone knows who is doing what.',
-                ),
-                body: tr(
-                  'Setiap tugas punya satu pemilik, tenggat, dan progres. Kalau ada yang macet, anggota menandai masalah dan koordinator langsung melihatnya.',
-                  'Every task has one owner, a deadline, and progress. When someone is stuck, they flag a problem and the coordinator sees it right away.',
-                ),
-                points: [
-                  tr(
-                    'Papan Belum mulai, Dikerjakan, dan Selesai',
-                    'A board for Not started, In progress, and Done',
+                _StatementSection(controller: _scroll, minHeight: screenH),
+                _FeatureSection(
+                  key: _features,
+                  minHeight: screenH,
+                  question: tr(
+                    'Bagian query jadi siapa yang pegang?',
+                    'Who is handling the query part?',
                   ),
-                  tr(
-                    'Check-in progres dengan catatan singkat',
-                    'Progress check-ins with a short note',
+                  asker: 'Dewi',
+                  title: tr(
+                    'Semua tahu siapa mengerjakan apa.',
+                    'Everyone knows who is doing what.',
                   ),
-                  tr(
-                    'Notifikasi sehari sebelum tenggat',
-                    'A notification the day before a deadline',
+                  body: tr(
+                    'Setiap tugas punya satu pemilik, tenggat, dan progres. Kalau ada yang macet, anggota menandai masalah dan koordinator langsung melihatnya.',
+                    'Every task has one owner, a deadline, and progress. When someone is stuck, they flag a problem and the coordinator sees it right away.',
                   ),
-                ],
-                shot: _shot('board'),
-                shotLabel: tr(
-                  'Papan tugas Coora dengan tugas per anggota',
-                  'Coora task board with tasks per member',
-                ),
-                imageFirst: false,
-              ),
-              _FeatureSection(
-                minHeight: screenH,
-                question: tr(
-                  'Rapat progresnya jadi jam berapa?',
-                  'What time is the progress meeting?',
-                ),
-                asker: 'Sinta',
-                title: tr(
-                  'Satu kalender yang dilihat semua anggota.',
-                  'One calendar the whole group sees.',
-                ),
-                body: tr(
-                  'Jadwal rapat dan tenggat tugas ada di kalender workspace. Anggota bisa menandai jam sibuk, jadi rapat tidak bentrok dengan kelas.',
-                  'Meetings and task deadlines live on the workspace calendar. Members can mark busy hours, so meetings stop clashing with classes.',
-                ),
-                points: [
-                  tr(
-                    'Tampilan minggu dan bulan',
-                    'Week and month views',
+                  points: [
+                    tr(
+                      'Papan Belum mulai, Dikerjakan, dan Selesai',
+                      'A board for Not started, In progress, and Done',
+                    ),
+                    tr(
+                      'Check-in progres dengan catatan singkat',
+                      'Progress check-ins with a short note',
+                    ),
+                    tr(
+                      'Notifikasi sehari sebelum tenggat',
+                      'A notification the day before a deadline',
+                    ),
+                  ],
+                  shot: _shot('board'),
+                  shotLabel: tr(
+                    'Papan tugas Coora dengan tugas per anggota',
+                    'Coora task board with tasks per member',
                   ),
-                  tr(
-                    'Ketersediaan anggota sebelum memilih jam',
-                    'Member availability before you pick a time',
-                  ),
-                  tr(
-                    'Kalender saya: jadwal dari semua workspace',
-                    'My calendar: schedules from every workspace',
-                  ),
-                ],
-                shot: _shot('calendar'),
-                shotLabel: tr(
-                  'Kalender minggu Coora dengan jadwal rapat kelompok',
-                  'Coora week calendar with a group meeting',
+                  imageFirst: false,
                 ),
-                imageFirst: true,
-              ),
-              _TogetherSection(minHeight: screenH),
-              _StepsSection(key: _steps, onStart: _start),
-              _FaqSection(key: _faq),
-              _CloseSection(onStart: _start),
-            ],
+                _FeatureSection(
+                  minHeight: screenH,
+                  question: tr(
+                    'Rapat progresnya jadi jam berapa?',
+                    'What time is the progress meeting?',
+                  ),
+                  asker: 'Sinta',
+                  title: tr(
+                    'Satu kalender yang dilihat semua anggota.',
+                    'One calendar the whole group sees.',
+                  ),
+                  body: tr(
+                    'Jadwal rapat dan tenggat tugas ada di kalender workspace. Anggota bisa menandai jam sibuk, jadi rapat tidak bentrok dengan kelas.',
+                    'Meetings and task deadlines live on the workspace calendar. Members can mark busy hours, so meetings stop clashing with classes.',
+                  ),
+                  points: [
+                    tr('Tampilan minggu dan bulan', 'Week and month views'),
+                    tr(
+                      'Ketersediaan anggota sebelum memilih jam',
+                      'Member availability before you pick a time',
+                    ),
+                    tr(
+                      'Kalender saya: jadwal dari semua workspace',
+                      'My calendar: schedules from every workspace',
+                    ),
+                  ],
+                  shot: _shot('calendar'),
+                  shotLabel: tr(
+                    'Kalender minggu Coora dengan jadwal rapat kelompok',
+                    'Coora week calendar with a group meeting',
+                  ),
+                  imageFirst: true,
+                ),
+                _TogetherSection(minHeight: screenH),
+                _StepsSection(key: _steps, onStart: _start),
+                _FaqSection(key: _faq),
+                _CloseSection(onStart: _start),
+              ],
+            ),
           ),
         ),
       ),
@@ -183,7 +185,7 @@ TextStyle get _h1 => T.display.copyWith(
 );
 
 TextStyle _h2(BuildContext context) => T.display.copyWith(
-  fontSize: isCompact(context) ? 30 : 40,
+  fontSize: isCompact(context) ? 30 : 46,
   fontWeight: FontWeight.w600,
   height: 1.12,
   letterSpacing: -1.1,
@@ -211,11 +213,11 @@ class _Hero extends StatefulWidget {
 }
 
 class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
-  // Satu kali masuk saat dimuat: teks naik, lalu foto produk, lalu kartu
-  // pertanyaan grup chat. Reduced motion: langsung tampil.
+  // Satu kali masuk saat dimuat: teks, foto produk, lalu kartu UI satu per
+  // satu. Reduced motion: semuanya langsung tampil.
   late final _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 1400),
   )..forward();
 
   @override
@@ -248,35 +250,46 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final compact = isCompact(context);
     final copy = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: compact
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Semantics(
-          header: true,
-          child: Text(
-            tr(
-              'Workspace untuk kerja kelompok mahasiswa.',
-              'The workspace for student group projects.',
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Semantics(
+            header: true,
+            child: Text(
+              tr(
+                'Workspace untuk kerja kelompok mahasiswa.',
+                'The workspace for student group projects.',
+              ),
+              textAlign: compact ? TextAlign.start : TextAlign.center,
+              style: _h1.copyWith(fontSize: compact ? 38 : 64),
             ),
-            style: _h1.copyWith(fontSize: compact ? 38 : 52),
           ),
         ),
         const SizedBox(height: S.s4),
-        Text(
-          tr(
-            'Tugas, jadwal, file, chat, dan voice di satu tempat, jadi nggak ada yang perlu tanya ulang di grup chat.',
-            'Tasks, schedules, files, chat, and voice in one place, so nobody has to ask twice in the group chat.',
-          ),
-          style: T.body.copyWith(
-            fontSize: compact ? 17 : 19,
-            height: 1.5,
-            color: Colors.white,
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Text(
+            tr(
+              'Tugas, jadwal, file, chat, dan voice di satu tempat, jadi nggak ada yang perlu tanya ulang di grup chat.',
+              'Tasks, schedules, files, chat, and voice in one place, so nobody has to ask twice in the group chat.',
+            ),
+            textAlign: compact ? TextAlign.start : TextAlign.center,
+            style: T.body.copyWith(
+              fontSize: compact ? 17 : 20,
+              height: 1.5,
+              color: Colors.white,
+            ),
           ),
         ),
         const SizedBox(height: S.s5),
         Wrap(
           spacing: S.s3,
           runSpacing: S.s3,
+          alignment: compact ? WrapAlignment.start : WrapAlignment.center,
           children: [
             Btn(
               tr('Coba Coora gratis', 'Try Coora free'),
@@ -291,167 +304,278 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
               ),
           ],
         ),
-        const SizedBox(height: S.s5),
+        const SizedBox(height: S.s4),
         Text(
           tr(
             'Gratis  ·  Masuk pakai akun Google  ·  File tetap di Google Drive-mu',
             'Free  ·  Sign in with Google  ·  Files stay in your Google Drive',
           ),
-          style: T.small.copyWith(
-            color: Colors.white,
-            fontSize: 14,
-          ),
+          textAlign: compact ? TextAlign.start : TextAlign.center,
+          style: T.small.copyWith(color: Colors.white, fontSize: 14),
         ),
       ],
     );
 
-    final visual = _HeroVisual(enter: _enter);
-
-    final nav = _Nav(
-      onStart: widget.onStart,
-      onFeatures: widget.onFeatures,
-      onSteps: widget.onSteps,
-      onFaq: widget.onFaq,
-    );
-    final content = _Wrap(
-            child: Padding(
-              padding: EdgeInsets.only(
-                top: compact ? S.s6 : 0,
-                bottom: compact ? S.s7 : S.s7,
-              ),
-              child: compact
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _enter(0, .5, copy),
-                        const SizedBox(height: S.s6),
-                        visual,
-                      ],
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(flex: 4, child: _enter(0, .5, copy)),
-                        const SizedBox(width: S.s7),
-                        Expanded(flex: 7, child: visual),
-                      ],
-                    ),
-            ),
-          );
-    if (compact) {
-      return ColoredBox(
-        color: _heroBlue,
-        child: Column(children: [nav, content]),
-      );
-    }
-    // Satu layar penuh: navigasi di atas, isi hero terpusat vertikal.
-    return Container(
+    return ColoredBox(
       color: _heroBlue,
-      height: widget.minHeight < 720 ? 720 : widget.minHeight,
       child: Column(
         children: [
-          nav,
-          Expanded(child: Center(child: content)),
+          _Nav(
+            onStart: widget.onStart,
+            onFeatures: widget.onFeatures,
+            onSteps: widget.onSteps,
+            onFaq: widget.onFaq,
+          ),
+          _Wrap(
+            child: Padding(
+              padding: EdgeInsets.only(
+                top: compact ? S.s6 : S.s7 + S.s4,
+                bottom: compact ? S.s7 : S.s7 + S.s5,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _enter(0, .35, copy),
+                  SizedBox(height: compact ? S.s6 : S.s7 + S.s3),
+                  _HeroStage(enter: _enter),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _HeroVisual extends StatelessWidget {
-  const _HeroVisual({required this.enter});
+/// Foto produk besar di tengah dengan kartu UI asli yang mengambang di
+/// sisinya: pertanyaan grup chat, notifikasi tenggat, dan progres anggota.
+class _HeroStage extends StatelessWidget {
+  const _HeroStage({required this.enter});
   final Widget Function(double, double, Widget, {double rise}) enter;
 
   @override
   Widget build(BuildContext context) {
     final compact = isCompact(context);
+    final shot = enter(
+      .18,
+      .62,
+      _ProductShot(
+        asset: _shot('overview'),
+        label: tr(
+          'Ringkasan workspace Coora: tugas berjalan, linimasa minggu, dan progres kelompok',
+          'Coora workspace overview: active tasks, this week\'s timeline, and group progress',
+        ),
+        onDarkGround: true,
+      ),
+      rise: 32,
+    );
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          shot,
+          const SizedBox(height: S.s4),
+          enter(.55, .8, const FloatCard(child: _QuestionBody())),
+        ],
+      );
+    }
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Padding(
-          padding: EdgeInsets.only(bottom: compact ? S.s6 : S.s5),
-          child: enter(
-            .15,
-            .7,
-            _ProductShot(
-              asset: _shot('overview'),
-              label: tr(
-                'Ringkasan workspace Coora: tugas berjalan, linimasa minggu, dan progres kelompok',
-                'Coora workspace overview: active tasks, this week\'s timeline, and group progress',
+        // Satu cahaya lembut di belakang foto: memisahkan produk dari biru
+        // hero tanpa garis atau bayangan tambahan.
+        Positioned(
+          left: 80,
+          right: 80,
+          top: -60,
+          bottom: 40,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  colors: [
+                    Colors.white.withValues(alpha: C.dark ? .10 : .22),
+                    Colors.white.withValues(alpha: 0),
+                  ],
+                ),
               ),
-              onDarkGround: true,
             ),
-            rise: 24,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 56),
+          child: shot,
+        ),
+        Positioned(
+          left: 0,
+          top: 96,
+          child: enter(
+            .55,
+            .78,
+            const FloatCard(width: 300, child: _QuestionBody()),
           ),
         ),
         Positioned(
-          left: compact ? S.s3 : -S.s6,
-          bottom: 0,
-          child: enter(.5, 1, const _QuestionCard(), rise: 10),
+          right: 0,
+          top: 230,
+          child: enter(
+            .65,
+            .88,
+            const FloatCard(width: 290, child: _DeadlineBody()),
+          ),
+        ),
+        Positioned(
+          left: 24,
+          bottom: 60,
+          child: enter(
+            .75,
+            1,
+            const FloatCard(width: 270, child: _ProgressBody()),
+          ),
         ),
       ],
     );
   }
 }
 
-/// Kartu grup chat yang terjawab oleh fitur: pertanyaan, lalu jawaban dari
-/// papan tugas (contoh dari data demo Coora).
-class _QuestionCard extends StatelessWidget {
-  const _QuestionCard();
+class _QuestionBody extends StatelessWidget {
+  const _QuestionBody();
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: 300,
-    padding: const EdgeInsets.all(S.s3),
-    decoration: BoxDecoration(
-      color: C.surface,
-      borderRadius: BorderRadius.circular(S.rMd),
-      boxShadow: E.raised,
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Row(
+        children: [
+          const Avatar('Dewi', size: 26),
+          const SizedBox(width: S.s2),
+          Expanded(
+            child: Text(
+              tr(
+                'Bagian query jadi siapa yang pegang?',
+                'Who is handling the query part?',
+              ),
+              style: T.small.copyWith(color: C.text, fontSize: 13.5),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: S.s2),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: C.accentSubtle,
+          borderRadius: BorderRadius.circular(S.rSm),
+        ),
+        child: Row(
           children: [
-            const Avatar('Dewi', size: 26),
-            const SizedBox(width: S.s2),
+            Icon(Icons.check_circle_outline, size: 16, color: C.primaryText),
+            const SizedBox(width: 6),
             Expanded(
               child: Text(
                 tr(
-                  'Bagian query jadi siapa yang pegang?',
-                  'Who is handling the query part?',
+                  'Papan tugas: Raka, tenggat besok',
+                  'Task board: Raka, due tomorrow',
                 ),
-                style: T.small.copyWith(color: C.text, fontSize: 13.5),
+                style: T.smallStrong.copyWith(color: C.accentText),
               ),
             ),
           ],
         ),
-        const SizedBox(height: S.s2),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: C.accentSubtle,
-            borderRadius: BorderRadius.circular(S.rSm),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.check_circle_outline, size: 16, color: C.primaryText),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  tr(
-                    'Papan tugas: Raka, tenggat besok',
-                    'Task board: Raka, due tomorrow',
-                  ),
-                  style: T.smallStrong.copyWith(color: C.accentText),
-                ),
-              ),
-            ],
-          ),
+      ),
+    ],
+  );
+}
+
+class _DeadlineBody extends StatelessWidget {
+  const _DeadlineBody();
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Container(
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(
+          color: C.warningBg,
+          borderRadius: BorderRadius.circular(S.rSm),
         ),
-      ],
-    ),
+        alignment: Alignment.center,
+        child: Icon(Icons.event_outlined, size: 18, color: C.warning),
+      ),
+      const SizedBox(width: S.s3),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              tr(
+                'Tenggat besok: Daftar aktor dan use case',
+                'Due tomorrow: Actor list and use cases',
+              ),
+              style: T.smallStrong.copyWith(color: C.text),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              tr(
+                'Tugas atas namamu, jatuh tempo pukul 23.59.',
+                'Assigned to you, due at 23:59.',
+              ),
+              style: T.small.copyWith(fontSize: 12.5),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+class _ProgressBody extends StatelessWidget {
+  const _ProgressBody();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Row(
+        children: [
+          const Avatar('Sinta', size: 24),
+          const SizedBox(width: S.s2),
+          Expanded(
+            child: Text(
+              tr(
+                'Sinta memperbarui Slide presentasi',
+                'Sinta updated the presentation slides',
+              ),
+              style: T.small.copyWith(color: C.text, fontSize: 13),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: S.s2),
+      Row(
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: .6,
+                minHeight: 6,
+                color: C.primary,
+                backgroundColor: C.subtle,
+              ),
+            ),
+          ),
+          const SizedBox(width: S.s2),
+          Text('60%', style: T.smallStrong.copyWith(color: C.text)),
+        ],
+      ),
+    ],
   );
 }
 
@@ -608,9 +732,7 @@ class _ProductShot extends StatelessWidget {
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(S.rLg),
       border: Border.all(
-        color: onDarkGround
-            ? Colors.white.withValues(alpha: .28)
-            : C.border,
+        color: onDarkGround ? Colors.white.withValues(alpha: .28) : C.border,
       ),
       boxShadow: onDarkGround
           ? const [
@@ -637,6 +759,47 @@ class _ProductShot extends StatelessWidget {
       ),
     ),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Momen tipografi
+
+/// Kalimat besar di pita gelap; kata-katanya menyala saat section ini naik
+/// di layar (satu-satunya gerak yang mengikuti scroll, di section sendiri).
+class _StatementSection extends StatelessWidget {
+  const _StatementSection({required this.controller, required this.minHeight});
+  final ScrollController controller;
+  final double minHeight;
+
+  static const _ink = Color(0xFF0C1424);
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = isCompact(context);
+    return Container(
+      color: _ink,
+      constraints: BoxConstraints(minHeight: compact ? 0 : minHeight * .8),
+      alignment: Alignment.center,
+      padding: EdgeInsets.symmetric(vertical: compact ? S.s7 + S.s4 : S.s7 * 2),
+      child: _Wrap(
+        child: ScrollLitWords(
+          controller: controller,
+          text: tr(
+            'Grup chat tetap buat ngobrol. Siapa mengerjakan apa, kapan rapat, dan link file yang terbaru pindah ke Coora.',
+            'Keep the group chat for talking. Who does what, when you meet, and which file is the latest move to Coora.',
+          ),
+          style: T.display.copyWith(
+            fontSize: compact ? 32 : 56,
+            fontWeight: FontWeight.w600,
+            height: 1.18,
+            letterSpacing: compact ? -.8 : -1.6,
+          ),
+          dim: const Color(0x33FFFFFF),
+          lit: Colors.white,
+        ),
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -690,7 +853,11 @@ class _FeatureSection extends StatelessWidget {
           ),
       ],
     );
-    final image = _ProductShot(asset: shot, label: shotLabel, cropSidebar: true);
+    final image = _ProductShot(
+      asset: shot,
+      label: shotLabel,
+      cropSidebar: true,
+    );
     return Container(
       color: imageFirst ? C.page : C.canvas,
       constraints: BoxConstraints(minHeight: compact ? 0 : minHeight),
@@ -700,7 +867,11 @@ class _FeatureSection extends StatelessWidget {
         child: compact
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [text, const SizedBox(height: S.s6), image],
+                children: [
+                  text,
+                  const SizedBox(height: S.s6),
+                  image,
+                ],
               )
             : Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -1174,7 +1345,17 @@ class _StepsSection extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (var i = 0; i < steps.length; i++) ...[
-                      if (i > 0) const SizedBox(width: S.s4),
+                      if (i > 0)
+                        SizedBox(
+                          width: 56,
+                          child: Center(
+                            child: Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 24,
+                              color: C.primaryText,
+                            ),
+                          ),
+                        ),
                       Expanded(child: steps[i]),
                     ],
                   ],
@@ -1218,10 +1399,7 @@ class _Step extends StatelessWidget {
       children: [
         fragment,
         const SizedBox(height: S.s5),
-        Text(
-          '$n',
-          style: T.heading.copyWith(color: C.primaryText),
-        ),
+        Text('$n', style: T.heading.copyWith(color: C.primaryText)),
         const SizedBox(height: S.s1),
         Text(title, style: T.section),
         const SizedBox(height: S.s2),
@@ -1325,7 +1503,11 @@ class _FaqSection extends StatelessWidget {
         child: compact
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [heading, const SizedBox(height: S.s5), list],
+                children: [
+                  heading,
+                  const SizedBox(height: S.s5),
+                  list,
+                ],
               )
             : Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1384,7 +1566,9 @@ class _FaqItemState extends State<_FaqItem> {
             ),
           ),
           AnimatedSize(
-            duration: reduce ? Duration.zero : const Duration(milliseconds: 180),
+            duration: reduce
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
             curve: kEaseOut,
             alignment: Alignment.topLeft,
             child: _open
@@ -1435,10 +1619,7 @@ class _CloseSection extends StatelessWidget {
                     'Buat workspace, bagikan link, dan semua langsung tahu tugasnya.',
                     'Create a workspace, share the link, and everyone knows their task.',
                   ),
-                  style: T.body.copyWith(
-                    fontSize: 18,
-                    color: Colors.white,
-                  ),
+                  style: T.body.copyWith(fontSize: 18, color: Colors.white),
                 ),
                 const SizedBox(height: S.s5),
                 Btn(
