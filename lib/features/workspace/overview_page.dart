@@ -891,7 +891,7 @@ class _WeekRoadmap extends StatelessWidget {
 }
 
 /// Progres kelompok dan siapa memegang apa, tanpa perlu bertanya di grup chat.
-class _Workload extends StatelessWidget {
+class _Workload extends StatefulWidget {
   const _Workload({
     required this.workspaceId,
     required this.members,
@@ -904,7 +904,22 @@ class _Workload extends StatelessWidget {
   final Map<String, String> avatars;
 
   @override
+  State<_Workload> createState() => _WorkloadState();
+}
+
+class _WorkloadState extends State<_Workload> {
+  // Grup bisa berisi puluhan anggota: tampilkan sebagian dulu, sisanya
+  // lewat "Tampilkan lebih banyak" supaya kartu tidak memanjang tanpa batas.
+  static const _initial = 8;
+  static const _step = 10;
+  int _shown = _initial;
+
+  @override
   Widget build(BuildContext context) {
+    final workspaceId = widget.workspaceId;
+    final members = widget.members;
+    final tasks = widget.tasks;
+    final avatars = widget.avatars;
     final onlinePresence = AppScope.of(context).onlinePresence;
     final done = tasks.where((t) => t.status == TaskStatus.completed).length;
     final doing = tasks.where((t) => t.status == TaskStatus.inProgress).length;
@@ -938,7 +953,14 @@ class _Workload extends StatelessWidget {
               )
               .length,
         ),
-    ]..sort((a, b) => b.active - a.active);
+    ]..sort((a, b) {
+        // Yang sedang memegang tugas di atas, lalu yang sudah menyelesaikan.
+        final byActive = b.active - a.active;
+        return byActive != 0 ? byActive : b.done - a.done;
+      });
+    final visible = rows.take(_shown).toList();
+    final hidden = rows.length - visible.length;
+    final next = hidden < _step ? hidden : _step;
     final unassigned = tasks
         .where((t) => t.assigneeId == null && t.status != TaskStatus.completed)
         .length;
@@ -980,7 +1002,7 @@ class _Workload extends StatelessWidget {
             const SizedBox(height: S.s3),
             const Divider(height: 1),
             const SizedBox(height: S.s2),
-            for (final r in rows)
+            for (final r in visible)
               Semantics(
                 label: tr(
                   '${r.name}, ${r.active} aktif, ${r.done} selesai',
@@ -1028,6 +1050,23 @@ class _Workload extends StatelessWidget {
                   ),
                 ),
               ),
+            if (rows.length > _initial) ...[
+              const SizedBox(height: S.s2),
+              Btn(
+                hidden > 0
+                    ? tr(
+                        'Tampilkan $next lagi ($hidden tersisa)',
+                        'Show $next more ($hidden left)',
+                      )
+                    : tr('Tampilkan lebih sedikit', 'Show less'),
+                kind: BtnKind.ghost,
+                icon: hidden > 0 ? Icons.expand_more : Icons.expand_less,
+                expand: true,
+                onPressed: () => setState(
+                  () => _shown = hidden > 0 ? _shown + _step : _initial,
+                ),
+              ),
+            ],
             if (unassigned > 0) ...[
               const SizedBox(height: S.s1),
               Text(
