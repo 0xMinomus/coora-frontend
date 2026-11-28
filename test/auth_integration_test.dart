@@ -18,7 +18,7 @@ void main() {
     );
     final uri = Uri.parse(url);
     expect(uri.scheme, 'https');
-    expect(uri.host, '20-205-4-142.sslip.io');
+    expect(uri.host, 'api.coora.tech');
     expect(uri.path, '/api/v1/auth/google/start');
     expect(
       uri.queryParameters['redirect_to'],

@@ -10,7 +10,7 @@ export 'models_collab.dart';
 
 const apiBase = String.fromEnvironment(
   'COORA_API',
-  defaultValue: 'https://20-205-4-142.sslip.io',
+  defaultValue: 'https://api.coora.tech',
 );
 
 String googleLoginStartUrl({
