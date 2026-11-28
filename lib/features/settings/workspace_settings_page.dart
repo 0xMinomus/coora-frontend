@@ -44,6 +44,12 @@ class _SettingsState extends State<_Settings> {
   late String _avatarUrl = widget.w.avatarUrl;
   final _form = GlobalKey<FormState>();
   bool _saving = false, _photoBusy = false;
+
+  // Workspace bisa berisi puluhan anggota: tampilkan sebagian dulu, sisanya
+  // lewat "Tampilkan lebih banyak" supaya halaman Manage tidak memanjang.
+  static const _memberInitial = 10;
+  static const _memberStep = 20;
+  int _memberShown = _memberInitial;
   List<Invitation>? _invites;
 
   CooraApi get _api => AppScope.of(context).session.api;
@@ -586,6 +592,27 @@ class _SettingsState extends State<_Settings> {
           widget.w.id,
           widget.members.map((m) => m.userId),
         );
+        // Owner, koordinator, lalu kamu tetap di atas; sisanya urutan asli.
+        int rank(Member m) {
+          if (ownerId != null && m.userId == ownerId) return 0;
+          if (m.role == 'owner') return 1;
+          if (m.userId == me) return 2;
+          return 3;
+        }
+
+        final ordered = [...widget.members];
+        final index = {
+          for (var i = 0; i < ordered.length; i++) ordered[i].userId: i,
+        };
+        ordered.sort((a, b) {
+          final r = rank(a) - rank(b);
+          return r != 0 ? r : index[a.userId]! - index[b.userId]!;
+        });
+        final visibleMembers = ordered.take(_memberShown).toList();
+        final hiddenMembers = ordered.length - visibleMembers.length;
+        final nextMembers = hiddenMembers < _memberStep
+            ? hiddenMembers
+            : _memberStep;
         return Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -604,7 +631,7 @@ class _SettingsState extends State<_Settings> {
                 ],
               ),
               const SizedBox(height: S.s3),
-              for (final m in widget.members)
+              for (final m in visibleMembers)
                 Builder(
                   builder: (context) {
                     final isRowSelf = m.userId == me;
@@ -734,6 +761,27 @@ class _SettingsState extends State<_Settings> {
                     );
                   },
                 ),
+              if (ordered.length > _memberInitial) ...[
+                const SizedBox(height: S.s2),
+                Btn(
+                  hiddenMembers > 0
+                      ? tr(
+                          'Tampilkan $nextMembers lagi ($hiddenMembers tersisa)',
+                          'Show $nextMembers more ($hiddenMembers left)',
+                        )
+                      : tr('Tampilkan lebih sedikit', 'Show less'),
+                  kind: BtnKind.ghost,
+                  icon: hiddenMembers > 0
+                      ? Icons.expand_more
+                      : Icons.expand_less,
+                  expand: true,
+                  onPressed: () => setState(
+                    () => _memberShown = hiddenMembers > 0
+                        ? _memberShown + _memberStep
+                        : _memberInitial,
+                  ),
+                ),
+              ],
               const SizedBox(height: S.s3),
               Container(
                 padding: const EdgeInsets.all(S.s3),
