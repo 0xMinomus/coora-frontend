@@ -1261,77 +1261,34 @@ class _ChatState extends State<_Chat> {
     final activePinned = pinnedMsgs.isEmpty ? null : pinnedMsgs[currentPinIdx];
     final pinnedSet = _pinnedIds.toSet();
 
-    final children = <Widget>[];
+    final items = <_ChatListItem>[];
     if (_older && msgs.isNotEmpty) {
-      children.add(
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: S.s2),
-          child: Center(
-            child: SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ),
-        ),
-      );
+      items.add(const _ChatOlderItem());
     }
     DateTime? day;
     String? lastSender;
     for (final m in msgs) {
       final d = DateTime(m.createdAt.year, m.createdAt.month, m.createdAt.day);
       if (d != day) {
-        children.add(_DayChip(d));
+        items.add(_ChatDayItem(d));
         day = d;
         lastSender = null;
       }
       final key = _msgKeys.putIfAbsent(m.id, () => GlobalKey());
       final replyTarget = m.replyToId == null ? null : _byId[m.replyToId!];
-      children.add(
-        _Bubble(
+      items.add(
+        _ChatMessageItem(
           key: key,
           m: m,
-          workspaceId: widget.w.id,
-          loadMedia: _loadMedia,
-          senderAvatar: avatars[m.senderId],
-          senderOnline: onlinePresence.isOnline(widget.w.id, m.senderId),
-          mine: m.senderId == _me,
-          receipt: m.senderId == _me && _me != null
-              ? receiptFor(
-                  messageAt: m.createdAt,
-                  me: _me!,
-                  memberIds: widget.members.map((x) => x.userId),
-                  reads: _reads,
-                )
-              : null,
           showName: m.senderId != lastSender,
-          pinned: pinnedSet.contains(m.id),
-          highlighted: _highlightedId == m.id,
-          knownHandles: knownHandles,
-          myHandle: myHandle,
           replyTarget: replyTarget,
-          compact: compact,
-          onReply: () => _startReply(m),
-          onCopy: () => _copyMessage(m),
-          onTogglePin: () => _togglePin(m),
-          onJumpToReply: m.replyToId == null
-              ? null
-              : () => _jumpToMessage(m.replyToId!),
-          onEdit: () => _edit(m),
-          onDelete: () => _delete(m),
         ),
       );
       lastSender = m.senderId;
     }
     for (final p in _pending) {
       final replyTarget = p.replyToId == null ? null : _byId[p.replyToId!];
-      children.add(
-        _PendingBubble(
-          p: p,
-          replyTarget: replyTarget,
-          onRetry: () => _send(p),
-        ),
-      );
+      items.add(_ChatPendingItem(p: p, replyTarget: replyTarget));
     }
 
     final Widget list;
@@ -1344,7 +1301,7 @@ class _ChatState extends State<_Chat> {
         body: errorText(_error!),
         action: Btn(tr('Coba lagi', 'Try again'), onPressed: _load),
       );
-    } else if (children.isEmpty) {
+    } else if (items.isEmpty) {
       final starters = [
         tr('Halo tim, yuk mulai bagi tugas!', 'Hi team, let\'s split up tasks!'),
         tr('Kapan kita rapat minggu ini?', 'When should we meet this week?'),
@@ -1376,11 +1333,65 @@ class _ChatState extends State<_Chat> {
         ),
       );
     } else {
-      list = ListView(
+      list = ListView.builder(
         controller: _scroll,
         reverse: true,
         padding: const EdgeInsets.all(S.s4),
-        children: children.reversed.toList(),
+        itemCount: items.length,
+        itemBuilder: (context, i) {
+          final item = items[items.length - 1 - i];
+          return switch (item) {
+            _ChatOlderItem() => const Padding(
+              padding: EdgeInsets.symmetric(vertical: S.s2),
+              child: Center(
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            ),
+            _ChatDayItem(:final day) => _DayChip(day),
+            _ChatMessageItem(:final key, :final m, :final showName, :final replyTarget) =>
+              _Bubble(
+                key: key,
+                m: m,
+                workspaceId: widget.w.id,
+                loadMedia: _loadMedia,
+                senderAvatar: avatars[m.senderId],
+                senderOnline: onlinePresence.isOnline(widget.w.id, m.senderId),
+                mine: m.senderId == _me,
+                receipt: m.senderId == _me && _me != null
+                    ? receiptFor(
+                        messageAt: m.createdAt,
+                        me: _me!,
+                        memberIds: widget.members.map((x) => x.userId),
+                        reads: _reads,
+                      )
+                    : null,
+                showName: showName,
+                pinned: pinnedSet.contains(m.id),
+                highlighted: _highlightedId == m.id,
+                knownHandles: knownHandles,
+                myHandle: myHandle,
+                replyTarget: replyTarget,
+                compact: compact,
+                onReply: () => _startReply(m),
+                onCopy: () => _copyMessage(m),
+                onTogglePin: () => _togglePin(m),
+                onJumpToReply: m.replyToId == null
+                    ? null
+                    : () => _jumpToMessage(m.replyToId!),
+                onEdit: () => _edit(m),
+                onDelete: () => _delete(m),
+              ),
+            _ChatPendingItem(:final p, :final replyTarget) => _PendingBubble(
+              p: p,
+              replyTarget: replyTarget,
+              onRetry: () => _send(p),
+            ),
+          };
+        },
       );
     }
 
@@ -2949,7 +2960,21 @@ class _PendingAttachmentBanner extends StatelessWidget {
           if (mem != null)
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
-              child: Image.memory(mem, width: 38, height: 38, fit: BoxFit.cover),
+              child: Builder(
+                builder: (context) {
+                  final cachePx = (38 * MediaQuery.devicePixelRatioOf(context))
+                      .ceil()
+                      .clamp(38, 160);
+                  return Image.memory(
+                    mem,
+                    width: 38,
+                    height: 38,
+                    cacheWidth: cachePx,
+                    cacheHeight: cachePx,
+                    fit: BoxFit.cover,
+                  );
+                },
+              ),
             )
           else
             Container(
@@ -4505,4 +4530,36 @@ class _VoiceWaveformPainter extends CustomPainter {
       oldDelegate.inactiveColor != inactiveColor ||
       oldDelegate.thumbColor != thumbColor ||
       oldDelegate.bars != bars;
+}
+
+sealed class _ChatListItem {
+  const _ChatListItem();
+}
+
+final class _ChatOlderItem extends _ChatListItem {
+  const _ChatOlderItem();
+}
+
+final class _ChatDayItem extends _ChatListItem {
+  const _ChatDayItem(this.day);
+  final DateTime day;
+}
+
+final class _ChatMessageItem extends _ChatListItem {
+  const _ChatMessageItem({
+    required this.key,
+    required this.m,
+    required this.showName,
+    required this.replyTarget,
+  });
+  final GlobalKey key;
+  final ChatMessage m;
+  final bool showName;
+  final ChatMessage? replyTarget;
+}
+
+final class _ChatPendingItem extends _ChatListItem {
+  const _ChatPendingItem({required this.p, required this.replyTarget});
+  final _Pending p;
+  final ChatMessage? replyTarget;
 }

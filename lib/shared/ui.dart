@@ -495,16 +495,20 @@ Uint8List? decodeDataUrlImage(String url) {
 Widget? _buildAvatarPhoto({
   required String? url,
   required double size,
+  required double devicePixelRatio,
   required Widget fallback,
 }) {
   final raw = url?.trim() ?? '';
   if (raw.isEmpty) return null;
+  final cachePx = (size * devicePixelRatio).ceil().clamp(24, 256);
   final memBytes = decodeDataUrlImage(raw);
   if (memBytes != null) {
     return Image.memory(
       memBytes,
       width: size,
       height: size,
+      cacheWidth: cachePx,
+      cacheHeight: cachePx,
       fit: BoxFit.cover,
       gaplessPlayback: true,
       errorBuilder: (_, _, _) => fallback,
@@ -515,6 +519,8 @@ Widget? _buildAvatarPhoto({
       raw,
       width: size,
       height: size,
+      cacheWidth: cachePx,
+      cacheHeight: cachePx,
       fit: BoxFit.cover,
       errorBuilder: (_, _, _) => fallback,
     );
@@ -567,7 +573,12 @@ class Avatar extends StatelessWidget {
         ),
       ),
     );
-    final photo = _buildAvatarPhoto(url: url, size: size, fallback: fallback);
+    final photo = _buildAvatarPhoto(
+      url: url,
+      size: size,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      fallback: fallback,
+    );
     final base = photo == null
         ? fallback
         : ClipOval(
@@ -681,7 +692,12 @@ class WorkspaceMark extends StatelessWidget {
         ),
       ),
     );
-    final photo = _buildAvatarPhoto(url: url, size: size, fallback: fallback);
+    final photo = _buildAvatarPhoto(
+      url: url,
+      size: size,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      fallback: fallback,
+    );
     return ExcludeSemantics(
       child: photo == null
           ? fallback
@@ -1213,12 +1229,12 @@ class _PageEnterState extends State<PageEnter>
   @override
   Widget build(BuildContext context) {
     final reduce = MediaQuery.disableAnimationsOf(context);
-    return AnimatedBuilder(
-      animation: _curve,
-      child: widget.child,
-      builder: (context, child) => Opacity(
-        opacity: _curve.value,
-        child: Transform.translate(
+    return FadeTransition(
+      opacity: _curve,
+      child: AnimatedBuilder(
+        animation: _curve,
+        child: RepaintBoundary(child: widget.child),
+        builder: (context, child) => Transform.translate(
           offset: Offset(0, reduce ? 0 : 6 * (1 - _curve.value)),
           child: child,
         ),
@@ -1350,12 +1366,12 @@ class _RevealState extends State<Reveal> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _curve,
-    child: widget.child,
-    builder: (context, child) => Opacity(
-      opacity: _curve.value,
-      child: Transform.translate(
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: _curve,
+    child: AnimatedBuilder(
+      animation: _curve,
+      child: RepaintBoundary(child: widget.child),
+      builder: (context, child) => Transform.translate(
         offset: Offset(0, 6 * (1 - _curve.value)),
         child: child,
       ),

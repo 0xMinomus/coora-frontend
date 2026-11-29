@@ -409,6 +409,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _syncFileWorkspace(widget.location);
     _voiceSyncTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (!isPageForeground()) return;
       _syncActiveVoicePresence();
       final home = _home;
       if (home != null && home.session.isSignedIn) {
