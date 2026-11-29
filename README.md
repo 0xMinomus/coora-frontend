@@ -1,71 +1,261 @@
-# Coora — Frontend Flutter/Dart
+<p align="center">
+  <img src="web/og-image.png" alt="Coora Student Space" width="760" />
+</p>
 
-Tim 0xAlpha · STACK 2026 · Semifinal · Penanggung jawab: Anggra (`@NeffexRa`).
-Aplikasi web **Flutter/Dart** untuk Coora Student Space (`pubspec.yaml`, Dart SDK `^3.14.0`) yang live di https://www.coora.tech/.
+<h3 align="center">The workspace for student group projects: tasks, schedules, Drive files, chat, and voice in one tab.</h3>
 
-Baca `AGENTS.md` sebelum pekerjaan apa pun.
-Clone `coora-knowledge` di sebelah repo ini, lalu baca `PRD.md`, `TRD.md`,
-`Coora - Memori Proyek.md` dan `Coora - Roadmap Semifinal dan Final.md`.
-Vault: https://github.com/0xMinomus/coora-knowledge
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-green.svg" alt="License: Apache-2.0" /></a>
+  <img src="https://img.shields.io/badge/flutter-web_%2B_wasm-blue.svg" alt="Flutter Web + WASM" />
+  <img src="https://img.shields.io/badge/dart-%5E3.14-0175C2.svg" alt="Dart ^3.14" />
+  <img src="https://img.shields.io/badge/tests-101_VM_%2B_31_Chrome-brightgreen.svg" alt="Tests: 101 VM + 31 Chrome" />
+  <a href="#stack-2026-and-team-0xalpha"><img src="https://img.shields.io/badge/GDGoC_ITB-STACK_2026_Semifinalist-2563EB.svg" alt="GDGoC ITB STACK 2026 Semifinalist" /></a>
+</p>
 
-`AGENTS.md` tidak boleh diedit/dihapus tanpa izin eksplisit Andika (`@0xMinomus`).
+<p align="center">
+  <a href="https://www.coora.tech"><strong>Live App</strong></a>
+  ·
+  <a href="https://drive.google.com/drive/folders/1fWxvbUeUnuXVsB0xnOVbVnyhI3I7-6T6">UI Screenshots</a>
+  ·
+  <a href="https://docs.google.com/spreadsheets/d/1uayOfMc37_R8AMjUISCHCv_kG3CkYfFlu0mCPVlzy2A/edit#gid=512864113">Public Backlog</a>
+  ·
+  <a href="https://github.com/0xMinomus/coora-backend">Backend API</a>
+  ·
+  <a href="https://github.com/0xMinomus/coora-knowledge">Knowledge Vault</a>
+  ·
+  <a href="https://github.com/0xMinomus/coora-frontend/releases">Releases</a>
+</p>
 
-## Fitur & Arsitektur Utama (v0.4)
+---
 
-- **Auth & Sesi (`lib/core/session.dart`, `lib/core/pkce.dart`):** Google Sign-In PKCE S256, manajemen token refresh otomatis, one-time WebSocket ticket (`/auth/ws-ticket`), penutupan seluruh stream/voice pada logout/401 (`_onSessionChanged`: `voice.leave()`, `realtime.closeAll()`, `unsubscribeWebPush()`).
-- **Beranda & Notifikasi (`lib/features/home/`, `lib/features/notifications/`, `web/sw.js`):** Ringkasan tugas/jadwal lintas workspace, mention chat, Web Push OS via `/sw.js`, dan notifikasi suara lintas browser (WAV PCM + Web Audio fallback).
-- **Workspace, Kanban, Chat & Attachments (`lib/features/workspace/`, `lib/features/chat/`):** Papan tugas dengan progress/masalah (`Problem`), chat realtime WebSocket, mention `@all`/anggota, unggah gambar/dokumen multipart, dan voice note.
-- **Kalender & Ketersediaan Rapat `FR-19` (`lib/features/calendar/`):** Tampilan Minggu, Bulan, dan **Ketersediaan** (`GET/POST/DELETE /workspaces/:id/availabilities`), perhitungan otomatis irisan **Rekomendasi waktu sepakat**, serta validasi bentrok ketersediaan saat membuat/mengubah jadwal.
-- **Google Workspace Embed Keep-Alive (`lib/features/files/`):** Pratinjau Docs, Sheets, dan Slides (tipe tautan Keep dan Forms disiapkan di kode di balik flag nonaktif untuk tahap Final Day) dengan validasi allowlist domain `https://docs.google.com` & `https://drive.google.com`, plus `Stack` + `Offstage` keep-alive DOM `<iframe>` per `(fileId + previewMode)` dan per workspace agar pindah tab/file tidak mereset sesi dokumen.
-- **Voice Room & YouTube Jam (`lib/features/voice/`, `web/vendor/`):** Voice chat LiveKit JS SDK dengan background keep-alive (`disconnectOnPageLeave: false`, `dtx: false`, Web Lock + watchdog pemulihan mic saat pindah tab/minimize) dan pemutar YouTube Music Jam tersinkronisasi (`jam.state` + heartbeat `jam.sync`).
+## Table of contents
 
-## Struktur Kode
+- [About](#about)
+- [STACK 2026 and Team 0xAlpha](#stack-2026-and-team-0xalpha)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Validation and Testing](#validation-and-testing)
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+  - [Prerequisites](#prerequisites)
+  - [Compile-time configuration](#compile-time-configuration)
+  - [Run locally](#run-locally)
+  - [Run tests](#run-tests)
+  - [Production WASM build](#production-wasm-build)
+  - [Known browser caveats](#known-browser-caveats)
+- [Project structure](#project-structure)
+- [Provenance and AI Disclosure](#provenance-and-ai-disclosure)
+- [Contributing](#contributing)
+- [Code of Conduct](#code-of-conduct)
+- [Security](#security)
+- [License](#license)
 
-- `lib/app/` — router (`go_router`), scope state (`AppScope`), dan tema (`InstrumentSans`, mode terang/gelap, bilingual ID/EN).
-- `lib/core/` — kontrak API (`CooraApi`, `HttpApi`, `DemoApi`), model data, PKCE, audio chime, cache, sesi, Web Push, dan klien realtime.
-- `lib/features/` — layar dan alur fitur (`auth`, `home`, `workspace`, `chat`, `files`, `calendar`, `voice`, `notifications`, `settings`).
-- `lib/shared/` — shell navigasi responsif, komponen UI bersama, dan utilitas keamanan URL (`isAllowedExternalUrl`).
-- `web/` — aset web statis, `vercel.json` (COOP/COEP hanya pada rute tamu landing page dan dilepas untuk sesi terautentikasi agar OAuth/embed berjalan, dengan `frame-ancestors 'none'`), `sw.js`, dan skrip `vendor/` (`livekit-client.umd.js`, `coora_voice.js`, `coora_music.js`).
-- `test/` — unit dan widget test Flutter (`flutter test`).
+## About
 
-## Prasyarat, Menjalankan, Uji & Build
+University coursework groups normally split across four disconnected apps: messaging threads, a calendar or availability poll, a task tracker, and Google Docs. Coora puts those daily workflows into a single browser workspace so every task keeps a clear owner, deadline, and blocker status alongside live files and group voice rooms.
 
-Pastikan Flutter SDK (mendukung Web + WASM, Dart `^3.14.0`) sudah terpasang:
+Coora runs across three coordinated repositories:
+
+| Repository | Role | Runtime / Format |
+|---|---|---|
+| **coora-frontend** (this repo) | Web application UI, Web Push worker, and LiveKit/YouTube wrappers | Flutter Web compiled to WASM, served on Vercel at `https://www.coora.tech` |
+| [coora-backend](https://github.com/0xMinomus/coora-backend) | REST API, WebSocket hub, LiveKit signer, and PostgreSQL migrations | Go 1.27 + Supabase PostgreSQL at `https://api.coora.tech` |
+| [coora-knowledge](https://github.com/0xMinomus/coora-knowledge) | Shared PRD, TRD, roadmap, competition PDFs, and session logs | Markdown / Obsidian vault |
+
+For team contributors: read [AGENTS.md](AGENTS.md) before making code changes, and do not modify or delete `AGENTS.md` without explicit approval from `@0xMinomus`.
+
+## STACK 2026 and Team 0xAlpha
+
+We built Coora for **STACK 2026** (Case 1: Smarter Campus and Learning), organized by **Google Developer Groups on Campus, Institut Teknologi Bandung (GDGoC ITB)**. We thank the GDGoC ITB committee and mentors for running the competition and shaping clear engineering milestones from the Preliminary round through Semifinal and Final Day.
+
+| Member | GitHub | Role |
+|---|---|---|
+| I Komang Andika Putra | `@0xMinomus` | Leader / Product Manager |
+| A.A. Anggra Krishna Dananjaya | `@NeffexRa` | UI/UX and Frontend |
+| Art Darrell Ridel Rumagit | `@adrr-dev` | Backend and Database |
+| Kadek Sabda Abilian | - | QA and UX |
+
+### Scope boundary: Semifinal vs Final Day
+
+To report progress accurately under competition guidelines:
+
+- **Semifinal Core (Built and Live):** Google Sign-In (PKCE S256), Home dashboard, Web Push and chime notifications, multi-workspace Kanban board, real-time WebSocket chat with image/document attachments and voice notes, Calendar with group Availability intersection (`FR-19`), Keep-Alive Google Docs/Sheets/Slides embeds (`drive.file`), LiveKit voice rooms, and synchronized YouTube Music Jam.
+- **Planned for Final Day (19 December 2026, Not Built Yet):**
+  1. **AI audio-room summary and automatic task delegation:** participant consent controls, temporary LiveKit audio capture sent to server-side Gemini within a 60 min/user/day free cap, buffer deletion after processing, and bilingual ID/EN extraction with edit/undo.
+  2. **Voice room camera and screen sharing:** optional camera toggle (off by default) and screen/window/tab sharing inside LiveKit rooms with zero video recording.
+  3. **Expanded workspace tools:** Google Forms, Keep, and Colab connectors with external link fallback (type definitions sit behind a disabled flag for Final Day), plus a built-in workspace notepad and drawing canvas stored in PostgreSQL.
+
+## Screenshots
+
+<p align="center">
+  <img src="assets/landing/overview-en-light.webp" alt="Coora workspace overview (light mode)" width="900" />
+</p>
+
+| Kanban Board | Calendar and Deadlines |
+|---|---|
+| ![Kanban Board](assets/landing/board-en-light.webp) | ![Calendar](assets/landing/calendar-en-light.webp) |
+
+<details>
+<summary>Dark mode preview and full live gallery</summary>
+
+<p align="center">
+  <img src="assets/landing/overview-en-dark.webp" alt="Coora workspace overview (dark mode)" width="900" />
+</p>
+
+Full QA and live-session screenshots are archived in the public [Google Drive Screenshots Folder](https://drive.google.com/drive/folders/1fWxvbUeUnuXVsB0xnOVbVnyhI3I7-6T6).
+
+</details>
+
+## Features
+
+- **Google Sign-In with PKCE S256 (`lib/core/pkce.dart`, `lib/core/session.dart`):** Password login is retired. Refresh rotation, one-time WebSocket tickets (`/auth/ws-ticket`), and full stream teardown (`voice.leave()`, `realtime.closeAll()`, `unsubscribeWebPush()`) trigger automatically on logout or `401`.
+- **Home, Command Search, and Notifications (`lib/features/home/`, `lib/features/notifications/`, `lib/shared/shell.dart`, `web/sw.js`):** Cross-workspace task/schedule feed, `Ctrl+K` live task search backed by synced workspace caches, OS Web Push via `/sw.js`, and cross-browser WAV PCM + Web Audio chimes.
+- **Kanban Tasks and Check-ins (`lib/features/workspace/`):** Structured cards with owner picker prioritizing the signed-in member as `(You)`, progress sliders, `Problem` blocker flags, and instant switching when creating unassigned tasks.
+- **Workspace Chat (`lib/features/chat/`):** Real-time WebSocket messaging, `@all` and member mentions, normalized image/JPEG/document multipart uploads, and playable voice notes.
+- **Calendar and Availability `FR-19` (`lib/features/calendar/`):** Week and Month schedule views, timezone labels (`WIB`/`WITA`/`WIT`), group Availability slots (`GET/POST/DELETE /workspaces/:id/availabilities`), automatic overlap recommendations, and pinned action footers for mobile viewports (`390x620`).
+- **Keep-Alive Google Workspace Embeds (`lib/features/files/`):** Docs, Sheets, and Slides inside persistent `Stack` + `Offstage` DOM iframes keyed by `(fileId, previewMode)` so switching workspace tabs keeps document sessions alive. Enforces strict URL/ID validation (`validateGoogleFileRefInput` for HTTPS `docs.google.com`/`drive.google.com` hosts) and disables iframe pointer interception whenever modals or menus open.
+- **Voice Room and YouTube Music Jam (`lib/features/voice/`, `web/vendor/`):** LiveKit JS SDK room with background keep-alive (`disconnectOnPageLeave: false`, `dtx: false`, Web Lock mic watchdog) paired with a room-synced YouTube player (`jam.state` + `jam.sync`).
+- **Bilingual UI and Dual Themes:** Instant Indonesian/English copy switching (`tr(...)`), Light/Dark theme modes, responsive mobile drawer, and tabular typography using `Instrument Sans`.
+
+## Validation and Testing
+
+Every test number below was observed directly on this repository and linked logs:
+
+- **Static analysis:** `flutter analyze` passes with `No issues found!`.
+- **Automated tests:** `18` test suites pass cleanly: `101` Dart VM unit/widget tests (`flutter test -r compact`) plus `31` headless Chrome browser tests covering `P0` and `P1` regressions (`test/p0_*.dart` and `test/p1_*.dart`).
+- **Scripted Two-User QA (26 Nov 2026):** `10/10` end-to-end cases passed across macOS, Linux, and Windows on Safari and Chrome, logged in the [QA Log Sheet](https://docs.google.com/spreadsheets/d/1y-TBDJ3jktmKYRJ3drRd7oOPcBsDioP-0gcoWA2aeSQ/edit). This verifies functional flow rather than external usability.
+- **Exploratory Public Usability Test (27-29 Nov 2026):** `200` valid self-reported responses (`350+` live accounts on dummy workspaces) scored overall ease `4.41/5` and Kanban clarity `95%`. Because participants were self-selected and offered an optional Google AI Pro invite, these figures are exploratory rather than causal proof of time saved.
+- **Semifinal Triage Resolution:** All `17` `Semifinal Freeze (29-30 Nov)` backlog items (`6 P0`, `11 P1`) are closed (`14 Fixed`, `3 Improved`) in the public [Improvement_Backlog](https://docs.google.com/spreadsheets/d/1uayOfMc37_R8AMjUISCHCv_kG3CkYfFlu0mCPVlzy2A/edit#gid=512864113). One honest caveat remains on `DRV-03`: client validation blocks invalid/spoofed Google links, whereas live HTTP 404 probing of well-formed forged Drive IDs requires a server-side check in `coora-backend`.
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| UI Framework | Flutter Web (CanvasKit / WASM, `flutter build web --wasm`) |
+| Language | Dart (`^3.14.0`) |
+| Routing and State | `go_router`, `AppScope` / `ValueNotifier` caches (`lib/core/page_cache.dart`) |
+| Voice and Media | LiveKit Client UMD JS SDK (`web/vendor/livekit-client.umd.js`), YouTube IFrame API (`web/vendor/coora_music.js`), Service Worker Web Push (`web/sw.js`) |
+| Typography | Bundled `Instrument Sans` (`assets/fonts/`, SIL OFL 1.1) |
+| Hosting | Vercel static WASM deployment (`web/vercel.json`) at `https://www.coora.tech` |
+
+## Getting started
+
+### Prerequisites
+
+- Flutter SDK with Web and WebAssembly (`--wasm`) support enabled
+- Dart SDK `^3.14.0`
+- Google Chrome / Chromium (only needed for `--platform chrome` browser tests or `flutter run -d chrome`)
+
+### Compile-time configuration
+
+No secrets or private API keys are embedded in this repository. Supported `--dart-define` flags:
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `COORA_API` | Production API (`https://api.coora.tech`) | Overrides the Go backend base URL (`String.fromEnvironment('COORA_API')` in `lib/core/api.dart`) |
+| `COORA_DEMO` | `false` | Enables offline browser `DemoApi` without hitting the backend. Never enabled in production builds |
+
+### Run locally
 
 ```sh
 flutter pub get
-flutter analyze
-flutter test -r compact
 flutter run -d chrome
 ```
 
-Build produksi Web + WASM yang dipakai untuk deploy https://www.coora.tech/:
+To point a local frontend session at a local Go backend (`http://localhost:8080`):
+
+```sh
+flutter run -d chrome --dart-define=COORA_API=http://localhost:8080
+```
+
+### Run tests
+
+Run static analysis and the `101` VM unit/widget tests:
+
+```sh
+flutter analyze
+flutter test -r compact
+```
+
+Run the `31` Chrome browser regression tests (`P0` and `P1` suites):
+
+```sh
+flutter test --platform chrome -r compact \
+  test/p0_input_and_copy_test.dart \
+  test/p0_calendar_layout_test.dart \
+  test/p0_files_drive_test.dart \
+  test/p0_task_creation_test.dart \
+  test/p1_shell_search_and_drawer_test.dart \
+  test/p1_calendar_fixes_test.dart \
+  test/p1_files_validation_and_modal_test.dart \
+  test/p1_task_owner_and_chat_jpg_test.dart
+```
+
+### Production WASM build
+
+Exact flags used for the production deployment on `https://www.coora.tech`:
 
 ```sh
 flutter build web --release --wasm --no-web-resources-cdn --tree-shake-icons --pwa-strategy=none
 ```
 
-### Konfigurasi Publik & Demo Mode
+### Known browser caveats
 
-- `COORA_API` (`String.fromEnvironment('COORA_API')` pada `lib/core/api.dart`): override URL backend API saat run/build (`--dart-define=COORA_API=<url>`). Default mengarah ke backend produksi Coora; tidak ada secret/API key tertanam di client.
-- `COORA_DEMO` (`--dart-define=COORA_DEMO=true`): mengaktifkan `DemoApi` offline di browser untuk demonstrasi UI tanpa backend. Build produksi **tidak** menyalakan `COORA_DEMO`.
+- Interactive Google Docs/Sheets/Slides `/edit` mode inside an `<iframe>` depends on the user's active Google session cookie. Browsers with strict third-party cookie blocking (such as Safari) can switch to **Read only** (`preview_url`) or use **Open in Google**.
+- Browser autoplay policies pause notification chimes and YouTube Music Jam audio until the user clicks or taps inside the page. Settings provides a **Test sound** control and Voice Room provides direct audio toggles.
+- `web/vercel.json` sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: credentialless` only when `coora_auth` is absent so landing-page WASM loads fast while authenticated Google OAuth popups and Drive embeds remain unblocked.
 
-### Lingkungan Didukung & Batasan Diketahui
+## Project structure
 
-- **Browser didukung:** Chrome/Chromium desktop terbaru, Safari macOS terbaru, dan browser mobile modern.
-- **Batasan diketahui:**
-  - Editor Google Docs/Sheets/Slides mode `/edit` dalam `<iframe>` bergantung pada cookie sesi Google di browser; browser dengan pemblokiran cookie pihak ketiga ketat (misalnya Safari) dapat memakai toggle **Baca saja** (`preview_url`) atau tombol **Buka di Google**.
-  - Kebijakan autoplay browser menahan pemutaran audio (suara notifikasi & YouTube Jam) hingga pengguna melakukan klik/ketuk pertama pada tab; tersedia tombol **Tes suara** di Pengaturan dan tombol kontrol audio di Voice room.
+```text
+coora-frontend/
+├── assets/
+│   ├── fonts/               # Instrument Sans weights + OFL.txt
+│   └── landing/             # 12 WebP screenshots (EN/ID, light/dark)
+├── lib/
+│   ├── app/                 # go_router routes, AppScope, theme tokens
+│   ├── core/                # API client, models, PKCE, page cache, Web Push, web media helpers
+│   ├── features/
+│   │   ├── auth/            # Google Sign-In + profile onboarding
+│   │   ├── calendar/        # Week/Month schedule + Availability FR-19
+│   │   ├── chat/            # Real-time WebSocket chat, uploads, voice notes
+│   │   ├── files/           # Keep-alive Google Workspace iframe embed + URL validator
+│   │   ├── home/            # Cross-workspace overview
+│   │   ├── landing/         # Public guest landing page + ScrollReveal
+│   │   ├── notifications/   # Notification center
+│   │   ├── settings/        # Language, theme, and account deletion
+│   │   ├── voice/           # LiveKit voice room + YouTube Music Jam panel
+│   │   └── workspace/       # Workspace overview, Kanban board, task detail panel, members
+│   └── shared/              # Responsive shell, Ctrl+K search modal, UI primitives, URL guard
+├── references/              # Read-only competition PDFs verified by SHA256SUMS
+├── test/                    # 18 Flutter VM and Chrome browser test suites
+├── web/                     # index.html, sw.js, vercel.json, og-image.png, vendor JS wrappers
+├── CODE_OF_CONDUCT.md
+├── CONTRIBUTING.md
+├── LICENSE                  # Apache License 2.0
+├── NOTICE
+└── SECURITY.md
+```
 
-## PDF acuan
+## Provenance and AI Disclosure
 
-`references/0xAlpha_Abstract.pdf` dan `references/Handbook STACK 2026.pdf`
-adalah snapshot read-only yang sama dengan vault; lihat `references/SHA256SUMS`.
+- **Bootstrap (19 Nov 2026):** Repository layout and instruction files (`AGENTS.md`, reference manifest) were scaffolded with assistance from OpenAI Codex under direction of `@0xMinomus` (initial baseline `a974717`).
+- **v0.4 Core Integration (23-26 Nov 2026):** Application code in `lib/`, JS wrappers in `web/vendor/`, Web Push service worker in `web/sw.js`, and tests in `test/` were built by A.A. Anggra Krishna Dananjaya (`@NeffexRa`) with AI coding assistance (Claude / Antigravity) under direct team review (`dcf3111` onward).
+- **Semifinal Performance, QA, and Triage Fixes (27-30 Nov 2026):** Workspace member pagination (`eb7fa0f`), `api.coora.tech` cutover (`cd8d561`), Android FPS and lazy sliver tuning (`50ad5b4`, PR #7), Kanban progress caching and desktop scroll smoothing (`f4ff552`, PR #8), landing `ScrollReveal` (`09f3adf`, PR #9), `6 P0` fixes (`f1d559e`), and `9 P1` fixes (`d2fd19e`) were verified by the team using `flutter analyze`, `101` VM tests, `31` Chrome browser tests, WASM builds, and live production checks.
+- **Reference Checksums:** `references/0xAlpha_Abstract.pdf` and `references/Handbook STACK 2026.pdf` are read-only snapshots matching `coora-knowledge`, verified via `references/SHA256SUMS`.
 
-## Provenance & AI Disclosure
+## Contributing
 
-- **Bootstrap awal (19 November 2026):** Struktur repositori awal dan dokumen instruksi disiapkan dengan bantuan Codex atas instruksi Andika (`@0xMinomus`) — SHA awal repo: `a974717`.
-- **Integrasi & pengembangan frontend v0.4 (23–26 November 2026):** Seluruh kode aplikasi Flutter/Dart (`lib/`), skrip web (`web/vendor/`), service worker Push (`web/sw.js`), dan test (`test/`) dikembangkan oleh Anggra (`@NeffexRa`) dengan bantuan asisten coding AI (**Claude Opus 5.5 / Antigravity**) di bawah ulasan langsung tim untuk integrasi backend v0.4 (`dcf3111` -> rilis live `coora.tech`: PKCE Google OAuth, one-time tickets, attachment & voice note chat, Calendar Availability `FR-19`, keep-alive `<iframe>` Docs/Sheets/Slides, background voice mic keep-alive, dan sinkronisasi YouTube Music Jam).
-- **Optimasi performa & UX Semifinal (27–29 November 2026):** Paginasi anggota workspace (`eb7fa0f`), cutover API ke `https://api.coora.tech` (`cd8d561`), optimasi FPS Android & lazy slivers (`50ad5b4`, PR #7), smooth desktop scroll & cache progres Kanban (`f4ff552`, PR #8), serta animasi `ScrollReveal` landing page (`09f3adf`, PR #9).
-- **Verifikasi manusia & otomatis:** Perubahan pada rilis ini diverifikasi lewat `flutter analyze`, 10 suite `flutter test` (`test/*.dart`, 101 test), kompilasi `flutter build web --release --wasm`, serta pengujian live di https://www.coora.tech/.
-- **Catatan SHA kompetisi:** Baseline awal `a974717`, baseline main sebelum sinkronisasi v0.4 `dcf3111`, dan snapshot optimasi Semifinal `09f3adf`; commit sinkronisasi akhir tercatat langsung pada riwayat `origin/main` setelah push ini.
+See [CONTRIBUTING.md](CONTRIBUTING.md). During STACK 2026 (November to December 2026), commits are restricted to the 4 registered members of Team `0xAlpha` per competition originality rules.
+
+## Code of Conduct
+
+This repository follows our [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for client security boundaries and private vulnerability reporting via GitHub Security Advisories.
+
+## License
+
+Licensed under the Apache License, Version 2.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). Built with appreciation for GDGoC ITB STACK 2026.

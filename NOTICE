@@ -1,0 +1,16 @@
+Coora Student Space (Frontend)
+Copyright 2026 Team 0xAlpha
+
+Built for STACK 2026 (Case 1: Smarter Campus and Learning),
+organized by Google Developer Groups on Campus, Institut Teknologi Bandung (GDGoC ITB).
+
+This product includes original Flutter/Dart web application code,
+assets, and tests developed by Team 0xAlpha under the Apache License, Version 2.0.
+
+Third-party components and reference exclusions:
+- references/Handbook STACK 2026.pdf is copyright GDGoC ITB and is included
+  read-only as a competition reference document, not covered by this license.
+- assets/fonts/ (Instrument Sans) is licensed under the SIL Open Font License 1.1
+  (see assets/fonts/OFL.txt).
+- web/vendor/livekit-client.umd.js is copyright LiveKit, Inc. and licensed
+  under the Apache License, Version 2.0.
