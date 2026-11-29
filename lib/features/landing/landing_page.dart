@@ -32,6 +32,7 @@ String _shot(String name) {
 
 class _LandingPageState extends State<LandingPage> {
   final _scroll = ScrollController();
+  final _wheelState = SmoothWheelState();
   final _features = GlobalKey();
   final _steps = GlobalKey();
   final _faq = GlobalKey();
@@ -43,6 +44,7 @@ class _LandingPageState extends State<LandingPage> {
   // interaksi pengunjung belum bisa menggulir, jadi placeholder setinggi
   // perkiraan tidak pernah terlihat.
   bool _full = false;
+  bool _eagerJump = false;
 
   @override
   void initState() {
@@ -89,7 +91,14 @@ class _LandingPageState extends State<LandingPage> {
   Future<void> _jump(GlobalKey key) async {
     // Pointer-down dari klik ini sudah membuka section, tapi frame yang
     // membangunnya belum jalan: tunggu sampai target ada.
-    _reveal();
+    if (!_full || !_eagerJump) {
+      _eagerJump = true;
+      if (_full) {
+        if (mounted) setState(() {});
+      } else {
+        _reveal();
+      }
+    }
     if (key.currentContext == null) {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
@@ -116,6 +125,92 @@ class _LandingPageState extends State<LandingPage> {
     context.go('/login');
   }
 
+  Widget _sliverItem(Widget child) => RepaintBoundary(
+    child: SmoothWheelScroll(
+      controller: _scroll,
+      state: _wheelState,
+      child: child,
+    ),
+  );
+
+  Widget _section(int index, double screenH) => switch (index) {
+    0 => _StatementSection(controller: _scroll, minHeight: screenH),
+    1 => _FeatureSection(
+      key: _features,
+      minHeight: screenH,
+      question: tr(
+        'Bagian query jadi siapa yang pegang?',
+        'Who is handling the query part?',
+      ),
+      asker: 'Dewi',
+      title: tr(
+        'Semua tahu siapa mengerjakan apa.',
+        'Everyone knows who is doing what.',
+      ),
+      body: tr(
+        'Setiap tugas punya satu pemilik, tenggat, dan progres. Kalau ada yang macet, anggota menandai masalah dan koordinator langsung melihatnya.',
+        'Every task has one owner, a deadline, and progress. When someone is stuck, they flag a problem and the coordinator sees it right away.',
+      ),
+      points: [
+        tr(
+          'Papan Belum mulai, Dikerjakan, dan Selesai',
+          'A board for Not started, In progress, and Done',
+        ),
+        tr(
+          'Check-in progres dengan catatan singkat',
+          'Progress check-ins with a short note',
+        ),
+        tr(
+          'Notifikasi sehari sebelum tenggat',
+          'A notification the day before a deadline',
+        ),
+      ],
+      shot: _shot('board'),
+      shotLabel: tr(
+        'Papan tugas Coora dengan tugas per anggota',
+        'Coora task board with tasks per member',
+      ),
+      imageFirst: false,
+    ),
+    2 => _FeatureSection(
+      minHeight: screenH,
+      question: tr(
+        'Rapat progresnya jadi jam berapa?',
+        'What time is the progress meeting?',
+      ),
+      asker: 'Sinta',
+      title: tr(
+        'Satu kalender yang dilihat semua anggota.',
+        'One calendar the whole group sees.',
+      ),
+      body: tr(
+        'Jadwal rapat dan tenggat tugas ada di kalender workspace. Anggota bisa menandai jam sibuk, jadi rapat tidak bentrok dengan kelas.',
+        'Meetings and task deadlines live on the workspace calendar. Members can mark busy hours, so meetings stop clashing with classes.',
+      ),
+      points: [
+        tr('Tampilan minggu dan bulan', 'Week and month views'),
+        tr(
+          'Ketersediaan anggota sebelum memilih jam',
+          'Member availability before you pick a time',
+        ),
+        tr(
+          'Kalender saya: jadwal dari semua workspace',
+          'My calendar: schedules from every workspace',
+        ),
+      ],
+      shot: _shot('calendar'),
+      shotLabel: tr(
+        'Kalender minggu Coora dengan jadwal rapat kelompok',
+        'Coora week calendar with a group meeting',
+      ),
+      imageFirst: true,
+    ),
+    3 => _TogetherSection(minHeight: screenH),
+    4 => _StepsSection(key: _steps, onStart: _start),
+    5 => _FaqSection(key: _faq),
+    _ => _CloseSection(onStart: _start),
+  };
+
   @override
   Widget build(BuildContext context) {
     final screenH = MediaQuery.sizeOf(context).height;
@@ -123,13 +218,12 @@ class _LandingPageState extends State<LandingPage> {
       backgroundColor: C.canvas,
       body: Scrollbar(
         controller: _scroll,
-        child: SingleChildScrollView(
+        child: CustomScrollView(
           controller: _scroll,
-          child: SmoothWheelScroll(
-            controller: _scroll,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+          scrollCacheExtent: ScrollCacheExtent.pixels(_eagerJump ? 12000 : 450),
+          slivers: [
+            SliverToBoxAdapter(
+              child: _sliverItem(
                 _Hero(
                   minHeight: screenH,
                   onStart: _start,
@@ -137,88 +231,20 @@ class _LandingPageState extends State<LandingPage> {
                   onSteps: () => _jump(_steps),
                   onFaq: () => _jump(_faq),
                 ),
-                if (!_full)
-                  SizedBox(height: screenH * 6)
-                else ...[
-                  _StatementSection(controller: _scroll, minHeight: screenH),
-                  _FeatureSection(
-                    key: _features,
-                    minHeight: screenH,
-                    question: tr(
-                      'Bagian query jadi siapa yang pegang?',
-                      'Who is handling the query part?',
-                    ),
-                    asker: 'Dewi',
-                    title: tr(
-                      'Semua tahu siapa mengerjakan apa.',
-                      'Everyone knows who is doing what.',
-                    ),
-                    body: tr(
-                      'Setiap tugas punya satu pemilik, tenggat, dan progres. Kalau ada yang macet, anggota menandai masalah dan koordinator langsung melihatnya.',
-                      'Every task has one owner, a deadline, and progress. When someone is stuck, they flag a problem and the coordinator sees it right away.',
-                    ),
-                    points: [
-                      tr(
-                        'Papan Belum mulai, Dikerjakan, dan Selesai',
-                        'A board for Not started, In progress, and Done',
-                      ),
-                      tr(
-                        'Check-in progres dengan catatan singkat',
-                        'Progress check-ins with a short note',
-                      ),
-                      tr(
-                        'Notifikasi sehari sebelum tenggat',
-                        'A notification the day before a deadline',
-                      ),
-                    ],
-                    shot: _shot('board'),
-                    shotLabel: tr(
-                      'Papan tugas Coora dengan tugas per anggota',
-                      'Coora task board with tasks per member',
-                    ),
-                    imageFirst: false,
-                  ),
-                  _FeatureSection(
-                    minHeight: screenH,
-                    question: tr(
-                      'Rapat progresnya jadi jam berapa?',
-                      'What time is the progress meeting?',
-                    ),
-                    asker: 'Sinta',
-                    title: tr(
-                      'Satu kalender yang dilihat semua anggota.',
-                      'One calendar the whole group sees.',
-                    ),
-                    body: tr(
-                      'Jadwal rapat dan tenggat tugas ada di kalender workspace. Anggota bisa menandai jam sibuk, jadi rapat tidak bentrok dengan kelas.',
-                      'Meetings and task deadlines live on the workspace calendar. Members can mark busy hours, so meetings stop clashing with classes.',
-                    ),
-                    points: [
-                      tr('Tampilan minggu dan bulan', 'Week and month views'),
-                      tr(
-                        'Ketersediaan anggota sebelum memilih jam',
-                        'Member availability before you pick a time',
-                      ),
-                      tr(
-                        'Kalender saya: jadwal dari semua workspace',
-                        'My calendar: schedules from every workspace',
-                      ),
-                    ],
-                    shot: _shot('calendar'),
-                    shotLabel: tr(
-                      'Kalender minggu Coora dengan jadwal rapat kelompok',
-                      'Coora week calendar with a group meeting',
-                    ),
-                    imageFirst: true,
-                  ),
-                  _TogetherSection(minHeight: screenH),
-                  _StepsSection(key: _steps, onStart: _start),
-                  _FaqSection(key: _faq),
-                  _CloseSection(onStart: _start),
-                ],
-              ],
+              ),
             ),
-          ),
+            if (!_full)
+              SliverToBoxAdapter(child: SizedBox(height: screenH * 6))
+            else
+              SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, i) => _sliverItem(_section(i, screenH)),
+                  childCount: 7,
+                  addRepaintBoundaries: false,
+                  addAutomaticKeepAlives: false,
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -287,9 +313,14 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
     vsync: this,
     duration: const Duration(milliseconds: 1400),
   )..forward();
+  final Map<(double, double), CurvedAnimation> _curves = {};
 
   @override
   void dispose() {
+    for (final curve in _curves.values) {
+      curve.dispose();
+    }
+    _curves.clear();
     _c.dispose();
     super.dispose();
   }
@@ -297,16 +328,19 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
   Widget _enter(double from, double to, Widget child, {double rise = 14}) {
     final reduce = MediaQuery.disableAnimationsOf(context);
     if (reduce) return child;
-    final a = CurvedAnimation(
-      parent: _c,
-      curve: Interval(from, to, curve: kEaseOut),
+    final a = _curves.putIfAbsent(
+      (from, to),
+      () => CurvedAnimation(
+        parent: _c,
+        curve: Interval(from, to, curve: kEaseOut),
+      ),
     );
-    return AnimatedBuilder(
-      animation: a,
-      child: child,
-      builder: (context, child) => Opacity(
-        opacity: a.value,
-        child: Transform.translate(
+    return FadeTransition(
+      opacity: a,
+      child: AnimatedBuilder(
+        animation: a,
+        child: RepaintBoundary(child: child),
+        builder: (context, child) => Transform.translate(
           offset: Offset(0, rise * (1 - a.value)),
           child: child,
         ),
@@ -784,33 +818,51 @@ class _ProductShot extends StatelessWidget {
   final bool cropSidebar;
 
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(S.rLg),
-      border: Border.all(
-        color: onDarkGround ? Colors.white.withValues(alpha: .28) : C.border,
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(S.rLg),
+        border: Border.all(
+          color: onDarkGround ? Colors.white.withValues(alpha: .28) : C.border,
+        ),
+        boxShadow: onDarkGround
+            ? const [
+                BoxShadow(
+                  color: Color(0x40081638),
+                  blurRadius: 40,
+                  offset: Offset(0, 24),
+                ),
+              ]
+            : E.raised,
       ),
-      boxShadow: onDarkGround
-          ? const [
-              BoxShadow(
-                color: Color(0x40081638),
-                blurRadius: 40,
-                offset: Offset(0, 24),
-              ),
-            ]
-          : E.raised,
-    ),
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(S.rLg - 1),
-      child: AspectRatio(
-        aspectRatio: cropSidebar ? 1.28 : 1.6,
-        child: Image.asset(
-          asset,
-          fit: BoxFit.cover,
-          alignment: cropSidebar ? Alignment.topRight : Alignment.topLeft,
-          semanticLabel: label,
-          filterQuality: FilterQuality.medium,
-          errorBuilder: (context, _, _) => ColoredBox(color: C.subtle),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(S.rLg - 1),
+        child: AspectRatio(
+          aspectRatio: cropSidebar ? 1.28 : 1.6,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final dpr = MediaQuery.devicePixelRatioOf(context);
+              final cacheW =
+                  (constraints.maxWidth.isFinite
+                          ? (constraints.maxWidth *
+                                    dpr *
+                                    (cropSidebar ? 1.25 : 1.0))
+                                .ceil()
+                          : 2000)
+                      .clamp(640, 2000);
+              return Image.asset(
+                asset,
+                fit: BoxFit.cover,
+                alignment: cropSidebar
+                    ? Alignment.topRight
+                    : Alignment.topLeft,
+                semanticLabel: label,
+                cacheWidth: cacheW,
+                filterQuality: FilterQuality.medium,
+                errorBuilder: (context, _, _) => ColoredBox(color: C.subtle),
+              );
+            },
+          ),
         ),
       ),
     ),

@@ -3,6 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 
+/// Target scroll bersama untuk [SmoothWheelScroll] di beberapa sliver anak.
+class SmoothWheelState {
+  double? target;
+}
+
 /// Scroll roda mouse yang halus untuk Flutter web.
 ///
 /// Bawaan Flutter melompat langsung sejauh satu tik roda, sehingga halaman
@@ -14,9 +19,11 @@ class SmoothWheelScroll extends StatefulWidget {
   const SmoothWheelScroll({
     super.key,
     required this.controller,
+    this.state,
     required this.child,
   });
   final ScrollController controller;
+  final SmoothWheelState? state;
   final Widget child;
 
   @override
@@ -24,25 +31,29 @@ class SmoothWheelScroll extends StatefulWidget {
 }
 
 class _SmoothWheelScrollState extends State<SmoothWheelScroll> {
-  double? _target;
+  final _fallbackState = SmoothWheelState();
+  SmoothWheelState get _state => widget.state ?? _fallbackState;
 
   void _onSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent) return;
+    if (event is! PointerScrollEvent ||
+        event.kind == PointerDeviceKind.trackpad) {
+      return;
+    }
     GestureBinding.instance.pointerSignalResolver.register(event, (e) {
       final scroll = e as PointerScrollEvent;
       final c = widget.controller;
       if (!c.hasClients) return;
       final pos = c.position;
-      final from = _target ?? pos.pixels;
+      final from = _state.target ?? pos.pixels;
       final next = (from + scroll.scrollDelta.dy).clamp(
         pos.minScrollExtent,
         pos.maxScrollExtent,
       );
-      if (next == pos.pixels && _target == null) return;
-      _target = next;
+      if (next == pos.pixels && _state.target == null) return;
+      _state.target = next;
       if (MediaQuery.disableAnimationsOf(context)) {
         c.jumpTo(next);
-        _target = null;
+        _state.target = null;
         return;
       }
       c
@@ -53,7 +64,7 @@ class _SmoothWheelScrollState extends State<SmoothWheelScroll> {
           )
           .whenComplete(() {
             // Hanya kosongkan target bila animasi ini yang terakhir.
-            if (_target == next) _target = null;
+            if (_state.target == next) _state.target = null;
           });
     });
   }
@@ -62,7 +73,7 @@ class _SmoothWheelScrollState extends State<SmoothWheelScroll> {
   Widget build(BuildContext context) => Listener(
     onPointerSignal: _onSignal,
     // Drag atau sentuhan membatalkan target roda yang tersisa.
-    onPointerDown: (_) => _target = null,
+    onPointerDown: (_) => _state.target = null,
     child: widget.child,
   );
 }
@@ -89,57 +100,79 @@ class ScrollLitWords extends StatefulWidget {
 }
 
 class _ScrollLitWordsState extends State<ScrollLitWords> {
-  double _progress = 0;
+  final _progress = ValueNotifier<double>(0);
+  late List<String> _words;
 
   @override
   void initState() {
     super.initState();
+    _words = widget.text.split(' ');
     widget.controller.addListener(_update);
     WidgetsBinding.instance.addPostFrameCallback((_) => _update());
   }
 
   @override
+  void didUpdateWidget(covariant ScrollLitWords oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) {
+      _words = widget.text.split(' ');
+    }
+  }
+
+  @override
   void dispose() {
     widget.controller.removeListener(_update);
+    _progress.dispose();
     super.dispose();
   }
 
   void _update() {
-    if (!mounted) return;
+    if (!mounted || MediaQuery.disableAnimationsOf(context)) return;
     final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached) return;
+    if (box == null || !box.attached || !box.hasSize) return;
     final viewH = MediaQuery.sizeOf(context).height;
     final top = box.localToGlobal(Offset.zero).dy;
     // 0 saat bagian atas teks di 85% layar, 1 saat sudah naik ke 35%.
     final p = ((viewH * .85 - top) / (viewH * .5)).clamp(0.0, 1.0);
-    if ((p - _progress).abs() > .005) setState(() => _progress = p);
+    if ((p - _progress.value).abs() > .005 ||
+        ((p == 0 || p == 1) && p != _progress.value)) {
+      _progress.value = p;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final words = widget.text.split(' ');
-    final litCount = reduce
-        ? words.length.toDouble()
-        : _progress * words.length;
     return Semantics(
       label: widget.text,
       child: ExcludeSemantics(
-        child: Text.rich(
-          TextSpan(
-            children: [
-              for (var i = 0; i < words.length; i++)
+        child: RepaintBoundary(
+          child: ValueListenableBuilder<double>(
+            valueListenable: _progress,
+            builder: (context, progress, _) {
+              final litCount = reduce
+                  ? _words.length.toDouble()
+                  : progress * _words.length;
+              return Text.rich(
                 TextSpan(
-                  text: i == words.length - 1 ? words[i] : '${words[i]} ',
-                  style: widget.style.copyWith(
-                    color: Color.lerp(
-                      widget.dim,
-                      widget.lit,
-                      (litCount - i).clamp(0.0, 1.0),
-                    ),
-                  ),
+                  children: [
+                    for (var i = 0; i < _words.length; i++)
+                      TextSpan(
+                        text: i == _words.length - 1
+                            ? _words[i]
+                            : '${_words[i]} ',
+                        style: widget.style.copyWith(
+                          color: Color.lerp(
+                            widget.dim,
+                            widget.lit,
+                            (litCount - i).clamp(0.0, 1.0),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-            ],
+              );
+            },
           ),
         ),
       ),
@@ -154,21 +187,23 @@ class FloatCard extends StatelessWidget {
   final double? width;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: width,
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: C.surface,
-      borderRadius: BorderRadius.circular(S.rMd),
-      border: Border.all(color: C.border),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x2E0A1A4A),
-          blurRadius: 28,
-          offset: Offset(0, 14),
-        ),
-      ],
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: Container(
+      width: width,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: C.surface,
+        borderRadius: BorderRadius.circular(S.rMd),
+        border: Border.all(color: C.border),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x2E0A1A4A),
+            blurRadius: 28,
+            offset: Offset(0, 14),
+          ),
+        ],
+      ),
+      child: child,
     ),
-    child: child,
   );
 }

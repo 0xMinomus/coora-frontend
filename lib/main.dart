@@ -50,30 +50,45 @@ void _scheduleDeferredSemantics() {
   void Function(PointerEvent)? pointerRoute;
   bool Function(KeyEvent)? keyHandler;
 
+  void removePointerRoute() {
+    final route = pointerRoute;
+    if (route == null) return;
+    pointerRoute = null;
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(route);
+  }
+
   void activate() {
     if (activated) return;
     activated = true;
     fallbackTimer?.cancel();
     fallbackTimer = null;
-    if (pointerRoute != null) {
-      GestureBinding.instance.pointerRouter.removeGlobalRoute(pointerRoute);
-    }
+    removePointerRoute();
     if (keyHandler != null) {
-      HardwareKeyboard.instance.removeHandler(keyHandler);
+      HardwareKeyboard.instance.removeHandler(keyHandler!);
+      keyHandler = null;
     }
     SemanticsBinding.instance.ensureSemantics();
   }
 
-  pointerRoute = (PointerEvent _) => activate();
+  // Jangan paksa pohon semantik dari sentuhan layar (Android): membangun ratusan
+  // node DOM <flt-semantics> saat scroll menjatuhkan FPS. Screen reader tetap
+  // bisa mengaktifkan semantik lewat placeholder bawaan atau keyboard.
+  pointerRoute = (PointerEvent event) {
+    if (event.kind == PointerDeviceKind.touch) {
+      fallbackTimer?.cancel();
+      fallbackTimer = null;
+      removePointerRoute();
+    }
+  };
   keyHandler = (KeyEvent _) {
     activate();
     return false;
   };
 
-  GestureBinding.instance.pointerRouter.addGlobalRoute(pointerRoute);
-  HardwareKeyboard.instance.addHandler(keyHandler);
+  GestureBinding.instance.pointerRouter.addGlobalRoute(pointerRoute!);
+  HardwareKeyboard.instance.addHandler(keyHandler!);
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (activated) return;
+    if (activated || pointerRoute == null) return;
     fallbackTimer = Timer(const Duration(milliseconds: 6500), activate);
   });
 }
