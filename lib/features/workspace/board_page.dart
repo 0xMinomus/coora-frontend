@@ -106,6 +106,7 @@ class _BoardPageState extends State<BoardPage> {
         _loading = false;
       });
       pageCache['frame-${widget.id}'] = (w, _members);
+      cacheWorkspaceTasks(widget.id, _tasks);
       _remember();
       _maybeOpen();
       await _loadProgress();
@@ -201,6 +202,7 @@ class _BoardPageState extends State<BoardPage> {
       }
       if (!mounted) return;
       invalidateWorkspaceCache(widget.id);
+      upsertCachedTask(saved);
       setState(
         () => _tasks = [for (final x in _tasks) x.id == saved.id ? saved : x],
       );
@@ -248,6 +250,7 @@ class _BoardPageState extends State<BoardPage> {
       final switchedToAll =
           _filter == _Filter.mine && t.assigneeId != scope.session.user?.id;
       invalidateWorkspaceCache(widget.id);
+      upsertCachedTask(t);
       setState(() {
         _tasks = [..._tasks.where((x) => x.id != t.id), t];
         _progress = {..._progress, t.id: null};

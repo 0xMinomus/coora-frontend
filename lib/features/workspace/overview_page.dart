@@ -100,6 +100,7 @@ class _OverviewPageState extends State<OverviewPage>
     }
     _google = google;
     final tasks = r[1] as List<Task>;
+    cacheWorkspaceTasks(id, tasks);
     final progress = await fetchTaskProgressBatch(
       workspaceId: id,
       tasks: _openSorted(tasks).take(6).toList(),

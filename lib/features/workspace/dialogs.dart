@@ -421,21 +421,24 @@ class _TaskForm extends StatefulWidget {
 
 class _TaskFormState extends State<_TaskForm> {
   final _form = GlobalKey<FormState>();
-  final _ownerMenu = MenuController();
+  final _ownerSearch = TextEditingController();
   late final _title = TextEditingController(text: widget.task?.title);
   late final _desc = TextEditingController(text: widget.task?.description);
   late String? _assignee = widget.task?.assigneeId;
   late DateTime? _due = widget.task?.dueAt;
+  bool _ownerOpen = false;
+  String _ownerQuery = '';
   bool _busy = false;
   String? _error;
 
-  List<Member> _sortedMembers() {
+  List<Member> _sortedMembers(String? myUserId) {
     final ownerId = widget.ownerId;
     final list = List<Member>.from(widget.members);
     int rank(Member m) {
-      if (ownerId != null && m.userId == ownerId) return 0;
-      if (m.role == 'owner') return 1;
-      return 2;
+      if (myUserId != null && m.userId == myUserId) return 0;
+      if (ownerId != null && m.userId == ownerId) return 1;
+      if (m.role == 'owner') return 2;
+      return 3;
     }
 
     list.sort((a, b) {
@@ -450,6 +453,15 @@ class _TaskFormState extends State<_TaskForm> {
     return list;
   }
 
+  void _selectOwner(String? userId) {
+    _ownerSearch.clear();
+    setState(() {
+      _assignee = userId;
+      _ownerOpen = false;
+      _ownerQuery = '';
+    });
+  }
+
   /// Tugas baru selalu bisa dibuat; tugas lama hanya disimpan bila berubah.
   bool get _dirty {
     final t = widget.task;
@@ -462,6 +474,7 @@ class _TaskFormState extends State<_TaskForm> {
 
   @override
   void dispose() {
+    _ownerSearch.dispose();
     _title.dispose();
     _desc.dispose();
     super.dispose();
@@ -546,6 +559,7 @@ class _TaskFormState extends State<_TaskForm> {
               dueAt: _due,
               clearDueAt: _due == null && t.dueAt != null,
             );
+      upsertCachedTask(saved);
       invalidateWorkspaceCache(widget.workspaceId);
       unawaited(
         scope.home.refresh().catchError((_) => HomeData.fromJson(const {})),
@@ -574,10 +588,34 @@ class _TaskFormState extends State<_TaskForm> {
         me != null && m.userId == me.id && myAvatar.isNotEmpty
         ? myAvatar
         : m.avatarUrl;
-    final sortedMembers = _sortedMembers();
+    final sortedMembers = _sortedMembers(me?.id);
     final selectedMember = _assignee == null
         ? null
         : sortedMembers.where((m) => m.userId == _assignee).firstOrNull;
+    final query = _ownerQuery.trim().toLowerCase();
+    final filteredMembers = query.isEmpty
+        ? sortedMembers
+        : sortedMembers.where((m) {
+            final name = m.displayName.toLowerCase();
+            final username = m.username.toLowerCase();
+            final handle = m.username.isNotEmpty
+                ? '@$username'
+                : accountHandle(m.email).toLowerCase();
+            final email = m.email.toLowerCase();
+            return name.contains(query) ||
+                username.contains(query) ||
+                handle.contains(query) ||
+                email.contains(query);
+          }).toList();
+    final showUnassigned =
+        query.isEmpty ||
+        'unassigned'.startsWith(query) ||
+        'belum ada pemilik'.startsWith(query) ||
+        'tanpa pemilik'.startsWith(query) ||
+        (query.length >= 3 &&
+            ('unassigned'.contains(query) ||
+                'belum ada pemilik'.contains(query) ||
+                'tanpa pemilik'.contains(query)));
 
     return PopScope(
       canPop: !_busy,
@@ -608,176 +646,219 @@ class _TaskFormState extends State<_TaskForm> {
             ),
           const SizedBox(height: S.s4),
           FieldLabel(tr('Pemilik', 'Owner')),
-          LayoutBuilder(
-            builder: (context, box) {
-              final menuWidth = box.maxWidth;
-              return MenuAnchor(
-                controller: _ownerMenu,
-                alignmentOffset: const Offset(0, 4),
-                style: MenuStyle(
-                  backgroundColor: WidgetStatePropertyAll(C.surface),
-                  surfaceTintColor: const WidgetStatePropertyAll(
-                    Colors.transparent,
-                  ),
-                  elevation: const WidgetStatePropertyAll(4),
-                  padding: const WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(vertical: 4),
-                  ),
-                  minimumSize: WidgetStatePropertyAll(Size(menuWidth, 0)),
-                  maximumSize: WidgetStatePropertyAll(Size(menuWidth, 320)),
-                  shape: WidgetStatePropertyAll(
-                    RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(S.rMd),
-                      side: BorderSide(color: C.border),
-                    ),
-                  ),
+          InkWell(
+            borderRadius: BorderRadius.circular(S.rMd),
+            onTap: _busy
+                ? null
+                : () => setState(() => _ownerOpen = !_ownerOpen),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 46),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              decoration: BoxDecoration(
+                color: C.surface,
+                borderRadius: BorderRadius.circular(S.rMd),
+                border: Border.all(
+                  color: _ownerOpen ? C.primary : C.border,
+                  width: _ownerOpen ? 1.5 : 1,
                 ),
-                menuChildren: [
-                  MenuItemButton(
-                    onPressed: () {
-                      setState(() => _assignee = null);
-                      _ownerMenu.close();
-                    },
-                    style: ButtonStyle(
-                      backgroundColor: WidgetStatePropertyAll(
-                        _assignee == null ? C.accentSubtle : Colors.transparent,
+              ),
+              child: Row(
+                children: [
+                  if (selectedMember == null)
+                    Expanded(
+                      child: Text(
+                        tr('Belum ada pemilik', 'Unassigned'),
+                        style: T.body,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    )
+                  else ...[
+                    Avatar(
+                      selectedMember.displayName,
+                      size: 22,
+                      url: avatarFor(selectedMember),
+                    ),
+                    const SizedBox(width: S.s2),
+                    Expanded(
+                      child: Text(
+                        selectedMember.displayName,
+                        style: T.body,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    child: SizedBox(
-                      width: (menuWidth - 24).clamp(160.0, 560.0),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              tr('Belum ada pemilik', 'Unassigned'),
-                              style: T.body.copyWith(
-                                fontWeight: _assignee == null
-                                    ? FontWeight.w600
-                                    : null,
-                                color: _assignee == null ? C.primaryText : C.text,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (_assignee == null)
-                            Icon(Icons.check, size: 18, color: C.primary),
-                        ],
-                      ),
+                    const SizedBox(width: S.s2),
+                    Text(
+                      workspaceRoleLabel(selectedMember, widget.ownerId),
+                      style: T.small,
                     ),
+                  ],
+                  const SizedBox(width: S.s2),
+                  Icon(
+                    _ownerOpen ? Icons.expand_less : Icons.expand_more,
+                    size: 20,
+                    color: C.icon,
                   ),
-                  for (final m in sortedMembers)
-                    MenuItemButton(
-                      onPressed: () {
-                        setState(() => _assignee = m.userId);
-                        _ownerMenu.close();
-                      },
-                      style: ButtonStyle(
-                        backgroundColor: WidgetStatePropertyAll(
-                          _assignee == m.userId
-                              ? C.accentSubtle
-                              : Colors.transparent,
-                        ),
-                      ),
-                      child: SizedBox(
-                        width: (menuWidth - 24).clamp(160.0, 560.0),
-                        child: Row(
-                          children: [
-                            Avatar(m.displayName, size: 22, url: avatarFor(m)),
-                            const SizedBox(width: S.s2),
-                            Expanded(
-                              child: Text(
-                                m.displayName,
-                                style: T.body.copyWith(
-                                  fontWeight: _assignee == m.userId
-                                      ? FontWeight.w600
-                                      : null,
-                                  color: _assignee == m.userId
-                                      ? C.primaryText
-                                      : C.text,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: S.s2),
-                            Text(
-                              workspaceRoleLabel(m, widget.ownerId),
-                              style: T.small,
-                            ),
-                            if (_assignee == m.userId) ...[
-                              const SizedBox(width: S.s2),
-                              Icon(Icons.check, size: 18, color: C.primary),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
                 ],
-                builder: (context, controller, _) => InkWell(
-                  borderRadius: BorderRadius.circular(S.rMd),
-                  onTap: _busy
-                      ? null
-                      : () => controller.isOpen
-                          ? controller.close()
-                          : controller.open(),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 46),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: C.surface,
-                      borderRadius: BorderRadius.circular(S.rMd),
-                      border: Border.all(
-                        color: controller.isOpen ? C.primary : C.border,
-                        width: controller.isOpen ? 1.5 : 1,
+              ),
+            ),
+          ),
+          if (_ownerOpen) ...[
+            const SizedBox(height: S.s2),
+            Container(
+              constraints: const BoxConstraints(maxHeight: 260),
+              decoration: BoxDecoration(
+                color: C.surface,
+                borderRadius: BorderRadius.circular(S.rMd),
+                border: Border.all(color: C.border),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(S.s2),
+                    child: TextField(
+                      controller: _ownerSearch,
+                      enabled: !_busy,
+                      onChanged: (v) => setState(() => _ownerQuery = v),
+                      style: T.small.copyWith(color: C.text),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        prefixIcon: const Icon(Icons.search, size: 16),
+                        prefixIconConstraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        hintText: tr(
+                          'Cari nama atau @username...',
+                          'Search name or @username...',
+                        ),
+                        suffixIcon: _ownerQuery.isEmpty
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.close, size: 16),
+                                tooltip: tr('Hapus pencarian', 'Clear search'),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
+                                onPressed: () {
+                                  _ownerSearch.clear();
+                                  setState(() => _ownerQuery = '');
+                                },
+                              ),
                       ),
                     ),
-                    child: Row(
-                      children: [
-                        if (selectedMember == null)
-                          Expanded(
-                            child: Text(
-                              tr('Belum ada pemilik', 'Unassigned'),
-                              style: T.body,
-                              overflow: TextOverflow.ellipsis,
+                  ),
+                  const Divider(height: 1),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (showUnassigned)
+                            _OwnerPickerRow(
+                              selected: _assignee == null,
+                              onTap: () => _selectOwner(null),
+                              child: Expanded(
+                                child: Text(
+                                  tr('Belum ada pemilik', 'Unassigned'),
+                                  style: T.body.copyWith(
+                                    fontWeight: _assignee == null
+                                        ? FontWeight.w600
+                                        : null,
+                                    color: _assignee == null
+                                        ? C.primaryText
+                                        : C.text,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             ),
-                          )
-                        else ...[
-                          Avatar(
-                            selectedMember.displayName,
-                            size: 22,
-                            url: avatarFor(selectedMember),
-                          ),
-                          const SizedBox(width: S.s2),
-                          Expanded(
-                            child: Text(
-                              selectedMember.displayName,
-                              style: T.body,
-                              overflow: TextOverflow.ellipsis,
+                          for (final m in filteredMembers)
+                            _OwnerPickerRow(
+                              selected: _assignee == m.userId,
+                              onTap: () => _selectOwner(m.userId),
+                              child: Expanded(
+                                child: Row(
+                                  children: [
+                                    Avatar(
+                                      m.displayName,
+                                      size: 22,
+                                      url: avatarFor(m),
+                                    ),
+                                    const SizedBox(width: S.s2),
+                                    Expanded(
+                                      child: Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              m.displayName,
+                                              style: T.body.copyWith(
+                                                fontWeight: _assignee == m.userId
+                                                    ? FontWeight.w600
+                                                    : null,
+                                                color: _assignee == m.userId
+                                                    ? C.primaryText
+                                                    : C.text,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          if (me != null && m.userId == me.id) ...[
+                                            const SizedBox(width: S.s1),
+                                            Text(
+                                              tr('(Kamu)', '(You)'),
+                                              style: T.small.copyWith(
+                                                color: C.primaryText,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: S.s2),
+                                    Text(
+                                      workspaceRoleLabel(m, widget.ownerId),
+                                      style: T.small,
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: S.s2),
-                          Text(
-                            workspaceRoleLabel(selectedMember, widget.ownerId),
-                            style: T.small,
-                          ),
+                          if (filteredMembers.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              child: Text(
+                                tr(
+                                  'Tidak ada anggota cocok',
+                                  'No matching members',
+                                ),
+                                style: T.small.copyWith(color: C.textSecondary),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
                         ],
-                        const SizedBox(width: S.s2),
-                        Icon(
-                          controller.isOpen
-                              ? Icons.expand_less
-                              : Icons.expand_more,
-                          size: 20,
-                          color: C.icon,
-                        ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
-          ),
+                ],
+              ),
+            ),
+          ],
         const SizedBox(height: S.s4),
         FieldLabel(tr('Deadline', 'Deadline')),
         Row(
@@ -850,4 +931,34 @@ class _TaskFormState extends State<_TaskForm> {
   ),
   );
   }
+}
+
+class _OwnerPickerRow extends StatelessWidget {
+  const _OwnerPickerRow({
+    required this.selected,
+    required this.onTap,
+    required this.child,
+  });
+
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: Container(
+      color: selected ? C.accentSubtle : Colors.transparent,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        children: [
+          child,
+          if (selected) ...[
+            const SizedBox(width: S.s2),
+            Icon(Icons.check, size: 18, color: C.primary),
+          ],
+        ],
+      ),
+    ),
+  );
 }

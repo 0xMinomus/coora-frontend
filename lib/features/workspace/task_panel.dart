@@ -14,45 +14,48 @@ Future<void> showTaskPanel(
   required Workspace workspace,
   required List<Member> members,
   required Task task,
-}) => showGeneralDialog<void>(
-  context: context,
-  barrierDismissible: true,
-  barrierLabel: tr('Tutup detail tugas', 'Close task details'),
-  barrierColor: C.inverse.withValues(alpha: .3),
-  transitionDuration: MediaQuery.disableAnimationsOf(context)
-      ? Duration.zero
-      : const Duration(milliseconds: 200),
-  transitionBuilder: (_, a, _, child) => SlideTransition(
-    position: Tween(
-      begin: const Offset(.08, 0),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: a, curve: kEaseOut)),
-    child: FadeTransition(opacity: a, child: child),
-  ),
-  pageBuilder: (ctx, _, _) {
-    final compact = isCompact(ctx);
-    return Align(
-      alignment: Alignment.centerRight,
-      child: Padding(
-        padding: EdgeInsets.all(compact ? 0 : 12),
-        child: Material(
-          color: C.surface,
-          clipBehavior: Clip.antiAlias,
-          borderRadius: BorderRadius.circular(compact ? 0 : S.rLg),
-          child: SizedBox(
-            width: compact ? double.infinity : 480,
-            height: double.infinity,
-            child: _TaskPanel(
-              workspace: workspace,
-              members: members,
-              task: task,
+}) {
+  pushModalOverlay();
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: tr('Tutup detail tugas', 'Close task details'),
+    barrierColor: C.inverse.withValues(alpha: .3),
+    transitionDuration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200),
+    transitionBuilder: (_, a, _, child) => SlideTransition(
+      position: Tween(
+        begin: const Offset(.08, 0),
+        end: Offset.zero,
+      ).animate(CurvedAnimation(parent: a, curve: kEaseOut)),
+      child: FadeTransition(opacity: a, child: child),
+    ),
+    pageBuilder: (ctx, _, _) {
+      final compact = isCompact(ctx);
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: EdgeInsets.all(compact ? 0 : 12),
+          child: Material(
+            color: C.surface,
+            clipBehavior: Clip.antiAlias,
+            borderRadius: BorderRadius.circular(compact ? 0 : S.rLg),
+            child: SizedBox(
+              width: compact ? double.infinity : 480,
+              height: double.infinity,
+              child: _TaskPanel(
+                workspace: workspace,
+                members: members,
+                task: task,
+              ),
             ),
           ),
         ),
-      ),
-    );
-  },
-);
+      );
+    },
+  ).whenComplete(popModalOverlay);
+}
 
 class _TaskPanel extends StatefulWidget {
   const _TaskPanel({
@@ -121,6 +124,7 @@ class _TaskPanelState extends State<_TaskPanel> {
       }
       if (!mounted) return;
       invalidateWorkspaceCache(_wid);
+      upsertCachedTask(saved);
       setState(() {
         _task = saved;
         _conflict = null;
@@ -158,6 +162,7 @@ class _TaskPanelState extends State<_TaskPanel> {
       final saved = await _api.updateTask(_wid, _task, assigneeId: me);
       if (!mounted) return;
       invalidateWorkspaceCache(_wid);
+      upsertCachedTask(saved);
       setState(() {
         _task = saved;
         _conflict = null;
@@ -191,6 +196,7 @@ class _TaskPanelState extends State<_TaskPanel> {
     );
     if (saved != null && mounted) {
       invalidateWorkspaceCache(_wid);
+      upsertCachedTask(saved);
       setState(() => _task = saved);
       home.refresh().ignore();
     }
@@ -235,6 +241,7 @@ class _TaskPanelState extends State<_TaskPanel> {
     try {
       await _api.deleteTask(_wid, _task.id);
       invalidateWorkspaceCache(_wid);
+      removeCachedTask(widget.workspace.id, _task.id);
       await home.refresh().catchError((_) => HomeData.fromJson(const {}));
       if (mounted) nav.pop();
     } catch (e) {

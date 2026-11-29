@@ -106,6 +106,7 @@ class _VoiceMusicPanelState extends State<VoiceMusicPanel> {
   @override
   void initState() {
     super.initState();
+    modalOverlayCount.addListener(_syncPlayerPointerEvents);
     _urlCtrl.addListener(_onInputChanged);
     widget.voice.addListener(_onVoiceChanged);
     widget.voice.localJamPlayerReader = _readLocalPlayerSnapshot;
@@ -114,6 +115,20 @@ class _VoiceMusicPanelState extends State<VoiceMusicPanel> {
       (_) => _checkListenerDrift(),
     );
     _loadPrefs();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPlayerPointerEvents();
+  }
+
+  void _syncPlayerPointerEvents() {
+    final host = _playerHostEl;
+    if (host == null || !mounted) return;
+    final routeHidden = ModalRoute.of(context)?.isCurrent == false;
+    final blocked = modalOverlayCount.value > 0 || routeHidden;
+    host.style.pointerEvents = blocked ? 'none' : 'auto';
   }
 
   @override
@@ -159,6 +174,7 @@ class _VoiceMusicPanelState extends State<VoiceMusicPanel> {
 
   @override
   void dispose() {
+    modalOverlayCount.removeListener(_syncPlayerPointerEvents);
     _mountSeq++;
     _driftTimer?.cancel();
     _driftTimer = null;
@@ -1134,6 +1150,8 @@ class _VoiceMusicPanelState extends State<VoiceMusicPanel> {
                             host.style
                               ..width = '100%'
                               ..height = '100%';
+                            _playerHostEl = host;
+                            _syncPlayerPointerEvents();
                             unawaited(
                               _mountInitialPlayer(
                                 host,

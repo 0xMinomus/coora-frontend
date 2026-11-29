@@ -134,7 +134,10 @@ bool _isBlockedUploadType(String fileName, String mimeType) {
 }
 
 String _inferChatMime(String fileName, String rawMime) {
-  final clean = rawMime.trim();
+  final clean = rawMime.trim().toLowerCase();
+  if (clean == 'image/jpg' || clean == 'image/pjpeg' || clean == 'image/jfif') {
+    return 'image/jpeg';
+  }
   if (clean.isNotEmpty) return clean;
   final dot = fileName.lastIndexOf('.');
   final ext = (dot >= 0 && dot + 1 < fileName.length)
@@ -142,7 +145,7 @@ String _inferChatMime(String fileName, String rawMime) {
       : '';
   return switch (ext) {
     'png' => 'image/png',
-    'jpg' || 'jpeg' => 'image/jpeg',
+    'jpg' || 'jpeg' || 'jfif' => 'image/jpeg',
     'gif' => 'image/gif',
     'webp' => 'image/webp',
     'pdf' => 'application/pdf',
@@ -160,6 +163,34 @@ String _inferChatMime(String fileName, String rawMime) {
     'flac' => 'audio/flac',
     _ => 'application/octet-stream',
   };
+}
+
+bool _hasStandardImageMagic(Uint8List b) {
+  if (b.length >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) {
+    return true;
+  }
+  if (b.length >= 8 &&
+      b[0] == 0x89 &&
+      b[1] == 0x50 &&
+      b[2] == 0x4E &&
+      b[3] == 0x47) {
+    return true;
+  }
+  if (b.length >= 6 && b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46) {
+    return true;
+  }
+  if (b.length >= 12 &&
+      b[0] == 0x52 &&
+      b[1] == 0x49 &&
+      b[2] == 0x46 &&
+      b[3] == 0x46 &&
+      b[8] == 0x57 &&
+      b[9] == 0x45 &&
+      b[10] == 0x42 &&
+      b[11] == 0x50) {
+    return true;
+  }
+  return false;
 }
 
 String _audioExtensionForMime(String mimeType) {
@@ -366,18 +397,55 @@ Future<PickedFileData?> pickChatImageData({
   int maxBytes = 10 * 1024 * 1024,
 }) async {
   final file = await _pickRawFile(
-    accept: 'image/png,image/jpeg,image/gif,image/webp',
+    accept: 'image/png,image/jpeg,image/gif,image/webp,.jpg,.jpeg,.jfif,.png,.gif,.webp',
   );
   if (file == null) return null;
-  final name = file.name.trim().isEmpty ? 'image.jpg' : file.name.trim();
-  final mime = _inferChatMime(name, file.type);
+  var name = file.name.trim().isEmpty ? 'image.jpg' : file.name.trim();
+  var mime = _inferChatMime(name, file.type);
   if (_isBlockedUploadType(name, mime)) {
     throw const FormatException('unsupported_file_type');
   }
-  if (file.size > maxBytes) {
-    throw const FormatException('file_too_large');
+  var bytes = await _readBlobAsBytes(file);
+  if (mime != 'image/gif') {
+    try {
+      final needsNormalize =
+          !_hasStandardImageMagic(bytes) || bytes.length > 1200 * 1024;
+      final dataUrl = await _readBlobAsDataUrl(file);
+      final img = await _loadImageElement(dataUrl);
+      final nw = img.naturalWidth;
+      final nh = img.naturalHeight;
+      if (nw > 0 &&
+          nh > 0 &&
+          (needsNormalize || nw > 1920 || nh > 1920)) {
+        final scale = math.min(1.0, 1920.0 / math.max(nw, nh));
+        final w = math.max(1, (nw * scale).round());
+        final h = math.max(1, (nh * scale).round());
+        final canvas = web.HTMLCanvasElement()
+          ..width = w
+          ..height = h;
+        final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
+        if (ctx != null) {
+          ctx.fillStyle = '#FFFFFF'.toJS;
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w.toDouble(), h.toDouble());
+          final encoded = canvas.toDataURL('image/jpeg', 0.86.toJS);
+          final comma = encoded.indexOf(',');
+          final jpegBytes = base64Decode(
+            comma >= 0 ? encoded.substring(comma + 1) : encoded,
+          );
+          if (jpegBytes.isNotEmpty) {
+            bytes = jpegBytes;
+            mime = 'image/jpeg';
+            final dot = name.lastIndexOf('.');
+            final base = dot > 0 ? name.substring(0, dot) : name;
+            name = '$base.jpg';
+          }
+        }
+      }
+    } catch (_) {
+      // Fallback to original bytes when browser canvas decode fails.
+    }
   }
-  final bytes = await _readBlobAsBytes(file);
   if (bytes.length > maxBytes) {
     throw const FormatException('file_too_large');
   }
@@ -394,7 +462,7 @@ Future<PickedFileData?> pickChatFileData({
 }) async {
   final file = await _pickRawFile(
     accept:
-        '.pdf,.docx,.xlsx,.pptx,.doc,.xls,.ppt,.zip,.txt,.csv,.md,.json,image/png,image/jpeg,image/gif,image/webp,audio/*',
+        '.pdf,.docx,.xlsx,.pptx,.doc,.xls,.ppt,.zip,.txt,.csv,.md,.json,.jpg,.jpeg,.jfif,.png,.gif,.webp,image/png,image/jpeg,image/gif,image/webp,audio/*',
   );
   if (file == null) return null;
   final name = file.name.trim().isEmpty ? 'attachment' : file.name.trim();

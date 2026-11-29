@@ -1,11 +1,106 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/i18n.dart';
 import '../../core/models.dart';
+import 'file_widgets.dart';
 
 const _allowedGoogleEmbedHosts = <String>{
   'docs.google.com',
   'drive.google.com',
 };
+
+final _googleFileIdRe = RegExp(r'^[A-Za-z0-9_-]{25,128}$');
+final _allSameCharRe = RegExp(r'^(.)\1+$');
+final _digitsOnlyRe = RegExp(r'^\d+$');
+final _lowerOnlyRe = RegExp(r'^[a-z]+$');
+final _upperOnlyRe = RegExp(r'^[A-Z]+$');
+final _urlSchemePrefixRe = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:');
+
+String? _extractGoogleFileIdFromUri(Uri uri) {
+  final segs = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  if (segs.length >= 3 &&
+      segs[1] == 'd' &&
+      (segs[0] == 'document' ||
+          segs[0] == 'spreadsheets' ||
+          segs[0] == 'presentation' ||
+          segs[0] == 'file')) {
+    return segs[2];
+  }
+  if (segs.length == 1 && segs[0] == 'open') {
+    final qId = uri.queryParameters['id']?.trim() ?? '';
+    return qId.isEmpty ? null : qId;
+  }
+  return null;
+}
+
+/// Memvalidasi input tautan atau ID file Google Drive/Docs sebelum dikirim ke API.
+String? validateGoogleFileRefInput(
+  String raw, {
+  bool allowFormsAndKeep = false,
+}) {
+  final clean = raw.trim();
+  if (clean.isEmpty) {
+    return tr(
+      'Masukkan tautan atau ID file Google.',
+      'Enter a Google file link or ID.',
+    );
+  }
+
+  final invalidMsg = tr(
+    'ID atau tautan Google Drive tidak valid. Tempel tautan lengkap dari Google Docs, Sheets, Slides, atau Drive.',
+    'Invalid Google Drive link or ID. Paste a full link from Google Docs, Sheets, Slides, or Drive.',
+  );
+
+  if (!allowFormsAndKeep &&
+      (isFormOrKeepUrl(clean) ||
+          (!_urlSchemePrefixRe.hasMatch(clean) &&
+              isFormOrKeepUrl('https://$clean')))) {
+    return tr(
+      'Google Forms dan Keep belum didukung. Tautkan Docs, Sheets, atau Slides.',
+      'Google Forms and Keep are not supported yet. Link Docs, Sheets, or Slides.',
+    );
+  }
+
+  final looksLikeUrl =
+      clean.contains('://') ||
+      clean.contains('.') ||
+      clean.contains('/') ||
+      _urlSchemePrefixRe.hasMatch(clean);
+
+  late final String fileId;
+  if (looksLikeUrl) {
+    final hasScheme = _urlSchemePrefixRe.hasMatch(clean);
+    final uri = Uri.tryParse(hasScheme ? clean : 'https://$clean');
+    if (uri == null ||
+        uri.scheme.toLowerCase() != 'https' ||
+        uri.userInfo.isNotEmpty) {
+      return invalidMsg;
+    }
+    final host = uri.host.toLowerCase();
+    if (allowFormsAndKeep && isFormOrKeepUrl(uri.toString())) {
+      final hasNonEmptyPath =
+          uri.pathSegments.any((s) => s.isNotEmpty) || uri.fragment.isNotEmpty;
+      return hasNonEmptyPath ? null : invalidMsg;
+    }
+    if (!_allowedGoogleEmbedHosts.contains(host)) {
+      return invalidMsg;
+    }
+    final extracted = _extractGoogleFileIdFromUri(uri);
+    if (extracted == null) return invalidMsg;
+    fileId = extracted;
+  } else {
+    fileId = clean;
+  }
+
+  if (!_googleFileIdRe.hasMatch(fileId) ||
+      _allSameCharRe.hasMatch(fileId) ||
+      _digitsOnlyRe.hasMatch(fileId) ||
+      _lowerOnlyRe.hasMatch(fileId) ||
+      _upperOnlyRe.hasMatch(fileId)) {
+    return invalidMsg;
+  }
+  return null;
+}
 
 /// Memvalidasi URL embed iframe file agar hanya memuat domain Google tepercaya via HTTPS.
 bool isAllowedGoogleEmbedUrl(String rawUrl) {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -407,6 +408,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    calendarCountRevision.addListener(_scheduleCalendarSeen);
     _syncFileWorkspace(widget.location);
     _voiceSyncTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (!isPageForeground()) return;
@@ -460,6 +462,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    calendarCountRevision.removeListener(_scheduleCalendarSeen);
     _voiceSyncTimer?.cancel();
     _home?.removeListener(_onHomeChanged);
     for (final sub in _wsSubs.values) {
@@ -495,6 +498,23 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void _go(String path) {
     if (isCompact(context)) _scaffold.currentState?.closeDrawer();
     context.go(path);
+  }
+
+  Future<void> _openCreateWorkspace() async {
+    _scaffold.currentState?.closeDrawer();
+    final id = await showCreateWorkspace(context);
+    if (id != null && mounted) {
+      context.go('/w/$id');
+    }
+  }
+
+  Future<void> _leaveWorkspace(WorkspaceSummary w) async {
+    _scaffold.currentState?.closeDrawer();
+    await leaveWorkspaceFlow(
+      context,
+      workspaceId: w.id,
+      workspaceName: w.name,
+    );
   }
 
   @override
@@ -562,13 +582,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           backgroundColor: C.page,
           drawer: Drawer(
             backgroundColor: C.canvas,
-            width: 300,
+            width: math.min(300.0, MediaQuery.sizeOf(context).width * 0.78),
             shape: const RoundedRectangleBorder(),
             child: SafeArea(
               child: _Sidebar(
                 location: widget.location,
                 onSearch: _openSearch,
                 onGo: _go,
+                onCreateWorkspace: _openCreateWorkspace,
+                onLeaveWorkspace: _leaveWorkspace,
               ),
             ),
           ),
@@ -620,6 +642,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 location: widget.location,
                 onSearch: _openSearch,
                 onGo: _go,
+                onCreateWorkspace: _openCreateWorkspace,
+                onLeaveWorkspace: _leaveWorkspace,
                 onHide: () => Prefs.setSidebarHidden(true),
               );
         final navWidth = hidden ? _railWidth : width;
@@ -765,30 +789,19 @@ class _DemoBanner extends StatelessWidget {
   );
 }
 
-bool _sameDay(DateTime a, DateTime b) =>
-    a.year == b.year && a.month == b.month && a.day == b.day;
-
-/// Agenda hari ini dari jadwal dan tenggat tugas yang belum selesai, untuk penanda di menu.
+/// Jumlah jadwal mendatang/berlangsung untuk penanda kalender di sidebar.
 int _todayCount(HomeData? d, {String? workspaceId}) {
+  final actual = actualScheduleCount(workspaceId ?? '__all__');
+  if (actual != null) return actual;
   if (d == null) return 0;
   final now = DateTime.now();
   return d.schedules
-          .where(
-            (s) =>
-                _sameDay(s.startsAt, now) &&
-                s.endsAt.isAfter(now) &&
-                (workspaceId == null || s.workspaceId == workspaceId),
-          )
-          .length +
-      d.myTasks
-          .where(
-            (t) =>
-                t.status != TaskStatus.completed &&
-                t.dueAt != null &&
-                _sameDay(t.dueAt!, now) &&
-                (workspaceId == null || t.workspaceId == workspaceId),
-          )
-          .length;
+      .where(
+        (s) =>
+            s.endsAt.isAfter(now) &&
+            (workspaceId == null || s.workspaceId == workspaceId),
+      )
+      .length;
 }
 
 class _Sidebar extends StatefulWidget {
@@ -796,11 +809,15 @@ class _Sidebar extends StatefulWidget {
     required this.location,
     required this.onSearch,
     required this.onGo,
+    required this.onCreateWorkspace,
+    required this.onLeaveWorkspace,
     this.onHide,
   });
   final String location;
   final VoidCallback onSearch;
   final ValueChanged<String> onGo;
+  final VoidCallback onCreateWorkspace;
+  final ValueChanged<WorkspaceSummary> onLeaveWorkspace;
   final VoidCallback? onHide;
 
   @override
@@ -860,6 +877,7 @@ class _SidebarState extends State<_Sidebar> {
                   scope.onlinePresence,
                   scope.voice,
                   scope.session,
+                  calendarCountRevision,
                   Prefs.pinnedWorkspaces,
                   Prefs.workspaceOrder,
                 ]),
@@ -942,12 +960,7 @@ class _SidebarState extends State<_Sidebar> {
                             _NavItem(
                               icon: Icons.add,
                               label: tr('Buat workspace', 'Create workspace'),
-                              onTap: () async {
-                                final id = await showCreateWorkspace(context);
-                                if (id != null && context.mounted) {
-                                  go('/w/$id');
-                                }
-                              },
+                              onTap: widget.onCreateWorkspace,
                             ),
                           ],
                         ),
@@ -1030,11 +1043,7 @@ class _SidebarState extends State<_Sidebar> {
         pinned: pinned,
         onToggle: () => setState(() => _toggled[w.id] = !open),
         onTogglePin: () => Prefs.togglePinWorkspace(w.id),
-        onLeave: () => leaveWorkspaceFlow(
-          context,
-          workspaceId: w.id,
-          workspaceName: w.name,
-        ),
+        onLeave: () => widget.onLeaveWorkspace(w),
         canAcceptDrop: (draggedId) =>
             draggedId != w.id && pinnedIds.contains(draggedId) == pinned,
         onReorderDrop: (draggedId, targetId) => Prefs.setWorkspaceOrder(
@@ -1142,7 +1151,7 @@ class _Rail extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: S.s4),
         child: ListenableBuilder(
-          listenable: Listenable.merge([home, mentions]),
+          listenable: Listenable.merge([home, mentions, calendarCountRevision]),
           builder: (context, _) {
             final data = home.data;
             Widget item(
@@ -1673,6 +1682,42 @@ class _SearchModalState extends State<_SearchModal> {
   final _q = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_hydrateSearchIndex());
+    });
+  }
+
+  Future<void> _hydrateSearchIndex() async {
+    final scope = AppScope.of(context);
+    if (!scope.session.isSignedIn) return;
+    scope.home.refresh().ignore();
+    final workspaces =
+        scope.home.data?.workspaces ?? const <WorkspaceSummary>[];
+    if (workspaces.isEmpty) return;
+    String? activeWid;
+    try {
+      final seg = GoRouterState.of(context).uri.pathSegments;
+      if (seg.length >= 2 && seg[0] == 'w') activeWid = seg[1];
+    } catch (_) {}
+    final ordered = [
+      if (activeWid != null) ...workspaces.where((w) => w.id == activeWid),
+      ...workspaces.where((w) => w.id != activeWid),
+    ];
+    final cached = cachedWorkspaceTasksMap();
+    final missing = ordered.where((w) => !cached.containsKey(w.id)).take(6);
+    for (final w in missing) {
+      if (!mounted) return;
+      try {
+        final list = await scope.session.api.tasks(w.id);
+        if (!mounted) return;
+        cacheWorkspaceTasks(w.id, list);
+      } catch (_) {}
+    }
+  }
+
+  @override
   void dispose() {
     _q.dispose();
     super.dispose();
@@ -1680,136 +1725,188 @@ class _SearchModalState extends State<_SearchModal> {
 
   @override
   Widget build(BuildContext context) {
-    final q = _q.text.trim().toLowerCase();
-    final d = AppScope.of(context).home.data;
-    final items = <({IconData icon, String title, String meta, String path})>[
-      (
-        icon: Icons.home_outlined,
-        title: tr('Beranda', 'Home'),
-        meta: tr('Ringkasan tugas dan jadwal', 'Overview of tasks and schedules'),
-        path: '/',
-      ),
-      (
-        icon: Icons.calendar_today_outlined,
-        title: tr('Kalender saya', 'My calendar'),
-        meta: tr('Jadwal dari semua workspace', 'Schedules across all workspaces'),
-        path: '/calendar',
-      ),
-      (
-        icon: Icons.notifications_none,
-        title: tr('Notifikasi', 'Notifications'),
-        meta: tr('Pusat pemberitahuan', 'Notification center'),
-        path: '/notifications',
-      ),
-      (
-        icon: Icons.settings_outlined,
-        title: tr('Pengaturan', 'Settings'),
-        meta: tr('Profil, tampilan, dan notifikasi', 'Profile, appearance, and notifications'),
-        path: '/settings',
-      ),
-      if (d != null) ...[
-        for (final w in d.workspaces)
-          (
-            icon: Icons.folder_outlined,
-            title: w.name,
-            meta: tr(
-              'Workspace, ${w.completedTasks} dari ${w.totalTasks} tugas selesai',
-              'Workspace, ${w.completedTasks} of ${enCount(w.totalTasks, 'task')} completed',
-            ),
-            path: '/w/${w.id}',
-          ),
-        for (final t in d.myTasks)
-          (
-            icon: Icons.check_circle_outline,
-            title: t.title,
-            meta: tr(
-              '${t.status.label} di ${t.workspaceName}',
-              '${t.status.label} in ${t.workspaceName}',
-            ),
-            path: '/w/${t.workspaceId}/tasks?t=${t.id}',
-          ),
-        for (final s in d.schedules)
-          (
-            icon: Icons.event_outlined,
-            title: s.title,
-            meta: tr(
-              '${dayMonth(s.startsAt)} pukul ${hhmm(s.startsAt)} di ${s.workspaceName}',
-              '${dayMonth(s.startsAt)} at ${hhmm(s.startsAt)} in ${s.workspaceName}',
-            ),
-            path: '/w/${s.workspaceId}/calendar',
-          ),
-      ],
-    ];
-    final hits = q.isEmpty
-        ? items.take(8).toList()
-        : items
-              .where(
-                (i) =>
-                    i.title.toLowerCase().contains(q) ||
-                    i.meta.toLowerCase().contains(q),
-              )
-              .take(10)
-              .toList();
+    final scope = AppScope.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([scope.home, taskSearchRevision]),
+      builder: (context, _) {
+        final q = _q.text.trim().toLowerCase();
+        final d = scope.home.data;
+        final wsNames = <String, String>{
+          if (d != null)
+            for (final w in d.workspaces) w.id: w.name,
+        };
+        final mergedTasks = <String, ({
+          String id,
+          String workspaceId,
+          String workspaceName,
+          String title,
+          TaskStatus status,
+          DateTime? dueAt,
+          String? assigneeId,
+        })>{};
+        if (d != null) {
+          for (final t in d.myTasks) {
+            mergedTasks[t.id] = (
+              id: t.id,
+              workspaceId: t.workspaceId,
+              workspaceName: t.workspaceName.isNotEmpty
+                  ? t.workspaceName
+                  : (wsNames[t.workspaceId] ?? ''),
+              title: t.title,
+              status: t.status,
+              dueAt: t.dueAt,
+              assigneeId: null,
+            );
+          }
+        }
+        for (final entry in cachedWorkspaceTasksMap().entries) {
+          for (final t in entry.value) {
+            final wid = t.workspaceId.isNotEmpty ? t.workspaceId : entry.key;
+            final prev = mergedTasks[t.id];
+            mergedTasks[t.id] = (
+              id: t.id,
+              workspaceId: wid,
+              workspaceName: wsNames[wid] ?? prev?.workspaceName ?? '',
+              title: t.title,
+              status: t.status,
+              dueAt: t.dueAt,
+              assigneeId: t.assigneeId,
+            );
+          }
+        }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          controller: _q,
-          autofocus: allowAutofocus,
-          style: T.body,
-          decoration: InputDecoration(
-            hintText: tr(
-              'Cari workspace, tugas, jadwal, atau halaman...',
-              'Search workspaces, tasks, schedules, or pages...',
-            ),
-            prefixIcon: Icon(Icons.search, size: 18, color: C.icon),
+        final items = <({IconData icon, String title, String meta, String path})>[
+          (
+            icon: Icons.home_outlined,
+            title: tr('Beranda', 'Home'),
+            meta: tr('Ringkasan tugas dan jadwal', 'Overview of tasks and schedules'),
+            path: '/',
           ),
-          onChanged: (_) => setState(() {}),
-          onSubmitted: (_) {
-            if (hits.isNotEmpty) {
-              Navigator.of(context).pop();
-              context.go(hits.first.path);
-            }
-          },
-        ),
-        const SizedBox(height: S.s3),
-        if (hits.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: S.s5),
-            child: Text(
-              tr(
-                'Tidak ada hasil untuk "${_q.text.trim()}".',
-                'No results for "${_q.text.trim()}".',
+          (
+            icon: Icons.calendar_today_outlined,
+            title: tr('Kalender saya', 'My calendar'),
+            meta: tr('Jadwal dari semua workspace', 'Schedules across all workspaces'),
+            path: '/calendar',
+          ),
+          (
+            icon: Icons.notifications_none,
+            title: tr('Notifikasi', 'Notifications'),
+            meta: tr('Pusat pemberitahuan', 'Notification center'),
+            path: '/notifications',
+          ),
+          (
+            icon: Icons.settings_outlined,
+            title: tr('Pengaturan', 'Settings'),
+            meta: tr('Profil, tampilan, dan notifikasi', 'Profile, appearance, and notifications'),
+            path: '/settings',
+          ),
+          if (d != null)
+            for (final w in d.workspaces)
+              (
+                icon: Icons.folder_outlined,
+                title: w.name,
+                meta: tr(
+                  'Workspace, ${w.completedTasks} dari ${w.totalTasks} tugas selesai',
+                  'Workspace, ${w.completedTasks} of ${enCount(w.totalTasks, 'task')} completed',
+                ),
+                path: '/w/${w.id}',
               ),
-              style: T.body.copyWith(color: C.textSecondary),
-              textAlign: TextAlign.center,
+          for (final t in mergedTasks.values)
+            (
+              icon: Icons.check_circle_outline,
+              title: t.title,
+              meta: t.workspaceName.isNotEmpty
+                  ? tr(
+                      '${t.status.label} di ${t.workspaceName}',
+                      '${t.status.label} in ${t.workspaceName}',
+                    )
+                  : t.status.label,
+              path: '/w/${t.workspaceId}/tasks?t=${t.id}',
             ),
-          )
-        else
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 320),
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final item in hits)
-                  ListTile(
-                    dense: true,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(S.rSm),
-                    ),
-                    leading: Icon(item.icon, size: 18, color: C.icon),
-                    title: Text(item.title, style: T.bodyStrong),
-                    subtitle: Text(item.meta, style: T.small),
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      context.go(item.path);
-                    },
+          if (d != null)
+            for (final s in d.schedules)
+              (
+                icon: Icons.event_outlined,
+                title: s.title,
+                meta: tr(
+                  '${dayMonth(s.startsAt)} pukul ${hhmm(s.startsAt)} di ${s.workspaceName}',
+                  '${dayMonth(s.startsAt)} at ${hhmm(s.startsAt)} in ${s.workspaceName}',
+                ),
+                path: '/w/${s.workspaceId}/calendar',
+              ),
+        ];
+        final hits = q.isEmpty
+            ? items.take(8).toList()
+            : items
+                  .where(
+                    (i) =>
+                        i.title.toLowerCase().contains(q) ||
+                        i.meta.toLowerCase().contains(q),
+                  )
+                  .take(10)
+                  .toList();
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _q,
+              autofocus: allowAutofocus,
+              style: T.body,
+              decoration: InputDecoration(
+                hintText: tr(
+                  'Cari workspace, tugas, jadwal, atau halaman...',
+                  'Search workspaces, tasks, schedules, or pages...',
+                ),
+                prefixIcon: Icon(Icons.search, size: 18, color: C.icon),
+              ),
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) {
+                if (hits.isNotEmpty) {
+                  Navigator.of(context).pop();
+                  context.go(hits.first.path);
+                }
+              },
+            ),
+            const SizedBox(height: S.s3),
+            if (hits.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: S.s5),
+                child: Text(
+                  tr(
+                    'Tidak ada hasil untuk "${_q.text.trim()}".',
+                    'No results for "${_q.text.trim()}".',
                   ),
-              ],
-            ),
-          ),
-      ],
+                  style: T.body.copyWith(color: C.textSecondary),
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 320),
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final item in hits)
+                      ListTile(
+                        dense: true,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(S.rSm),
+                        ),
+                        leading: Icon(item.icon, size: 18, color: C.icon),
+                        title: Text(item.title, style: T.bodyStrong),
+                        subtitle: Text(item.meta, style: T.small),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          context.go(item.path);
+                        },
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

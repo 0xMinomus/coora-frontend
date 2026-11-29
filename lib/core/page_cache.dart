@@ -1,10 +1,65 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+
 import 'models.dart';
 
 /// Data terakhir tiap halaman agar pindah menu tidak berkedip memuat.
 /// Dikosongkan saat sesi berakhir supaya tidak terbawa ke akun lain.
 final pageCache = <String, Object?>{};
+
+final taskSearchRevision = ValueNotifier<int>(0);
+final calendarCountRevision = ValueNotifier<int>(0);
+
+Map<String, List<Task>> cachedWorkspaceTasksMap() {
+  final existing = pageCache['tasks-index'];
+  if (existing is Map<String, List<Task>>) return existing;
+  final created = <String, List<Task>>{};
+  pageCache['tasks-index'] = created;
+  return created;
+}
+
+void cacheWorkspaceTasks(String workspaceId, List<Task> tasks) {
+  cachedWorkspaceTasksMap()[workspaceId] = List<Task>.unmodifiable(tasks);
+  taskSearchRevision.value = taskSearchRevision.value + 1;
+}
+
+void upsertCachedTask(Task task) {
+  final map = cachedWorkspaceTasksMap();
+  final current = map[task.workspaceId] ?? const <Task>[];
+  map[task.workspaceId] = List<Task>.unmodifiable([
+    ...current.where((t) => t.id != task.id),
+    task,
+  ]);
+  taskSearchRevision.value = taskSearchRevision.value + 1;
+}
+
+void removeCachedTask(String workspaceId, String taskId) {
+  final map = cachedWorkspaceTasksMap();
+  final current = map[workspaceId];
+  if (current == null) return;
+  map[workspaceId] = List<Task>.unmodifiable(
+    current.where((t) => t.id != taskId),
+  );
+  taskSearchRevision.value = taskSearchRevision.value + 1;
+}
+
+Map<String, int> _calendarCountsMap() {
+  final existing = pageCache['cal-counts'];
+  if (existing is Map<String, int>) return existing;
+  final created = <String, int>{};
+  pageCache['cal-counts'] = created;
+  return created;
+}
+
+void setActualScheduleCount(String key, int count) {
+  final map = _calendarCountsMap();
+  if (map[key] == count) return;
+  map[key] = count;
+  calendarCountRevision.value = calendarCountRevision.value + 1;
+}
+
+int? actualScheduleCount(String key) => _calendarCountsMap()[key];
 
 /// Menghapus snapshot halaman yang dipengaruhi perubahan pada workspace [workspaceId].
 void invalidateWorkspaceCache(

@@ -112,6 +112,7 @@ class ChatServerAttachment {
         : (kind == 'audio' ? 'voice-note.webm' : 'attachment');
 
     final rawMime = ((j['attachment_mime'] as String?) ??
+            (j['attachment_mime_type'] as String?) ??
             (j['mime_type'] as String?) ??
             (attMap?['mime_type'] as String?) ??
             (vnMap?['mime_type'] as String?) ??

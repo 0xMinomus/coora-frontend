@@ -20,6 +20,28 @@ enum ChatAttachmentKind {
   };
 }
 
+String normalizeChatImageMime(String rawMime, String fileName) {
+  final mime = rawMime.trim().toLowerCase().split(';').first.trim();
+  if (mime == 'image/jpg' || mime == 'image/pjpeg' || mime == 'image/jfif') {
+    return 'image/jpeg';
+  }
+  if (mime.isNotEmpty && mime != 'application/octet-stream') {
+    return mime;
+  }
+  final cleanName = fileName.trim();
+  final dot = cleanName.lastIndexOf('.');
+  final ext = (dot >= 0 && dot + 1 < cleanName.length)
+      ? cleanName.substring(dot + 1).toLowerCase()
+      : '';
+  return switch (ext) {
+    'jpg' || 'jpeg' || 'jfif' => 'image/jpeg',
+    'png' => 'image/png',
+    'gif' => 'image/gif',
+    'webp' => 'image/webp',
+    _ => mime.isNotEmpty ? mime : 'application/octet-stream',
+  };
+}
+
 class ChatAttachment {
   const ChatAttachment({
     required this.kind,
@@ -49,10 +71,19 @@ class ChatAttachment {
     ChatServerAttachment s, {
     required String workspaceId,
   }) {
+    final normalizedMime = normalizeChatImageMime(s.mimeType, s.fileName);
+    final isImageMime = normalizedMime == 'image/jpeg' ||
+        normalizedMime == 'image/png' ||
+        normalizedMime == 'image/gif' ||
+        normalizedMime == 'image/webp' ||
+        (normalizedMime.startsWith('image/') &&
+            !normalizedMime.contains('svg'));
     final kind = switch (s.kind) {
       'image' => ChatAttachmentKind.image,
       'audio' => ChatAttachmentKind.audio,
-      _ => ChatAttachmentKind.file,
+      _ => (!s.isVoiceNote && isImageMime)
+          ? ChatAttachmentKind.image
+          : ChatAttachmentKind.file,
     };
     final fallbackUrl = s.isVoiceNote
         ? '/api/v1/workspaces/$workspaceId/voice-notes/${s.id}'
@@ -60,7 +91,7 @@ class ChatAttachment {
     return ChatAttachment(
       kind: kind,
       name: s.fileName,
-      mimeType: s.mimeType,
+      mimeType: kind == ChatAttachmentKind.image ? normalizedMime : s.mimeType,
       sizeBytes: s.sizeBytes,
       durationSeconds: s.durationSeconds,
       remoteUrl: s.fileUrl.isNotEmpty ? s.fileUrl : (s.id.isNotEmpty ? fallbackUrl : ''),

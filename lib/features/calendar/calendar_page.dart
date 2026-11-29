@@ -170,8 +170,9 @@ class _WeekState extends State<_Week> {
             .catchError((_) => const <Availability>[]),
       ]);
       if (!mounted) return;
+      final items = r[0] as List<Schedule>;
       setState(() {
-        _items = r[0] as List<Schedule>;
+        _items = items;
         _tasks = (r[1] as List<Task>)
             .where((t) => t.dueAt != null && t.status != TaskStatus.completed)
             .toList();
@@ -179,6 +180,7 @@ class _WeekState extends State<_Week> {
         _loading = false;
         _error = null;
       });
+      _publishScheduleCount();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -231,10 +233,19 @@ class _WeekState extends State<_Week> {
     }
   }
 
+  void _publishScheduleCount() {
+    final now = DateTime.now();
+    setActualScheduleCount(
+      widget.w.id,
+      _items.where((s) => s.endsAt.isAfter(now)).length,
+    );
+  }
+
   void _replace(Schedule next) {
     setState(() {
       _items = [for (final x in _items) x.id == next.id ? next : x];
     });
+    _publishScheduleCount();
   }
 
   void _replaceMany(List<Schedule> next) {
@@ -242,6 +253,7 @@ class _WeekState extends State<_Week> {
     setState(() {
       _items = [for (final x in _items) byId[x.id] ?? x];
     });
+    _publishScheduleCount();
   }
 
   Future<void> _rescheduleBatch(
@@ -666,7 +678,6 @@ class _WeekState extends State<_Week> {
               members: widget.members,
               currentUserId: AppScope.of(context).session.user?.id ?? '',
               shrinkWrap: !bounded,
-              onAdd: _openAvailability,
               onScheduleSlot: (start, end) => _open(at: start, endAt: end),
               onDeleteSlot: _deleteAvailability,
             ),
@@ -2807,6 +2818,7 @@ Future<bool?> showScheduleDialog(
   title: schedule == null
       ? tr('Jadwal baru', 'New schedule')
       : tr('Edit jadwal', 'Edit schedule'),
+  scrollable: false,
   builder: (_) => _ScheduleForm(
     workspaceId: workspaceId,
     schedule: schedule,
@@ -2836,7 +2848,6 @@ class _AvailabilityView extends StatelessWidget {
     required this.members,
     required this.currentUserId,
     required this.shrinkWrap,
-    required this.onAdd,
     required this.onScheduleSlot,
     required this.onDeleteSlot,
   });
@@ -2845,7 +2856,6 @@ class _AvailabilityView extends StatelessWidget {
   final List<Member> members;
   final String currentUserId;
   final bool shrinkWrap;
-  final VoidCallback onAdd;
   final void Function(DateTime start, DateTime end) onScheduleSlot;
   final Future<void> Function(Availability slot) onDeleteSlot;
 
@@ -2889,52 +2899,25 @@ class _AvailabilityView extends StatelessWidget {
           borderRadius: BorderRadius.circular(S.rMd),
           border: Border.all(color: C.border),
         ),
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final info = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tr(
-                    'Cari waktu rapat sepakat bersama tim',
-                    'Find agreed meeting times with your team',
-                  ),
-                  style: T.bodyStrong,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  tr(
-                    'Isi rentang jam luangmu; Coora menghitung irisan waktu terbaik yang bebas bentrok.',
-                    'Submit your free hours; Coora finds overlapping windows with minimal conflicts.',
-                  ),
-                  style: T.small.copyWith(color: C.textSecondary),
-                ),
-              ],
-            );
-            final addBtn = Btn(
-              tr('Tambah slot', 'Add slot'),
-              kind: BtnKind.primary,
-              icon: Icons.add,
-              onPressed: onAdd,
-            );
-            if (box.maxWidth < 520) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  info,
-                  const SizedBox(height: S.s3),
-                  Align(alignment: Alignment.centerLeft, child: addBtn),
-                ],
-              );
-            }
-            return Row(
-              children: [
-                Expanded(child: info),
-                const SizedBox(width: S.s3),
-                addBtn,
-              ],
-            );
-          },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              tr(
+                'Cari waktu rapat sepakat bersama tim',
+                'Find agreed meeting times with your team',
+              ),
+              style: T.bodyStrong,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              tr(
+                'Isi rentang jam luangmu; Coora menghitung irisan waktu terbaik yang bebas bentrok.',
+                'Submit your free hours; Coora finds overlapping windows with minimal conflicts.',
+              ),
+              style: T.small.copyWith(color: C.textSecondary),
+            ),
+          ],
         ),
       ),
       const SizedBox(height: S.s4),
@@ -2945,12 +2928,6 @@ class _AvailabilityView extends StatelessWidget {
           body: tr(
             'Tambahkan waktu luangmu agar anggota lain tahu kapan paling cocok untuk rapat kelompok.',
             'Add your free time slots so teammates know the best window to meet.',
-          ),
-          action: Btn(
-            tr('Tambah slot pertama', 'Add first slot'),
-            kind: BtnKind.primary,
-            icon: Icons.add,
-            onPressed: onAdd,
           ),
         )
       else ...[
@@ -3577,8 +3554,16 @@ class _ScheduleFormState extends State<_ScheduleForm> {
   Widget build(BuildContext context) => Form(
     key: _form,
     child: Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(S.s5, S.s3, S.s5, S.s3),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
         FieldLabel(tr('Judul', 'Title')),
         TextFormField(
           controller: _title,
@@ -3591,7 +3576,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
               ? tr('Judul wajib diisi.', 'Title is required.')
               : null,
         ),
-        const SizedBox(height: S.s4),
+        const SizedBox(height: S.s3),
         FieldLabel(tr('Tanggal', 'Date')),
         Btn(
           longDate(_date),
@@ -3599,7 +3584,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
           expand: true,
           onPressed: _pickDate,
         ),
-        const SizedBox(height: S.s4),
+        const SizedBox(height: S.s3),
         Row(
           children: [
             Expanded(
@@ -3631,7 +3616,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
             ),
           ],
         ),
-        const SizedBox(height: S.s4),
+        const SizedBox(height: S.s3),
         if (widget.availabilities.isNotEmpty) ...[
           Builder(
             builder: (_) {
@@ -3648,7 +3633,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
               }
               final hasConflict = c.unavailable > 0;
               return Container(
-                margin: const EdgeInsets.only(bottom: S.s4),
+                margin: const EdgeInsets.only(bottom: S.s3),
                 padding: const EdgeInsets.all(S.s3),
                 decoration: BoxDecoration(
                   color: hasConflict ? C.warningBg : C.successBg,
@@ -3729,10 +3714,11 @@ class _ScheduleFormState extends State<_ScheduleForm> {
             ),
           ),
         ],
-        const SizedBox(height: S.s4),
+        const SizedBox(height: S.s3),
         FieldLabel(tr('Warna', 'Color')),
         Wrap(
           spacing: S.s2,
+          runSpacing: S.s2,
           children: [
             for (final p in ScheduleColors.list)
               ChoiceChip(
@@ -3754,25 +3740,44 @@ class _ScheduleFormState extends State<_ScheduleForm> {
               ),
           ],
         ),
-        if (_error != null) ...[
-          const SizedBox(height: S.s3),
-          Text(_error!, style: T.small.copyWith(color: C.danger)),
-        ],
-        const SizedBox(height: S.s5),
-        Row(
-          children: [
-            if (widget.schedule != null)
-              Btn(tr('Hapus', 'Delete'), kind: BtnKind.danger, onPressed: _delete),
-            const Spacer(),
-            Btn(
-              widget.schedule == null
-                  ? tr('Simpan jadwal', 'Save schedule')
-                  : tr('Simpan perubahan', 'Save changes'),
-              kind: BtnKind.primary,
-              busy: _busy,
-              onPressed: _submit,
+              ],
             ),
-          ],
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.fromLTRB(S.s5, S.s3, S.s5, S.s5),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: C.border)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_error != null) ...[
+                Text(_error!, style: T.small.copyWith(color: C.danger)),
+                const SizedBox(height: S.s3),
+              ],
+              Row(
+                children: [
+                  if (widget.schedule != null)
+                    Btn(
+                      tr('Hapus', 'Delete'),
+                      kind: BtnKind.danger,
+                      onPressed: _delete,
+                    ),
+                  const Spacer(),
+                  Btn(
+                    widget.schedule == null
+                        ? tr('Simpan jadwal', 'Save schedule')
+                        : tr('Simpan perubahan', 'Save changes'),
+                    kind: BtnKind.primary,
+                    busy: _busy,
+                    onPressed: _submit,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ],
     ),
@@ -3814,12 +3819,19 @@ class _MyCalendarPageState extends State<MyCalendarPage> {
           }),
         );
         final now = DateTime.now();
+        for (var i = 0; i < home.workspaces.length; i++) {
+          setActualScheduleCount(
+            home.workspaces[i].id,
+            lists[i].where((e) => e.$1.endsAt.isAfter(now)).length,
+          );
+        }
         final sorted =
             lists
                 .expand((e) => e)
                 .where((e) => e.$1.endsAt.isAfter(now))
                 .toList()
               ..sort((a, b) => a.$1.startsAt.compareTo(b.$1.startsAt));
+        setActualScheduleCount('__all__', sorted.length);
         return (workspaces: home.workspaces, items: sorted);
       },
       builder: (context, data, reload) {

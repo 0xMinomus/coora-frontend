@@ -1857,60 +1857,95 @@ class CooraLogo extends StatelessWidget {
   }
 }
 
+final modalOverlayCount = ValueNotifier<int>(0);
+
+void pushModalOverlay() {
+  modalOverlayCount.value = modalOverlayCount.value + 1;
+}
+
+void popModalOverlay() {
+  if (modalOverlayCount.value > 0) {
+    modalOverlayCount.value = modalOverlayCount.value - 1;
+  }
+}
+
 /// Dialog dengan judul, isi, dan tombol tutup; Esc menutup bawaan showDialog.
 Future<R?> showCooraDialog<R>(
   BuildContext context, {
   required String title,
   required Widget Function(BuildContext) builder,
   double width = 480,
-}) => showGeneralDialog<R>(
-  context: context,
-  barrierDismissible: true,
-  barrierLabel: tr('Tutup dialog', 'Close dialog'),
-  barrierColor: C.inverse.withValues(alpha: .4),
-  transitionDuration: MediaQuery.disableAnimationsOf(context)
-      ? Duration.zero
-      : const Duration(milliseconds: 180),
-  transitionBuilder: (ctx, a, _, child) {
-    final curved = CurvedAnimation(parent: a, curve: kEaseOut);
-    return FadeTransition(
-      opacity: curved,
-      child: ScaleTransition(
-        scale: Tween<double>(begin: .97, end: 1).animate(curved),
-        child: child,
-      ),
-    );
-  },
-  pageBuilder: (ctx, _, _) => Dialog(
-    insetPadding: const EdgeInsets.all(S.s4),
-    child: ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: width),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(S.s5),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+  bool scrollable = true,
+}) {
+  pushModalOverlay();
+  return showGeneralDialog<R>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: tr('Tutup dialog', 'Close dialog'),
+    barrierColor: C.inverse.withValues(alpha: .4),
+    transitionDuration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180),
+    transitionBuilder: (ctx, a, _, child) {
+      final curved = CurvedAnimation(parent: a, curve: kEaseOut);
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: .97, end: 1).animate(curved),
+          child: child,
+        ),
+      );
+    },
+    pageBuilder: (ctx, _, _) {
+      final maxHeight = MediaQuery.sizeOf(ctx).height * 0.88;
+      return SafeArea(
+        child: Dialog(
+          insetPadding: const EdgeInsets.all(S.s4),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: width,
+              maxHeight: maxHeight,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(title, style: T.heading),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(S.s5, S.s5, S.s5, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(title, style: T.heading),
+                        ),
+                      ),
+                      IconBtn(
+                        Icons.close,
+                        label: tr('Tutup', 'Close'),
+                        onTap: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
                   ),
                 ),
-                IconBtn(
-                  Icons.close,
-                  label: tr('Tutup', 'Close'),
-                  onTap: () => Navigator.of(ctx).pop(),
+                Flexible(
+                  child: scrollable
+                      ? SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(
+                            S.s5,
+                            S.s3,
+                            S.s5,
+                            S.s5,
+                          ),
+                          child: builder(ctx),
+                        )
+                      : builder(ctx),
                 ),
               ],
             ),
-            const SizedBox(height: S.s3),
-            builder(ctx),
-          ],
+          ),
         ),
-      ),
-    ),
-  ),
-);
+      );
+    },
+  ).whenComplete(popModalOverlay);
+}

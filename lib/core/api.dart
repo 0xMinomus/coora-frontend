@@ -488,8 +488,16 @@ class HttpApi implements CooraApi {
     String? replyToId,
     String channel = 'general',
   }) async {
+    final lowerMime = mimeType.trim().toLowerCase();
+    final normalizedMime =
+        (lowerMime == 'image/jpg' ||
+            lowerMime == 'image/pjpeg' ||
+            lowerMime == 'image/jfif')
+        ? 'image/jpeg'
+        : lowerMime;
     final fields = <String, String>{
       'channel': channel,
+      if (normalizedMime.isNotEmpty) 'mime_type': normalizedMime,
       if (caption.trim().isNotEmpty) 'content': caption.trim(),
       if (replyToId != null && replyToId.isNotEmpty) 'reply_to_id': replyToId,
     };

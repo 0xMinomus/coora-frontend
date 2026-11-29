@@ -618,7 +618,7 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
                         label: tr('Buka di Google', 'Open in Google'),
                         onTap: () => openExternalTab(f.webViewUrl),
                       ),
-                    PopupMenuButton<String>(
+                      PopupMenuButton<String>(
                       tooltip: tr('Opsi file', 'File options'),
                       padding: EdgeInsets.zero,
                       color: C.surface,
@@ -628,7 +628,10 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
                         side: BorderSide(color: C.border),
                       ),
                       icon: Icon(Icons.more_horiz, size: 18, color: C.icon),
+                      onOpened: pushModalOverlay,
+                      onCanceled: popModalOverlay,
                       onSelected: (v) {
+                        popModalOverlay();
                         switch (v) {
                           case 'rename':
                             _rename(f);
@@ -985,7 +988,22 @@ class _EmbedState extends State<_Embed> {
   @override
   void initState() {
     super.initState();
+    modalOverlayCount.addListener(_syncFramePointerEvents);
     _startBootTimer();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncFramePointerEvents();
+  }
+
+  void _syncFramePointerEvents() {
+    final frame = _frame;
+    if (frame == null || !mounted) return;
+    final routeHidden = ModalRoute.of(context)?.isCurrent == false;
+    final blocked = modalOverlayCount.value > 0 || routeHidden;
+    frame.style.pointerEvents = blocked ? 'none' : 'auto';
   }
 
   @override
@@ -1004,6 +1022,7 @@ class _EmbedState extends State<_Embed> {
 
   @override
   void dispose() {
+    modalOverlayCount.removeListener(_syncFramePointerEvents);
     _bootTimer?.cancel();
     _loadSub?.cancel();
     super.dispose();
@@ -1131,129 +1150,121 @@ class _EmbedState extends State<_Embed> {
     }
     return ColoredBox(
       color: Colors.white,
-      child: Stack(
-        fit: StackFit.expand,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          HtmlElementView.fromTagName(
-            tagName: 'iframe',
-            onElementCreated: (e) {
-              final f = e as web.HTMLIFrameElement;
-              _frame = f;
-              _loadSub?.cancel();
-              _loadSub = f.onLoad.listen((_) {
-                _bootTimer?.cancel();
-                if (mounted && (!_loaded || _timedOut)) {
-                  setState(() {
-                    _loaded = true;
-                    _timedOut = false;
-                  });
-                }
-              });
-              f.src = url;
-              f.title = tr('Editor file Google', 'Google file editor');
-              f.style
-                ..border = '0'
-                ..width = '100%'
-                ..height = '100%'
-                ..backgroundColor = '#ffffff'
-                ..colorScheme = 'light';
-              f.setAttribute('allow', 'clipboard-read; clipboard-write');
-            },
-          ),
-          if (!_loaded && !_timedOut)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    LinearProgressIndicator(
-                      minHeight: 2,
-                      color: C.primary,
-                      backgroundColor: C.subtle,
-                    ),
-                    const SizedBox(height: S.s2),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: S.s3,
-                        vertical: S.s1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: C.surface.withValues(alpha: .94),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: C.border),
-                      ),
-                      child: Text(
-                        tr('Memuat dokumen…', 'Loading document…'),
-                        style: T.small.copyWith(color: C.textSecondary),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           if (!_loaded && _timedOut)
-            Positioned(
-              top: S.s3,
-              left: S.s3,
-              right: S.s3,
-              child: Center(
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 640),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: S.s3,
-                    vertical: S.s2,
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: S.s4,
+                vertical: S.s2,
+              ),
+              decoration: BoxDecoration(
+                color: C.subtle,
+                border: Border(bottom: BorderSide(color: C.border)),
+              ),
+              child: Wrap(
+                spacing: S.s2,
+                runSpacing: S.s2,
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    size: 16,
+                    color: C.textSecondary,
                   ),
-                  decoration: BoxDecoration(
-                    color: C.surface,
-                    borderRadius: BorderRadius.circular(S.rMd),
-                    border: Border.all(color: C.border),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: .08),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
+                  Text(
+                    tr(
+                      'Dokumen belum tampil di frame?',
+                      'Document not showing in frame?',
+                    ),
+                    style: T.smallStrong,
                   ),
-                  child: Wrap(
-                    spacing: S.s2,
-                    runSpacing: S.s2,
-                    alignment: WrapAlignment.center,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.info_outline,
-                        size: 16,
-                        color: C.textSecondary,
-                      ),
-                      Text(
-                        tr(
-                          'Dokumen belum tampil di frame?',
-                          'Document not showing in frame?',
-                        ),
-                        style: T.smallStrong,
-                      ),
-                      if (widget.onTryPreview != null)
-                        Btn(
-                          tr('Coba mode Baca saja', 'Try Read-only mode'),
-                          kind: BtnKind.secondary,
-                          onPressed: widget.onTryPreview,
-                        ),
-                      if (file.webViewUrl.isNotEmpty)
-                        Btn(
-                          tr('Buka di Google', 'Open in Google'),
-                          kind: BtnKind.primary,
-                          icon: Icons.open_in_new,
-                          onPressed: () => openExternalTab(file.webViewUrl),
-                        ),
-                    ],
-                  ),
-                ),
+                  if (widget.onTryPreview != null)
+                    Btn(
+                      tr('Coba mode Baca saja', 'Try Read-only mode'),
+                      kind: BtnKind.secondary,
+                      onPressed: widget.onTryPreview,
+                    ),
+                  if (file.webViewUrl.isNotEmpty)
+                    Btn(
+                      tr('Buka di Google', 'Open in Google'),
+                      kind: BtnKind.primary,
+                      icon: Icons.open_in_new,
+                      onPressed: () => openExternalTab(file.webViewUrl),
+                    ),
+                ],
               ),
             ),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                HtmlElementView.fromTagName(
+                  tagName: 'iframe',
+                  onElementCreated: (e) {
+                    final f = e as web.HTMLIFrameElement;
+                    _frame = f;
+                    _loadSub?.cancel();
+                    _loadSub = f.onLoad.listen((_) {
+                      _bootTimer?.cancel();
+                      if (mounted && (!_loaded || _timedOut)) {
+                        setState(() {
+                          _loaded = true;
+                          _timedOut = false;
+                        });
+                      }
+                    });
+                    f.src = url;
+                    f.title = tr('Editor file Google', 'Google file editor');
+                    f.style
+                      ..border = '0'
+                      ..width = '100%'
+                      ..height = '100%'
+                      ..backgroundColor = '#ffffff'
+                      ..colorScheme = 'light';
+                    f.setAttribute('allow', 'clipboard-read; clipboard-write');
+                    _syncFramePointerEvents();
+                  },
+                ),
+                if (!_loaded && !_timedOut)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          LinearProgressIndicator(
+                            minHeight: 2,
+                            color: C.primary,
+                            backgroundColor: C.subtle,
+                          ),
+                          const SizedBox(height: S.s2),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: S.s3,
+                              vertical: S.s1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: C.surface.withValues(alpha: .94),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: C.border),
+                            ),
+                            child: Text(
+                              tr('Memuat dokumen…', 'Loading document…'),
+                              style: T.small.copyWith(color: C.textSecondary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -1383,117 +1394,124 @@ class _CreateFileState extends State<_CreateFile> {
   Widget build(BuildContext context) {
     final hasCustomUrl = _customUrl.text.trim().isNotEmpty;
     final needsGoogle = !(_isExtraType && hasCustomUrl) && !widget.googleConnected;
-    return Form(
-      key: _form,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FieldLabel(tr('Jenis layanan Google Workspace', 'Google Workspace type')),
-          DropdownButtonFormField<String>(
-            initialValue: _type,
-            style: T.body,
-            dropdownColor: C.surface,
-            borderRadius: BorderRadius.circular(S.rMd),
-            elevation: 2,
-            menuMaxHeight: 340,
-            icon: Icon(Icons.expand_more, size: 20, color: C.icon),
-            items: [
-              _typeOption('doc', 'Google Docs'),
-              _typeOption('sheet', 'Google Sheets'),
-              _typeOption('slide', 'Google Slides'),
-              if (kShowFormsAndNotes) ...[
-                _typeOption('form', 'Google Forms'),
-                _typeOption('note', 'Google Notes'),
-              ],
-            ],
-            onChanged: (v) => setState(() {
-              _type = v ?? 'doc';
-              _error = null;
-            }),
-          ),
-          const SizedBox(height: S.s4),
-          FieldLabel(tr('Nama file', 'File name')),
-          TextFormField(
-            controller: _title,
-            autofocus: allowAutofocus,
-            style: T.body,
-            decoration: InputDecoration(
-              hintText: _type == 'form'
-                  ? tr('Contoh: Kuesioner pengguna', 'Example: User survey')
-                  : (_type == 'note'
-                        ? tr('Contoh: Catatan brainstorming', 'Example: Brainstorming notes')
-                        : tr('Contoh: Laporan akhir', 'Example: Final report')),
-            ),
-            validator: (v) => (v ?? '').trim().isEmpty
-                ? tr('Nama file wajib diisi.', 'File name is required.')
-                : null,
-          ),
-          if (_isExtraType) ...[
-            const SizedBox(height: S.s4),
-            FieldLabel(
-              _type == 'form'
-                  ? tr('Link Form (opsional)', 'Form link (optional)')
-                  : tr('Link Keep / Catatan (opsional)', 'Keep / Note link (optional)'),
-            ),
-            TextFormField(
-              controller: _customUrl,
+    return PopScope(
+      canPop: !_busy,
+      child: Form(
+        key: _form,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FieldLabel(tr('Jenis layanan Google Workspace', 'Google Workspace type')),
+            DropdownButtonFormField<String>(
+              initialValue: _type,
               style: T.body,
-              onChanged: (_) => setState(() {}),
+              dropdownColor: C.surface,
+              borderRadius: BorderRadius.circular(S.rMd),
+              elevation: 2,
+              menuMaxHeight: 340,
+              icon: Icon(Icons.expand_more, size: 20, color: C.icon),
+              items: [
+                _typeOption('doc', 'Google Docs'),
+                _typeOption('sheet', 'Google Sheets'),
+                _typeOption('slide', 'Google Slides'),
+                if (kShowFormsAndNotes) ...[
+                  _typeOption('form', 'Google Forms'),
+                  _typeOption('note', 'Google Notes'),
+                ],
+              ],
+              onChanged: _busy
+                  ? null
+                  : (v) => setState(() {
+                      _type = v ?? 'doc';
+                      _error = null;
+                    }),
+            ),
+            const SizedBox(height: S.s4),
+            FieldLabel(tr('Nama file', 'File name')),
+            TextFormField(
+              controller: _title,
+              enabled: !_busy,
+              autofocus: allowAutofocus,
+              style: T.body,
               decoration: InputDecoration(
                 hintText: _type == 'form'
-                    ? 'https://docs.google.com/forms/d/...'
-                    : 'https://keep.google.com/...',
+                    ? tr('Contoh: Kuesioner pengguna', 'Example: User survey')
+                    : (_type == 'note'
+                          ? tr('Contoh: Catatan brainstorming', 'Example: Brainstorming notes')
+                          : tr('Contoh: Laporan akhir', 'Example: Final report')),
               ),
+              validator: (v) => (v ?? '').trim().isEmpty
+                  ? tr('Nama file wajib diisi.', 'File name is required.')
+                  : null,
             ),
-            const SizedBox(height: S.s2),
-            Text(
-              _type == 'form'
-                  ? tr(
-                      'Kosongkan link untuk membuat Google Form baru di Drive.',
-                      'Leave link blank to create a new Google Form in Drive.',
-                    )
-                  : tr(
-                      'Kosongkan link untuk membuat catatan Google ringkas di workspace.',
-                      'Leave link blank to create a shared workspace Google Note.',
-                    ),
-              style: T.small,
-            ),
-          ],
-          if (needsGoogle) ...[
-            const SizedBox(height: S.s3),
-            Container(
-              padding: const EdgeInsets.all(S.s3),
-              decoration: BoxDecoration(
-                color: C.warningBg,
-                borderRadius: BorderRadius.circular(S.rSm),
+            if (_isExtraType) ...[
+              const SizedBox(height: S.s4),
+              FieldLabel(
+                _type == 'form'
+                    ? tr('Link Form (opsional)', 'Form link (optional)')
+                    : tr('Link Keep / Catatan (opsional)', 'Keep / Note link (optional)'),
               ),
-              child: Text(
-                tr(
-                  'Akun Google Workspace belum terhubung. Klik tombol di bawah untuk menghubungkan.',
-                  'Google Workspace is not connected yet. Click below to connect.',
+              TextFormField(
+                controller: _customUrl,
+                enabled: !_busy,
+                style: T.body,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: _type == 'form'
+                      ? 'https://docs.google.com/forms/d/...'
+                      : 'https://keep.google.com/...',
                 ),
-                style: T.small.copyWith(color: C.warning),
+              ),
+              const SizedBox(height: S.s2),
+              Text(
+                _type == 'form'
+                    ? tr(
+                        'Kosongkan link untuk membuat Google Form baru di Drive.',
+                        'Leave link blank to create a new Google Form in Drive.',
+                      )
+                    : tr(
+                        'Kosongkan link untuk membuat catatan Google ringkas di workspace.',
+                        'Leave link blank to create a shared workspace Google Note.',
+                      ),
+                style: T.small,
+              ),
+            ],
+            if (needsGoogle) ...[
+              const SizedBox(height: S.s3),
+              Container(
+                padding: const EdgeInsets.all(S.s3),
+                decoration: BoxDecoration(
+                  color: C.warningBg,
+                  borderRadius: BorderRadius.circular(S.rSm),
+                ),
+                child: Text(
+                  tr(
+                    'Akun Google Workspace belum terhubung. Klik tombol di bawah untuk menghubungkan.',
+                    'Google Workspace is not connected yet. Click below to connect.',
+                  ),
+                  style: T.small.copyWith(color: C.warning),
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: S.s3),
+              Text(_error!, style: T.small.copyWith(color: C.danger)),
+            ],
+            const SizedBox(height: S.s5),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Btn(
+                needsGoogle
+                    ? tr('Hubungkan Google Workspace', 'Connect Google Workspace')
+                    : tr('Buat file', 'Create file'),
+                kind: BtnKind.primary,
+                icon: needsGoogle ? null : Icons.add,
+                busy: _busy,
+                onPressed: _submit,
               ),
             ),
           ],
-          if (_error != null) ...[
-            const SizedBox(height: S.s3),
-            Text(_error!, style: T.small.copyWith(color: C.danger)),
-          ],
-          const SizedBox(height: S.s5),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Btn(
-              needsGoogle
-                  ? tr('Hubungkan Google Workspace', 'Connect Google Workspace')
-                  : tr('Buat file', 'Create file'),
-              kind: BtnKind.primary,
-              icon: needsGoogle ? null : Icons.add,
-              busy: _busy,
-              onPressed: _submit,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1584,17 +1602,10 @@ class _LinkFileState extends State<_LinkFile> {
           decoration: const InputDecoration(
             hintText: 'https://docs.google.com/...',
           ),
-          validator: (v) {
-            final raw = (v ?? '').trim();
-            if (raw.isEmpty) return tr('Tempel link file.', 'Paste the file link.');
-            if (!kShowFormsAndNotes && isFormOrKeepUrl(raw)) {
-              return tr(
-                'Google Forms dan Keep belum didukung. Tautkan Docs, Sheets, atau Slides.',
-                'Google Forms and Keep are not supported yet. Link Docs, Sheets, or Slides.',
-              );
-            }
-            return null;
-          },
+          validator: (v) => validateGoogleFileRefInput(
+            v ?? '',
+            allowFormsAndKeep: kShowFormsAndNotes,
+          ),
           onFieldSubmitted: (_) => _submit(),
         ),
         if (_needsTypePicker) ...[

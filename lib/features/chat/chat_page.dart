@@ -457,7 +457,7 @@ class _ChatState extends State<_Chat> {
           _pendingAttachment = ChatAttachment(
             kind: ChatAttachmentKind.image,
             name: picked.name,
-            mimeType: picked.mimeType,
+            mimeType: normalizeChatImageMime(picked.mimeType, picked.name),
             sizeBytes: picked.sizeBytes,
             dataUrl: picked.dataUrl,
             bytes: picked.bytes,
@@ -938,7 +938,9 @@ class _ChatState extends State<_Chat> {
                   widget.w.id,
                   bytes: bytes,
                   fileName: att.name,
-                  mimeType: att.mimeType,
+                  mimeType: att.kind == ChatAttachmentKind.image
+                      ? normalizeChatImageMime(att.mimeType, att.name)
+                      : att.mimeType,
                   caption: caption,
                   replyToId: replyId,
                 );
@@ -975,7 +977,9 @@ class _ChatState extends State<_Chat> {
           if (remoteUrl.isNotEmpty) {
             _mediaCache[remoteUrl] = Future.value((
               bytes: bytes,
-              mimeType: att.mimeType,
+              mimeType: att.kind == ChatAttachmentKind.image
+                  ? normalizeChatImageMime(att.mimeType, att.name)
+                  : att.mimeType,
             ));
             _rememberSessionFileSize(remoteUrl, bytes.length);
             if (att.waveformPeaks != null && att.waveformPeaks!.isNotEmpty) {
@@ -2972,6 +2976,20 @@ class _PendingAttachmentBanner extends StatelessWidget {
                     cacheWidth: cachePx,
                     cacheHeight: cachePx,
                     fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: C.accentSubtle,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        _iconForFileName(att.name),
+                        size: 20,
+                        color: C.primary,
+                      ),
+                    ),
                   );
                 },
               ),
@@ -3423,6 +3441,11 @@ class _AttachmentView extends StatelessWidget {
                     localBytes,
                     fit: BoxFit.cover,
                     gaplessPlayback: true,
+                    errorBuilder: (_, _, _) => _FileAttachmentCard(
+                      attachment: attachment,
+                      loadMedia: loadMedia,
+                      mine: mine,
+                    ),
                   ),
                 ),
               ),
@@ -3694,6 +3717,11 @@ class _RemoteImageTileState extends State<_RemoteImageTile> {
                 bytes,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
+                errorBuilder: (_, _, _) => _FileAttachmentCard(
+                  attachment: widget.attachment,
+                  loadMedia: widget.loadMedia,
+                  mine: widget.mine,
+                ),
               ),
             ),
           ),
@@ -3967,6 +3995,22 @@ class _ImageLightboxState extends State<_ImageLightbox> {
                         widget.bytes,
                         fit: BoxFit.contain,
                         gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.broken_image_outlined,
+                              size: 48,
+                              color: Colors.white70,
+                            ),
+                            const SizedBox(height: S.s2),
+                            Text(
+                              widget.fileName,
+                              style: T.body.copyWith(color: Colors.white),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
