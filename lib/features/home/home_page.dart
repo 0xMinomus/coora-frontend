@@ -27,37 +27,47 @@ class HomePage extends StatelessWidget {
           final d = scope.home.data;
           if (d == null) return const SkeletonPage();
           final name = scope.session.user?.displayName.split(' ').first ?? '';
-          return SingleChildScrollView(
-            padding: pagePadding(context),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Reveal(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(tr('Halo, $name', 'Hi, $name'), style: T.title),
-                      ),
-                      const SizedBox(height: S.s2),
-                      Text(
-                        _summary(d),
-                        style: T.body.copyWith(
-                          color: C.textSecondary,
-                          fontSize: 16,
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: pagePadding(context),
+                sliver: SliverList.list(
+                  children: [
+                    RepaintBoundary(
+                      child: Reveal(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Semantics(
+                              header: true,
+                              child: Text(
+                                tr('Halo, $name', 'Hi, $name'),
+                                style: T.title,
+                              ),
+                            ),
+                            const SizedBox(height: S.s2),
+                            Text(
+                              _summary(d),
+                              style: T.body.copyWith(
+                                color: C.textSecondary,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: S.s5),
+                    RepaintBoundary(
+                      child: Reveal(
+                        order: 2,
+                        child: d.hasWorkspace ? _Running(d: d) : _Fresh(d: d),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: S.s5),
-                Reveal(
-                  order: 2,
-                  child: d.hasWorkspace ? _Running(d: d) : _Fresh(d: d),
-                ),
-              ],
-            ),
+              ),
+            ],
           );
         },
       ),

@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
@@ -6,6 +9,77 @@ import '../../app/theme.dart';
 /// Target scroll bersama untuk [SmoothWheelScroll] di beberapa sliver anak.
 class SmoothWheelState {
   double? target;
+  Ticker? _ticker;
+  Duration? _lastElapsed;
+  ScrollController? _controller;
+
+  void cancel() {
+    _ticker?.stop();
+    target = null;
+    _lastElapsed = null;
+    _controller = null;
+  }
+
+  void dispose() {
+    cancel();
+    _ticker?.dispose();
+    _ticker = null;
+  }
+
+  void scrollBy(
+    ScrollController c,
+    double delta, {
+    required bool disableAnimations,
+  }) {
+    if (!c.hasClients) return;
+    final pos = c.position;
+    final from = target ?? pos.pixels;
+    final next = (from + delta).clamp(
+      pos.minScrollExtent,
+      pos.maxScrollExtent,
+    );
+    if (next == pos.pixels && target == null) return;
+    if (disableAnimations) {
+      cancel();
+      c.jumpTo(next);
+      return;
+    }
+    target = next;
+    _controller = c;
+    final ticker = _ticker ??= Ticker(_onTick);
+    if (!ticker.isActive) {
+      _lastElapsed = null;
+      ticker.start();
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    final c = _controller;
+    final t = target;
+    if (c == null || !c.hasClients || t == null) {
+      cancel();
+      return;
+    }
+    final dt = _lastElapsed == null
+        ? (1 / 60)
+        : ((elapsed - _lastElapsed!).inMicroseconds / 1e6).clamp(0.001, 0.05);
+    _lastElapsed = elapsed;
+    final pos = c.position;
+    final clampedTarget = t.clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    final diff = clampedTarget - pos.pixels;
+    if (diff.abs() < 0.5) {
+      c.jumpTo(clampedTarget);
+      cancel();
+      return;
+    }
+    final factor = 1 - math.exp(-11.0 * dt);
+    c.jumpTo(
+      (pos.pixels + diff * factor).clamp(
+        pos.minScrollExtent,
+        pos.maxScrollExtent,
+      ),
+    );
+  }
 }
 
 /// Scroll roda mouse yang halus untuk Flutter web.
@@ -13,8 +87,9 @@ class SmoothWheelState {
 /// Bawaan Flutter melompat langsung sejauh satu tik roda, sehingga halaman
 /// panjang terasa kaku. Widget ini harus berada DI DALAM scroll view
 /// (sebagai anaknya) supaya mendaftar ke [PointerSignalResolver] lebih dulu
-/// daripada Scrollable; tik roda lalu dianimasikan ke target yang
-/// terakumulasi. Drag, sentuh, dan trackpad tetap memakai fisika bawaan.
+/// daripada Scrollable; tik roda lalu diinterpolasikan secara mulus lewat satu
+/// [Ticker] ke target yang terakumulasi. Drag, sentuh, dan trackpad tetap
+/// memakai fisika bawaan.
 class SmoothWheelScroll extends StatefulWidget {
   const SmoothWheelScroll({
     super.key,
@@ -34,38 +109,31 @@ class _SmoothWheelScrollState extends State<SmoothWheelScroll> {
   final _fallbackState = SmoothWheelState();
   SmoothWheelState get _state => widget.state ?? _fallbackState;
 
+  @override
+  void dispose() {
+    _fallbackState.dispose();
+    super.dispose();
+  }
+
   void _onSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent ||
         event.kind == PointerDeviceKind.trackpad) {
       return;
     }
+    final dy = event.scrollDelta.dy;
+    // Touchpad dan smooth-wheel di Chrome sering mengirim event mouse dengan
+    // delta kecil/pecahan; biarkan Scrollable menanganinya 1:1 tanpa delay.
+    if (dy == 0 || dy.abs() < 40 || (dy - dy.roundToDouble()).abs() > 0.01) {
+      _state.cancel();
+      return;
+    }
     GestureBinding.instance.pointerSignalResolver.register(event, (e) {
       final scroll = e as PointerScrollEvent;
-      final c = widget.controller;
-      if (!c.hasClients) return;
-      final pos = c.position;
-      final from = _state.target ?? pos.pixels;
-      final next = (from + scroll.scrollDelta.dy).clamp(
-        pos.minScrollExtent,
-        pos.maxScrollExtent,
+      _state.scrollBy(
+        widget.controller,
+        scroll.scrollDelta.dy,
+        disableAnimations: MediaQuery.disableAnimationsOf(context),
       );
-      if (next == pos.pixels && _state.target == null) return;
-      _state.target = next;
-      if (MediaQuery.disableAnimationsOf(context)) {
-        c.jumpTo(next);
-        _state.target = null;
-        return;
-      }
-      c
-          .animateTo(
-            next,
-            duration: const Duration(milliseconds: 520),
-            curve: Curves.easeOutCubic,
-          )
-          .whenComplete(() {
-            // Hanya kosongkan target bila animasi ini yang terakhir.
-            if (_state.target == next) _state.target = null;
-          });
     });
   }
 
@@ -73,7 +141,7 @@ class _SmoothWheelScrollState extends State<SmoothWheelScroll> {
   Widget build(BuildContext context) => Listener(
     onPointerSignal: _onSignal,
     // Drag atau sentuhan membatalkan target roda yang tersisa.
-    onPointerDown: (_) => _state.target = null,
+    onPointerDown: (_) => _state.cancel(),
     child: widget.child,
   );
 }

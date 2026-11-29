@@ -543,81 +543,88 @@ class _NotificationsPageState extends State<NotificationsPage> {
         .where((m) => !serverMentionKeys.contains('${m.workspaceId}|${m.body}'))
         .length;
     final totalUnread = p.unread + extraUnreadMentions;
-    return SingleChildScrollView(
-      padding: pagePadding(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final children = <Widget>[
+      Semantics(
+        header: true,
+        child: Text(tr('Notifikasi', 'Notifications'), style: T.title),
+      ),
+      const SizedBox(height: S.s2),
+      Row(
         children: [
-          Semantics(
-            header: true,
-            child: Text(tr('Notifikasi', 'Notifications'), style: T.title),
-          ),
-          const SizedBox(height: S.s2),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  totalUnread == 0
-                      ? tr('Semua sudah dibaca.', 'All caught up.')
-                      : tr(
-                          '$totalUnread belum dibaca dari semua workspace.',
-                          '$totalUnread unread across all workspaces.',
-                        ),
-                  style: T.body.copyWith(color: C.textSecondary, fontSize: 16),
-                ),
-              ),
-              if (totalUnread > 0)
-                // TextLink punya padding 6 px untuk area hover; digeser agar
-                // teksnya rata dengan tepi kanan kartu di bawahnya.
-                Transform.translate(
-                  offset: const Offset(6, 0),
-                  child: TextLink(
-                    tr('Tandai semua dibaca', 'Mark all as read'),
-                    onTap: _readAll,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: S.s4),
-          ?_buildPushBanner(context),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: SegmentedTabs(
-              labels: [
-                tr('Semua', 'All'),
-                tr('Belum dibaca', 'Unread'),
-              ],
-              counts: [null, totalUnread],
-              selected: _unreadOnly ? 1 : 0,
-              onSelect: (i) {
-                setState(() => _unreadOnly = i == 1);
-                _load();
-              },
+          Expanded(
+            child: Text(
+              totalUnread == 0
+                  ? tr('Semua sudah dibaca.', 'All caught up.')
+                  : tr(
+                      '$totalUnread belum dibaca dari semua workspace.',
+                      '$totalUnread unread across all workspaces.',
+                    ),
+              style: T.body.copyWith(color: C.textSecondary, fontSize: 16),
             ),
           ),
-          const SizedBox(height: S.s4),
-          if (mergedItems.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: S.s7),
-              child: StateView(
-                icon: Icons.notifications_none,
-                title: _unreadOnly
-                    ? tr('Semua sudah dibaca', 'All caught up')
-                    : tr('Belum ada notifikasi', 'No notifications yet'),
-                body: tr(
-                  'Notifikasi tentang tugas, jadwal, mention, dan masalah akan muncul di sini.',
-                  'Updates on tasks, schedules, mentions, and problems will appear here.',
-                ),
-                action: Btn(
-                  tr('Kembali ke Beranda', 'Back to Home'),
-                  onPressed: () => context.go('/'),
-                ),
+          if (totalUnread > 0)
+            // TextLink punya padding 6 px untuk area hover; digeser agar
+            // teksnya rata dengan tepi kanan kartu di bawahnya.
+            Transform.translate(
+              offset: const Offset(6, 0),
+              child: TextLink(
+                tr('Tandai semua dibaca', 'Mark all as read'),
+                onTap: _readAll,
               ),
-            )
-          else
-            ..._grouped(mergedItems),
+            ),
         ],
       ),
+      const SizedBox(height: S.s4),
+      ?_buildPushBanner(context),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: SegmentedTabs(
+          labels: [
+            tr('Semua', 'All'),
+            tr('Belum dibaca', 'Unread'),
+          ],
+          counts: [null, totalUnread],
+          selected: _unreadOnly ? 1 : 0,
+          onSelect: (i) {
+            setState(() => _unreadOnly = i == 1);
+            _load();
+          },
+        ),
+      ),
+      const SizedBox(height: S.s4),
+      if (mergedItems.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: S.s7),
+          child: StateView(
+            icon: Icons.notifications_none,
+            title: _unreadOnly
+                ? tr('Semua sudah dibaca', 'All caught up')
+                : tr('Belum ada notifikasi', 'No notifications yet'),
+            body: tr(
+              'Notifikasi tentang tugas, jadwal, mention, dan masalah akan muncul di sini.',
+              'Updates on tasks, schedules, mentions, and problems will appear here.',
+            ),
+            action: Btn(
+              tr('Kembali ke Beranda', 'Back to Home'),
+              onPressed: () => context.go('/'),
+            ),
+          ),
+        )
+      else
+        ..._grouped(mergedItems),
+    ];
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: pagePadding(context),
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, i) => children[i],
+              childCount: children.length,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -641,57 +648,59 @@ class _NotificationsPageState extends State<NotificationsPage> {
             style: T.smallStrong.copyWith(color: C.textSecondary),
           ),
         ),
-        Container(
-          clipBehavior: Clip.antiAlias,
-          margin: const EdgeInsets.only(bottom: S.s4),
-          decoration: BoxDecoration(
-            color: C.surface,
-            borderRadius: BorderRadius.circular(S.rLg),
-          ),
-          // Garis di lapisan depan: warna item belum dibaca tidak menimpanya.
-          foregroundDecoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(S.rLg),
-            border: Border.all(color: C.border),
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: Column(
-              children: [
-                for (final n in entry.value)
-                  ListTile(
-                    tileColor: n.isRead ? null : C.accentSubtle,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: S.s4,
-                      vertical: 4,
-                    ),
-                    leading: Icon(
-                      _icon(n.kind),
-                      color: n.kind == 'chat_mention'
-                          ? C.primary
-                          : (n.kind.contains('blocker') ? C.warning : C.icon),
-                    ),
-                    title: Text(n.title, style: T.bodyStrong),
-                    subtitle: Text(
-                      '${n.body}\n${relativeTime(n.createdAt)}',
-                      style: T.small,
-                    ),
-                    isThreeLine: true,
-                    trailing: n.isRead
-                        ? null
-                        : Semantics(
-                            label: tr('Belum dibaca', 'Unread'),
-                            child: Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: C.primary,
-                                shape: BoxShape.circle,
+        RepaintBoundary(
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            margin: const EdgeInsets.only(bottom: S.s4),
+            decoration: BoxDecoration(
+              color: C.surface,
+              borderRadius: BorderRadius.circular(S.rLg),
+            ),
+            // Garis di lapisan depan: warna item belum dibaca tidak menimpanya.
+            foregroundDecoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(S.rLg),
+              border: Border.all(color: C.border),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                children: [
+                  for (final n in entry.value)
+                    ListTile(
+                      tileColor: n.isRead ? null : C.accentSubtle,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: S.s4,
+                        vertical: 4,
+                      ),
+                      leading: Icon(
+                        _icon(n.kind),
+                        color: n.kind == 'chat_mention'
+                            ? C.primary
+                            : (n.kind.contains('blocker') ? C.warning : C.icon),
+                      ),
+                      title: Text(n.title, style: T.bodyStrong),
+                      subtitle: Text(
+                        '${n.body}\n${relativeTime(n.createdAt)}',
+                        style: T.small,
+                      ),
+                      isThreeLine: true,
+                      trailing: n.isRead
+                          ? null
+                          : Semantics(
+                              label: tr('Belum dibaca', 'Unread'),
+                              child: Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: C.primary,
+                                  shape: BoxShape.circle,
+                                ),
                               ),
                             ),
-                          ),
-                    onTap: () => _open(n),
-                  ),
-              ],
+                      onTap: () => _open(n),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
