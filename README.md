@@ -80,7 +80,7 @@ We built Coora for **STACK 2026** (Case 1: Smarter Campus and Learning), organiz
 To report progress accurately under competition guidelines:
 
 - **Semifinal Core (Built and Live):** Google Sign-In (PKCE S256), Home dashboard, Web Push and chime notifications, multi-workspace Kanban board, real-time WebSocket chat with image/document attachments and voice notes, Calendar with group Availability intersection (`FR-19`), Keep-Alive Google Docs/Sheets/Slides embeds (`drive.file`), LiveKit voice rooms, and synchronized YouTube Music Jam.
-- **Planned for Final Day (19 December 2026, Not Built Yet):**
+- **Planned for Final Day (16 December 2026, Not Built Yet):**
   1. **AI audio-room summary and automatic task delegation:** participant consent controls, temporary LiveKit audio capture sent to server-side Gemini within a 60 min/user/day free cap, buffer deletion after processing, and bilingual ID/EN extraction with edit/undo.
   2. **Voice room camera and screen sharing:** optional camera toggle (off by default) and screen/window/tab sharing inside LiveKit rooms with zero video recording.
   3. **Expanded workspace tools:** Google Forms, Keep, and Colab connectors with external link fallback (type definitions sit behind a disabled flag for Final Day), plus a built-in workspace notepad and drawing canvas stored in PostgreSQL.
@@ -259,7 +259,7 @@ coora-frontend/
 ## Provenance and AI Disclosure
 
 - **Bootstrap (19 Nov 2026):** Repository layout and instruction files (`AGENTS.md`, reference manifest) were scaffolded with assistance from OpenAI Codex under direction of `@0xMinomus` (initial baseline `a974717`).
-- **v0.4 Core Integration (23-26 Nov 2026):** Application code in `lib/`, JS wrappers in `web/vendor/`, Web Push service worker in `web/sw.js`, and tests in `test/` were built by A.A. Anggra Krishna Dananjaya (`@NeffexRa`) with AI coding assistance (Claude / Antigravity) under direct team review (`dcf3111` onward).
+- **v0.4 Core Integration (23-26 Nov 2026):** Application code in `lib/`, JS wrappers in `web/vendor/`, Web Push service worker in `web/sw.js`, and tests in `test/` were built by A.A. Anggra Krishna Dananjaya (`@NeffexRa`) with AI coding assistance (Google Gemini and Claude) under direct team review (`dcf3111` onward).
 - **Semifinal Performance, QA, and Triage Fixes (27-30 Nov 2026):** Workspace member pagination (`eb7fa0f`), `api.coora.tech` cutover (`cd8d561`), Android FPS and lazy sliver tuning (`50ad5b4`, PR #7), Kanban progress caching and desktop scroll smoothing (`f4ff552`, PR #8), landing `ScrollReveal` (`09f3adf`, PR #9), `6 P0` fixes (`f1d559e`), and `9 P1` fixes (`d2fd19e`) were verified by the team using `flutter analyze`, `101` VM tests, `31` Chrome browser tests, WASM builds, and live production checks.
 - **Reference Checksums:** `references/0xAlpha_Abstract.pdf` and `references/Handbook STACK 2026.pdf` are read-only snapshots matching `coora-knowledge`, verified via `references/SHA256SUMS`.
 
