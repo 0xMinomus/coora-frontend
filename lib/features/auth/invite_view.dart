@@ -223,7 +223,7 @@ class _MobileValid extends StatelessWidget {
       Text(
         tr(
           '${p.memberCount} anggota sudah di sini',
-          '${p.memberCount} members already here',
+          '${enCount(p.memberCount, 'member')} already here',
         ),
         style: T.small,
       ),
@@ -389,7 +389,7 @@ class _DesktopValid extends StatelessWidget {
                             icon: Icons.people_outline,
                             label: tr(
                               '${p.memberCount} anggota sudah di sini',
-                              '${p.memberCount} members already here',
+                              '${enCount(p.memberCount, 'member')} already here',
                             ),
                           ),
                           if (p.expiresAt != null)

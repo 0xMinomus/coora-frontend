@@ -1714,7 +1714,7 @@ class _SearchModalState extends State<_SearchModal> {
             title: w.name,
             meta: tr(
               'Workspace, ${w.completedTasks} dari ${w.totalTasks} tugas selesai',
-              'Workspace, ${w.completedTasks} of ${w.totalTasks} tasks completed',
+              'Workspace, ${w.completedTasks} of ${enCount(w.totalTasks, 'task')} completed',
             ),
             path: '/w/${w.id}',
           ),

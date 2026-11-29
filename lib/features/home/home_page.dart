@@ -676,9 +676,9 @@ class _WorkspaceCard extends StatelessWidget {
                     '${w.completedTasks} dari ${w.totalTasks} selesai',
                     '${w.completedTasks} of ${w.totalTasks} done',
                   ),
-                  tr('${w.memberCount} anggota', '${w.memberCount} members'),
+                  tr('${w.memberCount} anggota', enCount(w.memberCount, 'member')),
                   if (w.openBlockers > 0)
-                    tr('${w.openBlockers} masalah', '${w.openBlockers} problems'),
+                    tr('${w.openBlockers} masalah', enCount(w.openBlockers, 'problem')),
                 ].join(', '),
                 style: T.small,
                 overflow: TextOverflow.ellipsis,
@@ -998,7 +998,7 @@ String _dueSentence(HomeTask t) {
   final d = t.dueAt;
   if (d == null) return tr('Belum ada tenggat', 'No deadline yet');
   final n = daysFromToday(d);
-  if (n < 0) return tr('Terlambat ${-n} hari', '${-n} days overdue');
+  if (n < 0) return tr('Terlambat ${-n} hari', '${enCount(-n, 'day')} overdue');
   if (n == 0) return tr('Tenggat hari ini', 'Due today');
   if (n == 1) return tr('Tenggat besok', 'Due tomorrow');
   return tr('Tenggat ${dayMonth(d)}', 'Due ${dayMonth(d)}');

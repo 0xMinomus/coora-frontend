@@ -32,6 +32,28 @@ void replaceBrowserPath(String path) {
   } catch (_) {}
 }
 
+void assignBrowserLocation(String url) {
+  try {
+    web.window.location.assign(url);
+  } catch (_) {}
+}
+
+String currentBrowserPath() {
+  try {
+    return web.window.location.pathname;
+  } catch (_) {
+    return '/';
+  }
+}
+
+void setAuthCookie(bool signedIn) {
+  try {
+    web.document.cookie = signedIn
+        ? 'coora_auth=1; path=/; SameSite=Lax'
+        : 'coora_auth=; path=/; Max-Age=0; SameSite=Lax';
+  } catch (_) {}
+}
+
 bool openExternalTabWeb(String url) {
   try {
     final opened = web.window.open(url, '_blank', 'noopener,noreferrer');

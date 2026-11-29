@@ -73,6 +73,7 @@ class _TaskPanelState extends State<_TaskPanel> {
   List<Checkin>? _checkins;
   String? _loadError;
   String? _conflict;
+  bool _claiming = false;
 
   CooraApi get _api => AppScope.of(context).session.api;
   String get _wid => widget.workspace.id;
@@ -146,6 +147,37 @@ class _TaskPanelState extends State<_TaskPanel> {
         'This task was just updated by someone else. The latest data is loaded; please review and retry.',
       );
     });
+  }
+
+  Future<void> _claimTask() async {
+    final scope = AppScope.of(context);
+    final me = scope.session.user?.id;
+    if (me == null || _claiming) return;
+    setState(() => _claiming = true);
+    try {
+      final saved = await _api.updateTask(_wid, _task, assigneeId: me);
+      if (!mounted) return;
+      invalidateWorkspaceCache(_wid);
+      setState(() {
+        _task = saved;
+        _conflict = null;
+        _claiming = false;
+      });
+      scope.home.refresh().ignore();
+      toast(context, tr('Tugas diambil.', 'Task assigned to you.'));
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() => _claiming = false);
+      if (e.isVersionConflict) {
+        await _refetch();
+      } else {
+        toast(context, errorText(e));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _claiming = false);
+      toast(context, errorText(e));
+    }
   }
 
   Future<void> _edit() async {
@@ -420,6 +452,31 @@ class _TaskPanelState extends State<_TaskPanel> {
                       onSaved: _loadCheckins,
                     ),
                   const SizedBox(height: S.s4),
+                ] else if (t.assigneeId == null && me != null) ...[
+                  Panel(
+                    color: C.canvas,
+                    padding: S.s4,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            tr(
+                              'Belum ada pemilik. Ambil tugas ini untuk mengirim progress.',
+                              'Unassigned. Assign to yourself to submit progress.',
+                            ),
+                            style: T.small,
+                          ),
+                        ),
+                        const SizedBox(width: S.s3),
+                        Btn(
+                          tr('Ambil tugas', 'Assign to me'),
+                          busy: _claiming,
+                          onPressed: _claimTask,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: S.s4),
                 ],
                 Semantics(
                   header: true,
@@ -506,7 +563,7 @@ class _TaskPanelState extends State<_TaskPanel> {
         ? tr('besok', 'tomorrow')
         : n > 0
         ? tr('$n hari lagi', 'in $n days')
-        : tr('terlambat ${-n} hari', '${-n} days overdue');
+        : tr('terlambat ${-n} hari', '${enCount(-n, 'day')} overdue');
     return '${longDate(d)}, $rel';
   }
 }
@@ -883,7 +940,10 @@ class _CheckinFormState extends State<_CheckinForm> {
       invalidateWorkspaceCache(widget.workspaceId);
       scope.home.refresh().ignore();
       await widget.onSaved();
-      if (mounted) setState(() => _hasBlocker = false);
+      if (mounted) {
+        setState(() => _hasBlocker = false);
+        toast(context, tr('Progres tugas disimpan.', 'Task progress saved.'));
+      }
     } catch (e) {
       if (mounted) setState(() => _error = errorText(e));
     }

@@ -1442,7 +1442,7 @@ class _ChatState extends State<_Chat> {
                   Text(
                     tr(
                       '$onlineCount online · ${widget.members.length} anggota',
-                      '$onlineCount online · ${widget.members.length} members',
+                      '$onlineCount online · ${enCount(widget.members.length, 'member')}',
                     ),
                     style: T.small,
                   ),
@@ -1450,7 +1450,7 @@ class _ChatState extends State<_Chat> {
                   Text(
                     tr(
                       '${widget.members.length} anggota',
-                      '${widget.members.length} members',
+                      enCount(widget.members.length, 'member'),
                     ),
                     style: T.small,
                   ),

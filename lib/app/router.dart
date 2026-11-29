@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/session.dart';
+import '../core/web_media.dart';
 import '../core/web_push_types.dart';
 import '../features/auth/auth_callback_page.dart';
 import '../features/auth/invite_page.dart';
@@ -144,6 +145,19 @@ GoRouter buildRouter(Session session) => GoRouter(
         section: s.pathParameters['section'],
         query: s.uri.query,
       ),
+    ),
+    GoRoute(
+      path: '/workspace',
+      redirect: (_, _) {
+        final raw = takeSessionStorage('coora.drive_return')?.trim() ?? '';
+        if (raw.startsWith('/') &&
+            !raw.startsWith('//') &&
+            raw != '/workspace' &&
+            !raw.startsWith('/workspace?')) {
+          return raw;
+        }
+        return '/';
+      },
     ),
     ShellRoute(
       builder: (_, s, child) => AppShell(location: s.uri.path, child: child),

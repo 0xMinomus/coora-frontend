@@ -126,6 +126,25 @@ double scheduleBlockHeight(
 bool _sameCalDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
+/// Menghitung posisi horizontal `(left, width)` blok jadwal di dalam kolom hari selebar [usableWidth].
+({double left, double width}) scheduleColumnBounds({
+  required int column,
+  required int columnCount,
+  required double usableWidth,
+  double pad = 2.0,
+  double gap = 2.0,
+}) {
+  if (usableWidth <= 0) return (left: pad, width: 0.0);
+  if (columnCount <= 1) return (left: pad, width: usableWidth);
+  final rawW = (usableWidth - gap * (columnCount - 1)) / columnCount;
+  final w = math.min(usableWidth, math.max(12.0, rawW));
+  final maxOffset = math.max(0.0, usableWidth - w);
+  final step = rawW >= 12.0 ? (w + gap) : maxOffset / (columnCount - 1);
+  final offset = (column * step).clamp(0.0, maxOffset);
+  final clampedW = math.min(w, usableWidth - offset);
+  return (left: pad + offset, width: clampedW);
+}
+
 /// Mengembalikan id jadwal yang tersentuh kotak seleksi [marquee] pada grid kalender.
 Set<String> schedulesIntersectingMarquee({
   required Rect marquee,
@@ -153,13 +172,15 @@ Set<String> schedulesIntersectingMarquee({
     if (dayItems.isEmpty) continue;
     for (final entry in layoutOverlappingSchedules(dayItems)) {
       final s = entry.schedule;
-      final w = entry.columnCount <= 1
-          ? usable
-          : math.max(
-              18.0,
-              (usable - gap * (entry.columnCount - 1)) / entry.columnCount,
-            );
-      final left = colX0 + pad + entry.column * (w + gap);
+      final bounds = scheduleColumnBounds(
+        column: entry.column,
+        columnCount: entry.columnCount,
+        usableWidth: usable,
+        pad: pad,
+        gap: gap,
+      );
+      final w = bounds.width;
+      final left = colX0 + bounds.left;
       final top =
           scheduleY(
             s.startsAt,

@@ -37,9 +37,9 @@ class WorkspaceHeader extends StatelessWidget {
     final memberText = onlineCount > 0
         ? tr(
             '${members.length} anggota · $onlineCount online',
-            '${members.length} members · $onlineCount online',
+            '${enCount(members.length, 'member')} · $onlineCount online',
           )
-        : tr('${members.length} anggota', '${members.length} members');
+        : tr('${members.length} anggota', enCount(members.length, 'member'));
     final sub = w.description.isEmpty
         ? memberText
         : '${w.description} ($memberText)';

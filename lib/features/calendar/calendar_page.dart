@@ -33,6 +33,51 @@ DateTime _monday(DateTime d) {
 bool _sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
+/// Mempersingkat nama zona waktu agar chip toolbar tidak meluap di layar sempit.
+String shortTimeZoneLabel(
+  DateTime dt, {
+  String? timeZoneName,
+  Duration? timeZoneOffset,
+}) => formatShortTimeZone(
+  timeZoneName ?? dt.timeZoneName,
+  timeZoneOffset ?? dt.timeZoneOffset,
+);
+
+/// Memformat nama zona waktu atau offset menjadi label singkat (maks. ~6 karakter).
+String formatShortTimeZone(String raw, Duration offset) {
+  final trimmed = raw.trim();
+  const known = {
+    'western indonesia time': 'WIB',
+    'central indonesia time': 'WITA',
+    'eastern indonesia time': 'WIT',
+    'waktu indonesia barat': 'WIB',
+    'waktu indonesia tengah': 'WITA',
+    'waktu indonesia timur': 'WIT',
+  };
+  final mapped = known[trimmed.toLowerCase()];
+  if (mapped != null) return mapped;
+  if (trimmed.isNotEmpty && trimmed.length <= 6) return trimmed;
+  final words = trimmed
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
+  if (words.length >= 2 &&
+      words.every((w) => RegExp(r'^[A-Z]').hasMatch(w))) {
+    final initials = words.map((w) => w[0]).join();
+    if (initials.length >= 2 && initials.length <= 6) {
+      return initials;
+    }
+  }
+  final totalMin = offset.inMinutes;
+  final sign = totalMin >= 0 ? '+' : '-';
+  final absMin = totalMin.abs();
+  final hours = absMin ~/ 60;
+  final mins = absMin % 60;
+  return mins == 0
+      ? 'UTC$sign$hours'
+      : 'UTC$sign$hours:${mins.toString().padLeft(2, '0')}';
+}
+
 /// F-17, F-18, dan FR-19: kalender minggu, bulan, dan ketersediaan rapat kelompok.
 class CalendarPage extends StatelessWidget {
   const CalendarPage({super.key, required this.id});
@@ -234,7 +279,7 @@ class _WeekState extends State<_Week> {
             offerUndo
                 ? tr(
                     '${shifted.length} jadwal dipindahkan.',
-                    '${shifted.length} schedules moved.',
+                    '${enCount(shifted.length, 'schedule')} moved.',
                   )
                 : tr('Jadwal dikembalikan.', 'Schedules restored.'),
           ),
@@ -362,9 +407,38 @@ class _WeekState extends State<_Week> {
     });
   }
 
+  void _jumpTo(DateTime date) {
+    final target = DateTime(date.year, date.month, date.day);
+    setState(() {
+      _anchor = target;
+      _selectedDay = target;
+    });
+  }
+
+  DateTime? _nearestUpcomingDate() {
+    final now = DateTime.now();
+    final startOfToday = DateTime(now.year, now.month, now.day);
+    DateTime? best;
+    void consider(DateTime dt) {
+      if (dt.isBefore(startOfToday)) return;
+      if (best == null || dt.isBefore(best!)) best = dt;
+    }
+
+    for (final s in _items) {
+      consider(s.startsAt);
+    }
+    for (final t in _tasks) {
+      if (t.dueAt != null && t.status != TaskStatus.completed) {
+        consider(t.dueAt!);
+      }
+    }
+    return best;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final navRow = Row(
+    final tzLabel = shortTimeZoneLabel(DateTime.now());
+    final navControls = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         IconBtn(
@@ -393,85 +467,16 @@ class _WeekState extends State<_Week> {
             });
           },
         ),
-        const SizedBox(width: S.s2),
-        SegmentedTabs(
-          labels: [
-            tr('Minggu', 'Week'),
-            tr('Bulan', 'Month'),
-            tr('Ketersediaan', 'Availability'),
-          ],
-          selected: _view.index,
-          onSelect: (i) => setState(() => _view = _CalView.values[i]),
-        ),
       ],
     );
-    final titleGroup = Row(
-      children: [
-        Flexible(
-          child: Text(
-            _view == _CalView.availability
-                ? tr('Ketersediaan rapat', 'Meeting availability')
-                : _title,
-            style: T.heading.copyWith(fontSize: 22),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        const SizedBox(width: S.s2),
-        Chip2(DateTime.now().timeZoneName),
+    final viewTabs = SegmentedTabs(
+      labels: [
+        tr('Minggu', 'Week'),
+        tr('Bulan', 'Month'),
+        tr('Ketersediaan', 'Availability'),
       ],
-    );
-    final createBtn = Btn(
-      _view == _CalView.availability
-          ? tr('Tambah slot', 'Add slot')
-          : tr('Jadwal baru', 'New schedule'),
-      kind: BtnKind.primary,
-      icon: Icons.add,
-      onPressed: () =>
-          _view == _CalView.availability ? _openAvailability() : _open(),
-    );
-    final legend = Wrap(
-      spacing: S.s3,
-      runSpacing: S.s1,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: C.primary,
-                borderRadius: BorderRadius.circular(3),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Text(tr('Jadwal kelompok', 'Group schedule'), style: T.small),
-          ],
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: C.warning,
-                borderRadius: BorderRadius.circular(3),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Text(tr('Deadline tugas', 'Task deadline'), style: T.small),
-          ],
-        ),
-        Text(
-          tr(
-            '· Klik kanan + seret untuk pilih banyak jadwal',
-            '· Right-click + drag to select multiple schedules',
-          ),
-          style: T.small,
-        ),
-      ],
+      selected: _view.index,
+      onSelect: (i) => setState(() => _view = _CalView.values[i]),
     );
 
     return LayoutBuilder(
@@ -483,34 +488,163 @@ class _WeekState extends State<_Week> {
         final compactMonth = width < 680 || !bounded;
         final wrapEnter = !isCompact(context);
 
-        final toolbar = width >= 780
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+        final titleGroup = Row(
+          children: [
+            Flexible(
+              child: Text(
+                _view == _CalView.availability
+                    ? tr('Ketersediaan rapat', 'Meeting availability')
+                    : _title,
+                style: T.heading.copyWith(fontSize: compactWidth ? 18 : 22),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Chip2(tzLabel),
+          ],
+        );
+        final createBtn = Btn(
+          _view == _CalView.availability
+              ? tr('Tambah slot', 'Add slot')
+              : tr('Jadwal baru', 'New schedule'),
+          kind: BtnKind.primary,
+          icon: Icons.add,
+          onPressed: () {
+            if (_view == _CalView.availability) {
+              _openAvailability();
+              return;
+            }
+            if (compactWidth) {
+              final now = DateTime.now();
+              _open(
+                at: DateTime(
+                  _selectedDay.year,
+                  _selectedDay.month,
+                  _selectedDay.day,
+                  (now.hour + 1).clamp(0, 23),
+                ),
+              );
+              return;
+            }
+            _open();
+          },
+        );
+        final legend = Wrap(
+          spacing: S.s3,
+          runSpacing: S.s1,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: C.primary,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(tr('Jadwal kelompok', 'Group schedule'), style: T.small),
+              ],
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: C.warning,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(tr('Deadline tugas', 'Task deadline'), style: T.small),
+              ],
+            ),
+            if (_view == _CalView.week)
+              Text(
+                compactWidth
+                    ? tr(
+                        '· Geser tanggal untuk pindah minggu · Ketuk jadwal untuk ubah',
+                        '· Swipe dates to switch week · Tap a schedule to edit',
+                      )
+                    : tr(
+                        '· Klik kanan + seret untuk pilih banyak jadwal',
+                        '· Right-click + drag to select multiple schedules',
+                      ),
+                style: T.small,
+              ),
+          ],
+        );
+
+        final Widget toolbar;
+        if (width >= 1040) {
+          toolbar = Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: titleGroup),
+              const SizedBox(width: S.s3),
+              navControls,
+              const SizedBox(width: S.s2),
+              viewTabs,
+              const SizedBox(width: S.s3),
+              createBtn,
+            ],
+          );
+        } else if (width >= 780) {
+          toolbar = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
                   Expanded(child: titleGroup),
-                  const SizedBox(width: S.s3),
-                  navRow,
-                  const SizedBox(width: S.s3),
+                  const SizedBox(width: S.s2),
                   createBtn,
                 ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              ),
+              const SizedBox(height: S.s2),
+              Wrap(
+                spacing: S.s2,
+                runSpacing: S.s2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [navControls, viewTabs],
+              ),
+            ],
+          );
+        } else {
+          toolbar = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(child: titleGroup),
-                      const SizedBox(width: S.s2),
-                      createBtn,
-                    ],
-                  ),
-                  const SizedBox(height: S.s2),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: navRow,
-                  ),
+                  Expanded(child: titleGroup),
+                  const SizedBox(width: S.s2),
+                  createBtn,
                 ],
-              );
+              ),
+              const SizedBox(height: S.s2),
+              Wrap(
+                spacing: S.s2,
+                runSpacing: S.s2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [navControls],
+              ),
+              const SizedBox(height: S.s2),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: viewTabs,
+                ),
+              ),
+            ],
+          );
+        }
 
         final Widget body;
         if (_loading) {
@@ -549,6 +683,7 @@ class _WeekState extends State<_Week> {
               onOpen: (s) => _open(s: s),
               onDayTap: (d) => _open(at: DateTime(d.year, d.month, d.day, 19)),
               onTaskTap: (t) => context.go('/w/${t.workspaceId}/tasks?t=${t.id}'),
+              onStep: _step,
             ),
           );
         } else if (compactWidth) {
@@ -559,7 +694,10 @@ class _WeekState extends State<_Week> {
               shrinkWrap: !bounded,
               items: _items,
               tasks: _tasks,
+              nearestUpcoming: _nearestUpcomingDate(),
               onSelectDay: (d) => setState(() => _selectedDay = d),
+              onStep: _step,
+              onJumpTo: _jumpTo,
               onOpen: (s) => _open(s: s),
               onCreateAt: (d) => _open(at: d),
               workspaceId: widget.w.id,
@@ -1014,7 +1152,7 @@ class _GridState extends State<_Grid> {
                       child: Text(
                         tr(
                           '${_selectedIds.length} jadwal dipilih — seret salah satu untuk memindahkan bersamaan',
-                          '${_selectedIds.length} schedules selected — drag any one to move together',
+                          '${enCount(_selectedIds.length, 'schedule')} selected — drag any one to move together',
                         ),
                         style: T.smallStrong.copyWith(color: C.accentText),
                         overflow: TextOverflow.ellipsis,
@@ -1425,19 +1563,18 @@ class _DayColumn extends StatelessWidget {
                     () {
                       final s = entry.schedule;
                       final isSelected = selectedIds.contains(s.id);
-                      final w = entry.columnCount <= 1
-                          ? usable
-                          : math.max(
-                              18.0,
-                              (usable - gap * (entry.columnCount - 1)) /
-                                  entry.columnCount,
-                            );
-                      final left = pad + entry.column * (w + gap);
+                      final bounds = scheduleColumnBounds(
+                        column: entry.column,
+                        columnCount: entry.columnCount,
+                        usableWidth: usable,
+                        pad: pad,
+                        gap: gap,
+                      );
                       return Positioned(
                         key: ValueKey(s.id),
                         top: y(s.startsAt) + 1,
-                        left: left,
-                        width: w,
+                        left: bounds.left,
+                        width: bounds.width,
                         height: heightOf(s, s.startsAt),
                         child: _DraggableBlock(
                           s: s,
@@ -1682,75 +1819,105 @@ class _Block extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pal = ScheduleColors.of(s.color);
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: tr(
-        '${s.title}, ${hhmm(s.startsAt)} sampai ${hhmm(s.endsAt)}',
-        '${s.title}, ${hhmm(s.startsAt)} to ${hhmm(s.endsAt)}',
-      ),
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Material(
-        color: pal.meta,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(S.rSm),
-          side: BorderSide(
-            color: selected ? C.text : C.surface.withValues(alpha: .85),
-            width: selected ? 2 : 1,
-          ),
+    return Tooltip(
+      message: '${s.title}\n${hhmm(s.startsAt)} – ${hhmm(s.endsAt)}',
+      waitDuration: const Duration(milliseconds: 350),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: tr(
+          '${s.title}, ${hhmm(s.startsAt)} sampai ${hhmm(s.endsAt)}',
+          '${s.title}, ${hhmm(s.startsAt)} to ${hhmm(s.endsAt)}',
         ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          mouseCursor: draggable
-              ? SystemMouseCursors.grab
-              : SystemMouseCursors.click,
-          hoverColor: Colors.white.withValues(alpha: .14),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-            child: Stack(
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Flexible(
-                      child: Padding(
-                        padding: EdgeInsets.only(right: selected ? 16 : 0),
-                        child: Text(
-                          s.title,
-                          overflow: TextOverflow.ellipsis,
-                          style: T.smallStrong.copyWith(
-                            fontSize: 12,
+        excludeSemantics: true,
+        onTap: onTap,
+        child: Material(
+          color: pal.meta,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(S.rSm),
+            side: BorderSide(
+              color: selected ? C.text : C.surface.withValues(alpha: .85),
+              width: selected ? 2 : 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            mouseCursor: draggable
+                ? SystemMouseCursors.grab
+                : SystemMouseCursors.click,
+            hoverColor: Colors.white.withValues(alpha: .14),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final isShort = box.hasBoundedHeight && box.maxHeight < 40;
+                return Container(
+                  padding: isShort
+                      ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
+                      : const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                  child: Stack(
+                    children: [
+                      if (isShort)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: EdgeInsets.only(right: selected ? 16 : 0),
+                            child: Text(
+                              '${s.title} · ${hhmm(s.startsAt)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: T.smallStrong.copyWith(
+                                fontSize: 11.5,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Flexible(
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  right: selected ? 16 : 0,
+                                ),
+                                child: Text(
+                                  s.title,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: T.smallStrong.copyWith(
+                                    fontSize: 12,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Flexible(
+                              child: Text(
+                                '${hhmm(s.startsAt)}-${hhmm(s.endsAt)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: T.small.copyWith(
+                                  fontSize: 11,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      if (selected)
+                        const Positioned(
+                          top: 0,
+                          right: 0,
+                          child: Icon(
+                            Icons.check_circle,
+                            size: 13,
                             color: Colors.white,
                           ),
                         ),
-                      ),
-                    ),
-                    Flexible(
-                      child: Text(
-                        '${hhmm(s.startsAt)}-${hhmm(s.endsAt)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: T.small.copyWith(
-                          fontSize: 11,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (selected)
-                  const Positioned(
-                    top: 0,
-                    right: 0,
-                    child: Icon(
-                      Icons.check_circle,
-                      size: 13,
-                      color: Colors.white,
-                    ),
+                    ],
                   ),
-              ],
+                );
+              },
             ),
           ),
         ),
@@ -1770,6 +1937,7 @@ class _MonthGrid extends StatelessWidget {
     this.compact = false,
     this.selectedDay,
     this.onSelectDay,
+    this.onStep,
   });
   final DateTime month;
   final List<Schedule> items;
@@ -1780,6 +1948,18 @@ class _MonthGrid extends StatelessWidget {
   final bool compact;
   final DateTime? selectedDay;
   final ValueChanged<DateTime>? onSelectDay;
+  final ValueChanged<int>? onStep;
+
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    final step = onStep;
+    if (step == null) return;
+    final v = details.primaryVelocity ?? 0;
+    if (v < -200) {
+      step(1);
+    } else if (v > 200) {
+      step(-1);
+    }
+  }
 
   DateTime _activeDay(DateTime now) {
     final s = selectedDay;
@@ -1844,27 +2024,33 @@ class _MonthGrid extends StatelessWidget {
       final dayTasks = tasks
           .where((t) => t.dueAt != null && _sameDay(t.dueAt!, active))
           .toList();
-      final gridCard = Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: C.surface,
-          borderRadius: BorderRadius.circular(S.rLg),
-          border: Border.all(color: C.border),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            header,
-            const Divider(height: 1),
-            for (var row = 0; row < 6; row++)
-              SizedBox(
-                height: 48,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [for (var col = 0; col < 7; col++) cellAt(row, col)],
+      final gridCard = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragEnd: onStep == null ? null : _onHorizontalDragEnd,
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: C.surface,
+            borderRadius: BorderRadius.circular(S.rLg),
+            border: Border.all(color: C.border),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              header,
+              const Divider(height: 1),
+              for (var row = 0; row < 6; row++)
+                SizedBox(
+                  height: 48,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var col = 0; col < 7; col++) cellAt(row, col),
+                    ],
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       );
       final detailCard = Panel(
@@ -1925,33 +2111,37 @@ class _MonthGrid extends StatelessWidget {
       );
     }
 
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: C.surface,
-        borderRadius: BorderRadius.circular(S.rLg),
-        border: Border.all(color: C.border),
-      ),
-      child: Column(
-        children: [
-          header,
-          const Divider(height: 1),
-          Expanded(
-            child: Column(
-              children: [
-                for (var row = 0; row < 6; row++)
-                  Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var col = 0; col < 7; col++) cellAt(row, col),
-                      ],
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragEnd: onStep == null ? null : _onHorizontalDragEnd,
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: C.surface,
+          borderRadius: BorderRadius.circular(S.rLg),
+          border: Border.all(color: C.border),
+        ),
+        child: Column(
+          children: [
+            header,
+            const Divider(height: 1),
+            Expanded(
+              child: Column(
+                children: [
+                  for (var row = 0; row < 6; row++)
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var col = 0; col < 7; col++) cellAt(row, col),
+                        ],
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -2061,10 +2251,17 @@ class _MonthCell extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (context, box) {
-            final maxChips = ((box.maxHeight - 28) / 21).floor().clamp(0, 3);
-            final shownSchedules = schedules.take(maxChips).toList();
-            final remaining = (maxChips - shownSchedules.length).clamp(0, 1);
+            final maxChips = ((box.maxHeight - 30) / 21).floor().clamp(0, 3);
+            final totalItems = schedules.length + tasks.length;
+            final hasOverflow = totalItems > maxChips;
+            final visibleSlots = hasOverflow
+                ? math.max(0, maxChips - 1)
+                : maxChips;
+            final shownSchedules = schedules.take(visibleSlots).toList();
+            final remaining = math.max(0, visibleSlots - shownSchedules.length);
             final shownTasks = tasks.take(remaining).toList();
+            final overflowCount =
+                totalItems - shownSchedules.length - shownTasks.length;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -2093,25 +2290,30 @@ class _MonthCell extends StatelessWidget {
                   Builder(
                     builder: (_) {
                       final pal = ScheduleColors.of(s.color);
-                      return GestureDetector(
-                        onTap: () => onOpen(s),
-                        child: Container(
-                          margin: const EdgeInsets.only(top: 2),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: pal.bg,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            '${hhmm(s.startsAt)} ${s.title}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: T.small.copyWith(
-                              fontSize: 10,
-                              color: pal.title,
+                      return Tooltip(
+                        message:
+                            '${s.title}\n${hhmm(s.startsAt)} – ${hhmm(s.endsAt)}',
+                        waitDuration: const Duration(milliseconds: 350),
+                        child: GestureDetector(
+                          onTap: () => onOpen(s),
+                          child: Container(
+                            margin: const EdgeInsets.only(top: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: pal.bg,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              '${hhmm(s.startsAt)} ${s.title}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: T.small.copyWith(
+                                fontSize: 10,
+                                color: pal.title,
+                              ),
                             ),
                           ),
                         ),
@@ -2119,23 +2321,44 @@ class _MonthCell extends StatelessWidget {
                     },
                   ),
                 for (final t in shownTasks)
-                  GestureDetector(
-                    onTap: () => onTaskTap(t),
-                    child: Container(
-                      margin: const EdgeInsets.only(top: 2),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 2,
+                  Tooltip(
+                    message:
+                        '${t.title}\n${t.dueAt != null ? '${dayMonth(t.dueAt!)} ${hhmm(t.dueAt!)}' : tr('Deadline tugas', 'Task deadline')}',
+                    waitDuration: const Duration(milliseconds: 350),
+                    child: GestureDetector(
+                      onTap: () => onTaskTap(t),
+                      child: Container(
+                        margin: const EdgeInsets.only(top: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: C.warningBg,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: T.small.copyWith(
+                            fontSize: 10,
+                            color: C.warning,
+                          ),
+                        ),
                       ),
-                      decoration: BoxDecoration(
-                        color: C.warningBg,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        t.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: T.small.copyWith(fontSize: 10, color: C.warning),
+                    ),
+                  ),
+                if (overflowCount > 0 && box.maxHeight >= 44)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2, left: 2),
+                    child: Text(
+                      '+$overflowCount',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: T.smallStrong.copyWith(
+                        fontSize: 10,
+                        color: C.textSecondary,
                       ),
                     ),
                   ),
@@ -2156,15 +2379,21 @@ class _Agenda extends StatelessWidget {
     required this.items,
     required this.tasks,
     required this.onSelectDay,
+    required this.onStep,
     required this.onOpen,
     required this.onCreateAt,
     required this.workspaceId,
+    this.nearestUpcoming,
+    this.onJumpTo,
     this.shrinkWrap = false,
   });
   final DateTime start, selectedDay;
   final List<Schedule> items;
   final List<Task> tasks;
   final ValueChanged<DateTime> onSelectDay;
+  final ValueChanged<int> onStep;
+  final DateTime? nearestUpcoming;
+  final ValueChanged<DateTime>? onJumpTo;
   final void Function(Schedule) onOpen;
   final ValueChanged<DateTime> onCreateAt;
   final String workspaceId;
@@ -2181,150 +2410,323 @@ class _Agenda extends StatelessWidget {
         ? selectedDay
         : (days.any((d) => _sameDay(d, now)) ? now : days.first);
 
-    final weekStrip = Container(
-      padding: const EdgeInsets.symmetric(horizontal: S.s1, vertical: S.s2),
-      decoration: BoxDecoration(
-        color: C.surface,
-        borderRadius: BorderRadius.circular(S.rLg),
-        border: Border.all(color: C.border),
-      ),
-      child: Row(
-        children: [
-          for (final (i, d) in days.indexed)
-            Expanded(
-              child: Builder(
-                builder: (context) {
-                  final isToday = _sameDay(d, now);
-                  final isSelected = _sameDay(d, activeDay);
-                  final hasSchedule = items.any((s) => _sameDay(s.startsAt, d));
-                  final hasTask = tasks.any(
-                    (t) => t.dueAt != null && _sameDay(t.dueAt!, d),
-                  );
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(S.rSm),
-                    onTap: () => onSelectDay(d),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      decoration: BoxDecoration(
-                        color: isSelected && !isToday ? C.accentSubtle : null,
-                        borderRadius: BorderRadius.circular(S.rSm),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            _dayNames[i],
-                            style: T.small.copyWith(fontSize: 11),
-                          ),
-                          const SizedBox(height: 4),
-                          Container(
-                            width: 28,
-                            height: 28,
-                            alignment: Alignment.center,
+    final weekStrip = GestureDetector(
+      key: const ValueKey('agenda-week-strip'),
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragEnd: (details) {
+        final v = details.primaryVelocity ?? 0;
+        if (v < -200) {
+          onStep(1);
+        } else if (v > 200) {
+          onStep(-1);
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: S.s1, vertical: S.s1),
+        decoration: BoxDecoration(
+          color: C.surface,
+          borderRadius: BorderRadius.circular(S.rLg),
+          border: Border.all(color: C.border),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                IconBtn(
+                  Icons.chevron_left,
+                  key: const ValueKey('agenda-prev-week'),
+                  label: tr('Minggu sebelumnya', 'Previous week'),
+                  onTap: () => onStep(-1),
+                ),
+                Expanded(
+                  child: Text(
+                    '${dayMonth(days.first)} – ${dayMonth(days.last)}',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: T.smallStrong.copyWith(color: C.textSecondary),
+                  ),
+                ),
+                IconBtn(
+                  Icons.chevron_right,
+                  key: const ValueKey('agenda-next-week'),
+                  label: tr('Minggu berikutnya', 'Next week'),
+                  onTap: () => onStep(1),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                for (final (i, d) in days.indexed)
+                  Expanded(
+                    child: Builder(
+                      builder: (context) {
+                        final isToday = _sameDay(d, now);
+                        final isSelected = _sameDay(d, activeDay);
+                        final hasSchedule = items.any(
+                          (s) => _sameDay(s.startsAt, d),
+                        );
+                        final hasTask = tasks.any(
+                          (t) => t.dueAt != null && _sameDay(t.dueAt!, d),
+                        );
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(S.rSm),
+                          onTap: () => onSelectDay(d),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
                             decoration: BoxDecoration(
-                              color: isToday ? C.primary : null,
-                              border: isSelected && !isToday
-                                  ? Border.all(color: C.primary, width: 1.5)
+                              color: isSelected && !isToday
+                                  ? C.accentSubtle
                                   : null,
-                              shape: BoxShape.circle,
+                              borderRadius: BorderRadius.circular(S.rSm),
                             ),
-                            child: Text(
-                              '${d.day}',
-                              style: T.smallStrong.copyWith(
-                                color: isToday ? Colors.white : C.text,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          SizedBox(
-                            height: 6,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (hasSchedule)
-                                  Container(
-                                    width: 5,
-                                    height: 5,
-                                    margin: const EdgeInsets.symmetric(
-                                      horizontal: 1,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: C.primary,
-                                      shape: BoxShape.circle,
+                                Text(
+                                  _dayNames[i],
+                                  style: T.small.copyWith(fontSize: 11),
+                                ),
+                                const SizedBox(height: 4),
+                                Container(
+                                  width: 28,
+                                  height: 28,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: isToday ? C.primary : null,
+                                    border: isSelected && !isToday
+                                        ? Border.all(
+                                            color: C.primary,
+                                            width: 1.5,
+                                          )
+                                        : null,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Text(
+                                    '${d.day}',
+                                    style: T.smallStrong.copyWith(
+                                      color: isToday ? Colors.white : C.text,
                                     ),
                                   ),
-                                if (hasTask)
-                                  Container(
-                                    width: 5,
-                                    height: 5,
-                                    margin: const EdgeInsets.symmetric(
-                                      horizontal: 1,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: C.warning,
-                                      shape: BoxShape.circle,
-                                    ),
+                                ),
+                                const SizedBox(height: 4),
+                                SizedBox(
+                                  height: 6,
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      if (hasSchedule)
+                                        Container(
+                                          width: 5,
+                                          height: 5,
+                                          margin: const EdgeInsets.symmetric(
+                                            horizontal: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: C.primary,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                      if (hasTask)
+                                        Container(
+                                          width: 5,
+                                          height: 5,
+                                          margin: const EdgeInsets.symmetric(
+                                            horizontal: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: C.warning,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                    ],
                                   ),
+                                ),
                               ],
                             ),
                           ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
+                  ),
+              ],
             ),
-        ],
+          ],
+        ),
       ),
     );
 
+    final startOfToday = DateTime(now.year, now.month, now.day);
+    final weekEndExclusive = DateTime(start.year, start.month, start.day + 7);
+    bool inVisibleWeek(DateTime dt) =>
+        !dt.isBefore(days.first) && dt.isBefore(weekEndExclusive);
+    final weekHasUpcoming =
+        items.any(
+          (s) => !s.startsAt.isBefore(startOfToday) && inVisibleWeek(s.startsAt),
+        ) ||
+        tasks.any(
+          (t) =>
+              t.dueAt != null &&
+              t.status != TaskStatus.completed &&
+              !t.dueAt!.isBefore(startOfToday) &&
+              inVisibleWeek(t.dueAt!),
+        );
+    final showJumpToNearest =
+        !weekHasUpcoming &&
+        nearestUpcoming != null &&
+        !inVisibleWeek(nearestUpcoming!) &&
+        onJumpTo != null;
+
+    final jumpBanner = showJumpToNearest
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: S.s3),
+            child: Panel(
+              padding: S.s3,
+              child: Wrap(
+                spacing: S.s2,
+                runSpacing: S.s2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Text(
+                    tr(
+                      'Lompat ke deadline/jadwal terdekat (${dayMonth(nearestUpcoming!)})',
+                      'Jump to nearest deadline/schedule (${dayMonth(nearestUpcoming!)})',
+                    ),
+                    style: T.smallStrong.copyWith(color: C.text),
+                  ),
+                  Btn(
+                    tr('Lompat', 'Jump to nearest'),
+                    kind: BtnKind.secondary,
+                    icon: Icons.arrow_forward_rounded,
+                    onPressed: () => onJumpTo!(nearestUpcoming!),
+                  ),
+                ],
+              ),
+            ),
+          )
+        : null;
+
+    final hasAnyItemsInWeek = days.any(
+      (d) =>
+          items.any((s) => _sameDay(s.startsAt, d)) ||
+          tasks.any((t) => _sameDay(t.dueAt!, d)),
+    );
+    final orderedDays = [
+      activeDay,
+      for (final d in days)
+        if (!_sameDay(d, activeDay)) d,
+    ];
+
     final rows = <Widget>[];
-    for (final d in days) {
-      final ss = items.where((s) => _sameDay(s.startsAt, d)).toList()
-        ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
-      final ts = tasks.where((t) => _sameDay(t.dueAt!, d)).toList();
-      if (ss.isEmpty && ts.isEmpty) continue;
-      rows.add(
-        Padding(
-          padding: const EdgeInsets.only(top: S.s3, bottom: S.s1),
-          child: Text(
-            longDate(d),
-            style: T.smallStrong.copyWith(
-              color: _sameDay(d, activeDay) ? C.primaryText : C.text,
-            ),
-          ),
-        ),
-      );
-      for (final s in ss) {
+    if (hasAnyItemsInWeek) {
+      for (final d in orderedDays) {
+        final isSelected = _sameDay(d, activeDay);
+        final ss = items.where((s) => _sameDay(s.startsAt, d)).toList()
+          ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+        final ts = tasks.where((t) => _sameDay(t.dueAt!, d)).toList();
+        if (ss.isEmpty && ts.isEmpty) {
+          if (isSelected) {
+            rows.add(
+              Padding(
+                padding: const EdgeInsets.only(top: S.s2, bottom: S.s2),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: S.s3,
+                    vertical: S.s2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: C.accentSubtle.withValues(alpha: .45),
+                    borderRadius: BorderRadius.circular(S.rMd),
+                    border: Border.all(color: C.border),
+                  ),
+                  child: Wrap(
+                    spacing: S.s2,
+                    runSpacing: S.s1,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    alignment: WrapAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        tr(
+                          '${longDate(d)} · Kosong',
+                          '${longDate(d)} · No items',
+                        ),
+                        style: T.smallStrong.copyWith(color: C.primaryText),
+                      ),
+                      Btn(
+                        tr('Tambah di ${dayMonth(d)}', 'Add on ${dayMonth(d)}'),
+                        kind: BtnKind.ghost,
+                        icon: Icons.add,
+                        onPressed: () =>
+                            onCreateAt(DateTime(d.year, d.month, d.day, 19)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+          continue;
+        }
         rows.add(
-          SizedBox(
-            height: 56,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: _Block(s: s, onTap: () => onOpen(s)),
+          Padding(
+            padding: const EdgeInsets.only(top: S.s3, bottom: S.s1),
+            child: Row(
+              children: [
+                if (isSelected) ...[
+                  Container(
+                    width: 3,
+                    height: 14,
+                    decoration: BoxDecoration(
+                      color: C.primary,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Expanded(
+                  child: Text(
+                    longDate(d),
+                    style: T.smallStrong.copyWith(
+                      color: isSelected ? C.primaryText : C.text,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );
-      }
-      for (final t in ts) {
-        rows.add(
-          ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(
-              Icons.flag_outlined,
-              size: 18,
-              color: C.warning,
+        for (final s in ss) {
+          rows.add(
+            SizedBox(
+              height: 56,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: _Block(s: s, onTap: () => onOpen(s)),
+              ),
             ),
-            title: Text(t.title, style: T.body),
-            subtitle: Text(
-              tr('Deadline tugas', 'Task deadline'),
-              style: T.small,
+          );
+        }
+        for (final t in ts) {
+          rows.add(
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                Icons.flag_outlined,
+                size: 18,
+                color: C.warning,
+              ),
+              title: Text(t.title, style: T.body),
+              subtitle: Text(
+                tr('Deadline tugas', 'Task deadline'),
+                style: T.small,
+              ),
+              onTap: () => context.go('/w/$workspaceId/tasks?t=${t.id}'),
             ),
-            onTap: () => context.go('/w/$workspaceId/tasks?t=${t.id}'),
-          ),
-        );
+          );
+        }
       }
     }
 
@@ -2352,7 +2754,10 @@ class _Agenda extends StatelessWidget {
           ),
           const SizedBox(height: S.s3),
           Btn(
-            tr('Jadwal baru', 'New schedule'),
+            tr(
+              'Tambah di ${dayMonth(activeDay)}',
+              'Add on ${dayMonth(activeDay)}',
+            ),
             kind: BtnKind.primary,
             icon: Icons.add,
             onPressed: () => onCreateAt(
@@ -2370,6 +2775,7 @@ class _Agenda extends StatelessWidget {
         children: [
           weekStrip,
           const SizedBox(height: S.s3),
+          ?jumpBanner,
           if (rows.isEmpty) emptyCard else ...rows,
         ],
       );
@@ -2379,6 +2785,7 @@ class _Agenda extends StatelessWidget {
       children: [
         weekStrip,
         const SizedBox(height: S.s3),
+        ?jumpBanner,
         Expanded(
           child: rows.isEmpty ? emptyCard : ListView(children: rows),
         ),
@@ -2482,38 +2889,52 @@ class _AvailabilityView extends StatelessWidget {
           borderRadius: BorderRadius.circular(S.rMd),
           border: Border.all(color: C.border),
         ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    tr(
-                      'Cari waktu rapat sepakat bersama tim',
-                      'Find agreed meeting times with your team',
-                    ),
-                    style: T.bodyStrong,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final info = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr(
+                    'Cari waktu rapat sepakat bersama tim',
+                    'Find agreed meeting times with your team',
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    tr(
-                      'Isi rentang jam luangmu; Coora menghitung irisan waktu terbaik yang bebas bentrok.',
-                      'Submit your free hours; Coora finds overlapping windows with minimal conflicts.',
-                    ),
-                    style: T.small.copyWith(color: C.textSecondary),
+                  style: T.bodyStrong,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  tr(
+                    'Isi rentang jam luangmu; Coora menghitung irisan waktu terbaik yang bebas bentrok.',
+                    'Submit your free hours; Coora finds overlapping windows with minimal conflicts.',
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(width: S.s3),
-            Btn(
+                  style: T.small.copyWith(color: C.textSecondary),
+                ),
+              ],
+            );
+            final addBtn = Btn(
               tr('Tambah slot', 'Add slot'),
               kind: BtnKind.primary,
               icon: Icons.add,
               onPressed: onAdd,
-            ),
-          ],
+            );
+            if (box.maxWidth < 520) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  info,
+                  const SizedBox(height: S.s3),
+                  Align(alignment: Alignment.centerLeft, child: addBtn),
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: info),
+                const SizedBox(width: S.s3),
+                addBtn,
+              ],
+            );
+          },
         ),
       ),
       const SizedBox(height: S.s4),
@@ -2569,9 +2990,9 @@ class _AvailabilityView extends StatelessWidget {
                         : C.border,
                   ),
                 ),
-                child: Row(
-                  children: [
-                    Container(
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final iconBox = Container(
                       width: 36,
                       height: 36,
                       decoration: BoxDecoration(
@@ -2589,53 +3010,81 @@ class _AvailabilityView extends StatelessWidget {
                             ? C.success
                             : C.warning,
                       ),
-                    ),
-                    const SizedBox(width: S.s3),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _fmtRange(slot.start, slot.end),
-                            style: T.bodyStrong,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            [
+                    );
+                    final details = Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _fmtRange(slot.start, slot.end),
+                          style: T.bodyStrong,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            tr(
+                              '${slot.availableCount} tersedia',
+                              '${slot.availableCount} available',
+                            ),
+                            if (slot.maybeUserIds.isNotEmpty)
                               tr(
-                                '${slot.availableCount} tersedia',
-                                '${slot.availableCount} available',
+                                '${slot.maybeUserIds.length} mungkin',
+                                '${slot.maybeUserIds.length} maybe',
                               ),
-                              if (slot.maybeUserIds.isNotEmpty)
-                                tr(
-                                  '${slot.maybeUserIds.length} mungkin',
-                                  '${slot.maybeUserIds.length} maybe',
+                            if (slot.unavailableUserIds.isNotEmpty)
+                              tr(
+                                '${slot.unavailableUserIds.length} bentrok',
+                                enCount(
+                                  slot.unavailableUserIds.length,
+                                  'conflict',
                                 ),
-                              if (slot.unavailableUserIds.isNotEmpty)
-                                tr(
-                                  '${slot.unavailableUserIds.length} bentrok',
-                                  '${slot.unavailableUserIds.length} conflict',
-                                ),
-                              if (slot.availableUserIds.isNotEmpty)
-                                slot.availableUserIds
-                                    .map((uid) => resolveName(uid))
-                                    .join(', '),
-                            ].join(' · '),
-                            style: T.small.copyWith(color: C.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: S.s2),
-                    Btn(
+                              ),
+                            if (slot.availableUserIds.isNotEmpty)
+                              slot.availableUserIds
+                                  .map((uid) => resolveName(uid))
+                                  .join(', '),
+                          ].join(' · '),
+                          style: T.small.copyWith(color: C.textSecondary),
+                        ),
+                      ],
+                    );
+                    final scheduleBtn = Btn(
                       tr('Buat rapat', 'Schedule'),
                       kind: slot.unavailableUserIds.isEmpty
                           ? BtnKind.primary
                           : BtnKind.secondary,
                       icon: Icons.add,
                       onPressed: () => onScheduleSlot(slot.start, slot.end),
-                    ),
-                  ],
+                    );
+                    if (box.maxWidth < 520) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              iconBox,
+                              const SizedBox(width: S.s3),
+                              Expanded(child: details),
+                            ],
+                          ),
+                          const SizedBox(height: S.s3),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: scheduleBtn,
+                          ),
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        iconBox,
+                        const SizedBox(width: S.s3),
+                        Expanded(child: details),
+                        const SizedBox(width: S.s2),
+                        scheduleBtn,
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -3221,7 +3670,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                         hasConflict
                             ? tr(
                                 '${c.unavailable} anggota berhalangan di jam ini (${c.available} tersedia, ${c.maybe} mungkin).',
-                                '${c.unavailable} member(s) unavailable at this time (${c.available} available, ${c.maybe} maybe).',
+                                '${enCount(c.unavailable, 'member')} unavailable at this time (${c.available} available, ${c.maybe} maybe).',
                               )
                             : tr(
                                 'Waktu sepakat cocok: ${c.available} tersedia${c.maybe > 0 ? ', ${c.maybe} mungkin' : ''}.',
@@ -3398,8 +3847,8 @@ class _MyCalendarPageState extends State<MyCalendarPage> {
                         'Schedules across all your workspaces will appear here.',
                       )
                     : tr(
-                        'Jadwal mendatang dari ${data.workspaces.length} workspace-mu (${DateTime.now().timeZoneName}).',
-                        'Upcoming schedules from ${data.workspaces.length} workspaces (${DateTime.now().timeZoneName}).',
+                        'Jadwal mendatang dari ${data.workspaces.length} workspace-mu (${shortTimeZoneLabel(DateTime.now())}).',
+                        'Upcoming schedules from ${enCount(data.workspaces.length, 'workspace')} (${shortTimeZoneLabel(DateTime.now())}).',
                       ),
                 style: T.body.copyWith(color: C.textSecondary, fontSize: 16),
               ),

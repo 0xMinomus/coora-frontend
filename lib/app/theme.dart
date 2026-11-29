@@ -308,7 +308,6 @@ ThemeData buildTheme() {
       contentTextStyle: T.body.copyWith(color: Colors.white),
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(S.rSm)),
-      width: 420,
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: C.surface,

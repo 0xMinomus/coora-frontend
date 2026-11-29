@@ -167,7 +167,7 @@ class _WorkspaceSidebarTileState extends State<WorkspaceSidebarTile> {
     final blockerNote = widget.w.openBlockers > 0
         ? tr(
             ', ${widget.w.openBlockers} masalah terbuka',
-            ', ${widget.w.openBlockers} open problems',
+            ', ${enCount(widget.w.openBlockers, 'open problem')}',
           )
         : '';
     final label = widget.open

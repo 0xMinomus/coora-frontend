@@ -38,7 +38,8 @@ bool isCompact(BuildContext c) => MediaQuery.sizeOf(c).width < 900;
 
 bool get allowAutofocus =>
     defaultTargetPlatform != TargetPlatform.iOS &&
-    defaultTargetPlatform != TargetPlatform.macOS;
+    defaultTargetPlatform != TargetPlatform.macOS &&
+    defaultTargetPlatform != TargetPlatform.android;
 
 /// Preferensi tampilan yang disimpan di browser dan berlaku seketika.
 abstract final class Prefs {
@@ -958,9 +959,16 @@ String errorText(Object e) => switch (e) {
 };
 
 void toast(BuildContext context, String message) {
+  final wide = MediaQuery.sizeOf(context).width >= 460;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(message),
+        width: wide ? 420 : null,
+        margin: wide ? null : const EdgeInsets.all(16),
+      ),
+    );
 }
 
 /// Layar status penuh (kosong, gagal, akses ditolak).
@@ -1511,11 +1519,13 @@ class _SegmentedTabsState extends State<SegmentedTabs> {
   final _stack = GlobalKey();
   late var _keys = [for (final _ in widget.labels) GlobalKey()];
   Rect? _thumb;
+  double? _lastWidth;
+  bool _measureScheduled = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    _scheduleMeasure();
   }
 
   @override
@@ -1524,7 +1534,16 @@ class _SegmentedTabsState extends State<SegmentedTabs> {
     if (old.labels.length != widget.labels.length) {
       _keys = [for (final _ in widget.labels) GlobalKey()];
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    _scheduleMeasure();
+  }
+
+  void _scheduleMeasure() {
+    if (_measureScheduled) return;
+    _measureScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureScheduled = false;
+      _measure();
+    });
   }
 
   void _measure() {
@@ -1540,16 +1559,22 @@ class _SegmentedTabsState extends State<SegmentedTabs> {
   @override
   Widget build(BuildContext context) {
     final thumb = _thumb;
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: C.surface,
-        borderRadius: BorderRadius.circular(S.rSm + 2),
-        border: Border.all(color: C.border),
-      ),
-      child: Stack(
-        key: _stack,
-        children: [
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (_lastWidth != constraints.maxWidth) {
+          _lastWidth = constraints.maxWidth;
+          _scheduleMeasure();
+        }
+        return Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: C.surface,
+            borderRadius: BorderRadius.circular(S.rSm + 2),
+            border: Border.all(color: C.border),
+          ),
+          child: Stack(
+            key: _stack,
+            children: [
           if (thumb != null)
             AnimatedPositioned(
               left: thumb.left,
@@ -1635,10 +1660,12 @@ class _SegmentedTabsState extends State<SegmentedTabs> {
                     ),
                   ),
                 ),
-            ],
-          ),
-        ],
-      ),
+              ],
+            ),
+          ],
+        ),
+      );
+      },
     );
   }
 }

@@ -8,6 +8,7 @@ import 'demo_api.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'page_cache.dart';
+import 'web_media.dart';
 
 const demoMode = bool.fromEnvironment('COORA_DEMO');
 
@@ -146,6 +147,7 @@ class Session extends ChangeNotifier {
         s._refreshToken = null;
       }
     }
+    setAuthCookie(s.isSignedIn);
     return s;
   }
 
@@ -318,6 +320,7 @@ class Session extends ChangeNotifier {
     _refreshToken = r.refreshToken;
     user = hydrated;
     expired = false;
+    setAuthCookie(true);
     await _prefs.setString(_kAccess, r.accessToken);
     await _prefs.setString(_kRefresh, r.refreshToken);
     await _prefs.setString(_kUser, jsonEncode(hydrated.toJson()));
@@ -372,6 +375,7 @@ class Session extends ChangeNotifier {
     _refreshToken = null;
     user = null;
     this.expired = expired;
+    setAuthCookie(false);
     pageCache.clear();
     if (uid != null) await _prefs.remove('$_kNeedsProfilePrefix$uid');
     await _prefs.remove(_kInvite);

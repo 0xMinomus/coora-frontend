@@ -25,13 +25,12 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   void initState() {
     super.initState();
     final u = AppScope.of(context).session.user;
-    _name = TextEditingController(text: u?.displayName ?? '')
-      ..addListener(() => setState(() {}));
+    _name = TextEditingController(text: u?.displayName ?? '');
     _username = TextEditingController(
       text: (u?.username.isNotEmpty ?? false)
           ? u!.username
           : suggestUsername(u?.email ?? '', u?.displayName ?? ''),
-    )..addListener(() => setState(() {}));
+    );
   }
 
   @override
@@ -66,11 +65,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
 
   @override
   Widget build(BuildContext context) {
-    final previewName = _name.text.trim().isNotEmpty
-        ? _name.text.trim()
-        : tr('Nama tampilan', 'Display name');
-    final rawHandle = _username.text.trim().toLowerCase();
-    final previewHandle = '@${rawHandle.isNotEmpty ? rawHandle : 'username'}';
+    final avatarUrl = AppScope.of(context).session.user?.avatarUrl;
 
     return Scaffold(
       backgroundColor: C.surface,
@@ -111,80 +106,84 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
                               ),
                             ),
                             const SizedBox(height: S.s5),
-                            Panel(
-                              color: C.subtle,
-                              padding: S.s3,
-                              child: Row(
-                                children: [
-                                  Avatar(
-                                    previewName,
-                                    size: 40,
-                                    url: AppScope.of(context).session.user?.avatarUrl,
-                                  ),
-                                  const SizedBox(width: S.s3),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          previewName,
-                                          style: T.bodyStrong,
-                                          overflow: TextOverflow.ellipsis,
+                            ListenableBuilder(
+                              listenable: Listenable.merge([_name, _username]),
+                              builder: (context, _) {
+                                final previewName = _name.text.trim().isNotEmpty
+                                    ? _name.text.trim()
+                                    : tr('Nama tampilan', 'Display name');
+                                final rawHandle =
+                                    _username.text.trim().toLowerCase();
+                                final previewHandle =
+                                    '@${rawHandle.isNotEmpty ? rawHandle : 'username'}';
+                                return Panel(
+                                  color: C.subtle,
+                                  padding: S.s3,
+                                  child: Row(
+                                    children: [
+                                      Avatar(
+                                        previewName,
+                                        size: 40,
+                                        url: avatarUrl,
+                                      ),
+                                      const SizedBox(width: S.s3),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              previewName,
+                                              style: T.bodyStrong,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            Text(
+                                              previewHandle,
+                                              style: T.small,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
                                         ),
-                                        Text(
-                                          previewHandle,
-                                          style: T.small,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
+                                );
+                              },
                             ),
                             const SizedBox(height: S.s5),
                             FieldLabel(tr('Nama tampilan', 'Display name')),
-                            Semantics(
-                              label: tr('Nama tampilan', 'Display name'),
-                              textField: true,
-                              child: TextFormField(
-                                controller: _name,
-                                autofocus: allowAutofocus,
-                                style: T.body,
-                                maxLength: 60,
-                                textInputAction: TextInputAction.next,
-                                decoration: InputDecoration(
-                                  hintText: tr(
-                                    'Contoh: Anggra Krishna',
-                                    'Example: Anggra Krishna',
-                                  ),
-                                  counterText: '',
+                            TextFormField(
+                              controller: _name,
+                              autofocus: allowAutofocus,
+                              style: T.body,
+                              maxLength: 60,
+                              textInputAction: TextInputAction.next,
+                              decoration: InputDecoration(
+                                hintText: tr(
+                                  'Contoh: Anggra Krishna',
+                                  'Example: Anggra Krishna',
                                 ),
-                                validator: (v) => (v ?? '').trim().isEmpty
-                                    ? tr('Nama wajib diisi.', 'Name is required.')
-                                    : null,
+                                counterText: '',
                               ),
+                              validator: (v) => (v ?? '').trim().isEmpty
+                                  ? tr('Nama wajib diisi.', 'Name is required.')
+                                  : null,
                             ),
                             const SizedBox(height: S.s4),
                             const FieldLabel('Username'),
-                            Semantics(
-                              label: 'Username',
-                              textField: true,
-                              child: TextFormField(
-                                controller: _username,
-                                style: T.body,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                maxLength: 20,
-                                onFieldSubmitted: (_) => _submit(),
-                                decoration: InputDecoration(
-                                  prefixText: '@',
-                                  hintText: tr('contoh: anggra.k', 'e.g. anggra.k'),
-                                  counterText: '',
-                                ),
-                                validator: validateUsername,
+                            TextFormField(
+                              controller: _username,
+                              style: T.body,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              maxLength: 20,
+                              onFieldSubmitted: (_) => _submit(),
+                              decoration: InputDecoration(
+                                prefixText: '@',
+                                hintText: tr('contoh: anggra.k', 'e.g. anggra.k'),
+                                counterText: '',
                               ),
+                              validator: validateUsername,
                             ),
                             const SizedBox(height: S.s2),
                             Text(

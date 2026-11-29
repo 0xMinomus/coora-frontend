@@ -39,7 +39,7 @@ class _BoardPageState extends State<BoardPage> {
   StreamSubscription<RealtimeEvent>? _sub;
 
   /// Check-in terbaru per tugas. Tanpa kunci berarti belum termuat.
-  Map<String, int?> _progress = const {};
+  Map<String, int?> _progress = {};
   int _progressRun = 0;
 
   CooraApi get _api => AppScope.of(context).session.api;
@@ -57,7 +57,7 @@ class _BoardPageState extends State<BoardPage> {
       _tasks = board.tasks;
       _blocked = board.blocked;
       _blockerText = board.blockerText;
-      _progress = board.progress;
+      _progress = Map<String, int?>.from(board.progress);
       _loading = false;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -129,7 +129,7 @@ class _BoardPageState extends State<BoardPage> {
       _tasks,
       _blocked,
       _blockerText,
-      _progress,
+      Map<String, int?>.from(_progress),
     );
   }
 
@@ -143,12 +143,13 @@ class _BoardPageState extends State<BoardPage> {
       fetchCheckins: _api.checkins,
     );
     if (!mounted || run != _progressRun) return;
-    for (final t in _tasks) {
-      if (!next.containsKey(t.id) && _progress.containsKey(t.id)) {
-        next[t.id] = _progress[t.id];
-      }
-    }
-    setState(() => _progress = next);
+    final merged = <String, int?>{
+      ...next,
+      for (final t in _tasks)
+        if (!next.containsKey(t.id) && _progress.containsKey(t.id))
+          t.id: _progress[t.id],
+    };
+    setState(() => _progress = merged);
     _remember();
   }
 
@@ -233,7 +234,8 @@ class _BoardPageState extends State<BoardPage> {
   }
 
   Future<void> _newTask([TaskStatus s = TaskStatus.notStarted]) async {
-    final home = AppScope.of(context).home;
+    final scope = AppScope.of(context);
+    final home = scope.home;
     final w = _w;
     final t = await showTaskForm(
       context,
@@ -243,13 +245,25 @@ class _BoardPageState extends State<BoardPage> {
       status: s,
     );
     if (t != null && mounted) {
+      final switchedToAll =
+          _filter == _Filter.mine && t.assigneeId != scope.session.user?.id;
       invalidateWorkspaceCache(widget.id);
       setState(() {
-        _tasks = [..._tasks, t];
-        _progress[t.id] = null;
+        _tasks = [..._tasks.where((x) => x.id != t.id), t];
+        _progress = {..._progress, t.id: null};
+        if (switchedToAll) _filter = _Filter.all;
       });
       _remember();
       home.refresh().ignore();
+      toast(
+        context,
+        switchedToAll
+            ? tr(
+                'Tugas berhasil dibuat · Menampilkan Semua tugas.',
+                'Task created · Showing All tasks.',
+              )
+            : tr('Tugas berhasil dibuat.', 'Task created.'),
+      );
     }
   }
 

@@ -1,4 +1,8 @@
+import 'dart:async' show unawaited;
+
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 
@@ -7,6 +11,7 @@ import '../../app/theme.dart';
 import '../../core/models.dart';
 import '../../core/page_cache.dart';
 import '../../core/session.dart';
+import '../../core/web_media.dart';
 import '../../shared/ui.dart';
 
 /// F-04. Mengembalikan id workspace baru setelah link undangan ditawarkan.
@@ -42,6 +47,7 @@ class _CreateWorkspaceState extends State<_CreateWorkspace> {
   }
 
   Future<void> _submit() async {
+    if (_busy) return;
     if (!_form.currentState!.validate()) return;
     final scope = AppScope.of(context);
     setState(() {
@@ -54,7 +60,11 @@ class _CreateWorkspaceState extends State<_CreateWorkspace> {
         _desc.text.trim(),
       );
       await scope.home.refresh();
-      if (mounted) Navigator.of(context).pop(w);
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route?.isCurrent ?? false) {
+        Navigator.of(context).pop(w);
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -66,57 +76,62 @@ class _CreateWorkspaceState extends State<_CreateWorkspace> {
   }
 
   @override
-  Widget build(BuildContext context) => Form(
-    key: _form,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FieldLabel(tr('Nama workspace', 'Workspace name')),
-        TextFormField(
-          controller: _name,
-          autofocus: allowAutofocus,
-          maxLength: 80,
-          style: T.body,
-          decoration: InputDecoration(
-            hintText: tr('Contoh: RPL Kelompok 3', 'Example: SE Group 3'),
-            counterText: '',
-          ),
-          validator: (v) => (v ?? '').trim().isEmpty
-              ? tr('Nama workspace wajib diisi.', 'Workspace name is required.')
-              : null,
-          onFieldSubmitted: (_) => _submit(),
-        ),
-        const SizedBox(height: S.s4),
-        FieldLabel(tr('Deskripsi (opsional)', 'Description (optional)')),
-        TextFormField(
-          controller: _desc,
-          maxLength: 200,
-          style: T.body,
-          decoration: InputDecoration(
-            hintText: tr(
-              'Mata kuliah atau proyeknya',
-              'Course or project details',
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_busy,
+    child: Form(
+      key: _form,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FieldLabel(tr('Nama workspace', 'Workspace name')),
+          TextFormField(
+            controller: _name,
+            enabled: !_busy,
+            autofocus: allowAutofocus,
+            maxLength: 80,
+            style: T.body,
+            decoration: InputDecoration(
+              hintText: tr('Contoh: RPL Kelompok 3', 'Example: SE Group 3'),
+              counterText: '',
             ),
-            counterText: '',
+            validator: (v) => (v ?? '').trim().isEmpty
+                ? tr('Nama workspace wajib diisi.', 'Workspace name is required.')
+                : null,
+            onFieldSubmitted: (_) => _submit(),
           ),
-          onFieldSubmitted: (_) => _submit(),
-        ),
-        if (_error != null) ...[
-          const SizedBox(height: S.s3),
-          Text(_error!, style: T.small.copyWith(color: C.danger)),
+          const SizedBox(height: S.s4),
+          FieldLabel(tr('Deskripsi (opsional)', 'Description (optional)')),
+          TextFormField(
+            controller: _desc,
+            enabled: !_busy,
+            maxLength: 200,
+            style: T.body,
+            decoration: InputDecoration(
+              hintText: tr(
+                'Mata kuliah atau proyeknya',
+                'Course or project details',
+              ),
+              counterText: '',
+            ),
+            onFieldSubmitted: (_) => _submit(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: S.s3),
+            Text(_error!, style: T.small.copyWith(color: C.danger)),
+          ],
+          const SizedBox(height: S.s5),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Btn(
+              tr('Buat workspace', 'Create workspace'),
+              kind: BtnKind.primary,
+              icon: Icons.add,
+              busy: _busy,
+              onPressed: _submit,
+            ),
+          ),
         ],
-        const SizedBox(height: S.s5),
-        Align(
-          alignment: Alignment.centerRight,
-          child: Btn(
-            tr('Buat workspace', 'Create workspace'),
-            kind: BtnKind.primary,
-            icon: Icons.add,
-            busy: _busy,
-            onPressed: _submit,
-          ),
-        ),
-      ],
+      ),
     ),
   );
 }
@@ -333,14 +348,28 @@ class _InviteState extends State<_Invite> {
   }
 }
 
-/// F-06. Halaman izin Google dibuka di tab baru, tidak boleh di iframe.
+/// F-06. Halaman izin Google dibuka di tab baru di desktop, atau redirect langsung di mobile.
 Future<void> connectGoogle(BuildContext context) async {
   final scope = AppScope.of(context);
-  // Tab dibuka sebelum await: setelahnya browser bisa menganggapnya popup.
-  final tab = demoMode ? null : web.window.open('', '_blank');
+  try {
+    saveSessionStorage(
+      'coora.drive_return',
+      GoRouterState.of(context).uri.toString(),
+    );
+  } catch (_) {}
+  final isMobile =
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.android;
+  // Tab dibuka sebelum await di desktop: setelahnya browser bisa menganggapnya popup.
+  // Di mobile Safari/Chrome, window.open kosong diblokir atau menangguhkan tab asal.
+  final tab = (demoMode || isMobile) ? null : web.window.open('', '_blank');
   try {
     final url = await scope.session.api.googleAuthUrl();
-    if (tab != null) tab.location.href = url;
+    if (tab != null) {
+      tab.location.href = url;
+    } else if (!demoMode) {
+      assignBrowserLocation(url);
+    }
     await scope.home.refresh();
     if (context.mounted && demoMode) {
       toast(context, tr('Google terhubung (simulasi).', 'Google connected (demo).'));
@@ -421,15 +450,6 @@ class _TaskFormState extends State<_TaskForm> {
     return list;
   }
 
-  @override
-  void initState() {
-    super.initState();
-    _title.addListener(_changed);
-    _desc.addListener(_changed);
-  }
-
-  void _changed() => setState(() {});
-
   /// Tugas baru selalu bisa dibuat; tugas lama hanya disimpan bila berubah.
   bool get _dirty {
     final t = widget.task;
@@ -497,6 +517,7 @@ class _TaskFormState extends State<_TaskForm> {
   }
 
   Future<void> _submit() async {
+    if (_busy) return;
     if (!_form.currentState!.validate()) return;
     final scope = AppScope.of(context);
     final api = scope.session.api;
@@ -526,8 +547,14 @@ class _TaskFormState extends State<_TaskForm> {
               clearDueAt: _due == null && t.dueAt != null,
             );
       invalidateWorkspaceCache(widget.workspaceId);
-      await scope.home.refresh().catchError((_) => HomeData.fromJson(const {}));
-      if (mounted) Navigator.of(context).pop(saved);
+      unawaited(
+        scope.home.refresh().catchError((_) => HomeData.fromJson(const {})),
+      );
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route?.isCurrent ?? false) {
+        Navigator.of(context).pop(saved);
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -552,28 +579,33 @@ class _TaskFormState extends State<_TaskForm> {
         ? null
         : sortedMembers.where((m) => m.userId == _assignee).firstOrNull;
 
-    return Form(
-      key: _form,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FieldLabel(tr('Judul tugas', 'Task title')),
-          TextFormField(
-            controller: _title,
-            autofocus: allowAutofocus,
-            maxLength: 160,
-            style: T.body,
-            decoration: InputDecoration(
-              hintText: tr(
-                'Contoh: Susun ERD awal',
-                'Example: Draft initial ERD',
+    return PopScope(
+      canPop: !_busy,
+      child: Form(
+        key: _form,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FieldLabel(tr('Judul tugas', 'Task title')),
+            TextFormField(
+              controller: _title,
+              enabled: !_busy,
+              autofocus: allowAutofocus,
+              maxLength: 160,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => _submit(),
+              style: T.body,
+              decoration: InputDecoration(
+                hintText: tr(
+                  'Contoh: Susun ERD awal',
+                  'Example: Draft initial ERD',
+                ),
+                counterText: '',
               ),
-              counterText: '',
+              validator: (v) => (v ?? '').trim().isEmpty
+                  ? tr('Judul tugas wajib diisi.', 'Task title is required.')
+                  : null,
             ),
-            validator: (v) => (v ?? '').trim().isEmpty
-                ? tr('Judul tugas wajib diisi.', 'Task title is required.')
-                : null,
-          ),
           const SizedBox(height: S.s4),
           FieldLabel(tr('Pemilik', 'Owner')),
           LayoutBuilder(
@@ -682,8 +714,11 @@ class _TaskFormState extends State<_TaskForm> {
                 ],
                 builder: (context, controller, _) => InkWell(
                   borderRadius: BorderRadius.circular(S.rMd),
-                  onTap: () =>
-                      controller.isOpen ? controller.close() : controller.open(),
+                  onTap: _busy
+                      ? null
+                      : () => controller.isOpen
+                          ? controller.close()
+                          : controller.open(),
                   child: Container(
                     constraints: const BoxConstraints(minHeight: 46),
                     padding: const EdgeInsets.symmetric(
@@ -752,7 +787,7 @@ class _TaskFormState extends State<_TaskForm> {
                 _due == null ? tr('Pilih tanggal', 'Pick date') : longDate(_due!),
                 icon: Icons.calendar_today_outlined,
                 expand: true,
-                onPressed: _pick,
+                onPressed: _busy ? null : _pick,
               ),
             ),
             if (_due != null) ...[
@@ -760,13 +795,15 @@ class _TaskFormState extends State<_TaskForm> {
               Btn(
                 tr('Pukul ${hhmm(_due!)}', 'At ${hhmm(_due!)}'),
                 icon: Icons.schedule,
-                onPressed: _pickTime,
+                onPressed: _busy ? null : _pickTime,
               ),
               const SizedBox(width: S.s1),
               IconBtn(
                 Icons.close,
                 label: tr('Hapus deadline', 'Clear deadline'),
-                onTap: () => setState(() => _due = null),
+                onTap: () {
+                  if (!_busy) setState(() => _due = null);
+                },
               ),
             ],
           ],
@@ -775,6 +812,7 @@ class _TaskFormState extends State<_TaskForm> {
         FieldLabel(tr('Catatan (opsional)', 'Notes (optional)')),
         TextFormField(
           controller: _desc,
+          enabled: !_busy,
           minLines: 2,
           maxLines: 4,
           style: T.body,
@@ -792,18 +830,24 @@ class _TaskFormState extends State<_TaskForm> {
         const SizedBox(height: S.s5),
         Align(
           alignment: Alignment.centerRight,
-          child: Btn(
-            widget.task == null
-                ? tr('Buat tugas', 'Create task')
-                : tr('Simpan perubahan', 'Save changes'),
-            kind: BtnKind.primary,
-            icon: widget.task == null ? Icons.add : null,
-            busy: _busy,
-            onPressed: _dirty ? _submit : null,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([_title, _desc]),
+            builder: (context, _) => Btn(
+              _busy
+                  ? tr('Menyimpan...', 'Saving...')
+                  : (widget.task == null
+                      ? tr('Buat tugas', 'Create task')
+                      : tr('Simpan perubahan', 'Save changes')),
+              kind: BtnKind.primary,
+              icon: widget.task == null ? Icons.add : null,
+              busy: _busy,
+              onPressed: _dirty ? _submit : null,
+            ),
           ),
         ),
       ],
     ),
+  ),
   );
   }
 }

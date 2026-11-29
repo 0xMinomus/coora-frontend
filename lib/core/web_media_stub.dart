@@ -8,6 +8,12 @@ String? takeSessionStorage(String key) => null;
 
 void replaceBrowserPath(String path) {}
 
+void assignBrowserLocation(String url) {}
+
+String currentBrowserPath() => '/';
+
+void setAuthCookie(bool signedIn) {}
+
 bool openExternalTabWeb(String url) => false;
 
 String createBlobUrl(Uint8List bytes, String mimeType) => '';

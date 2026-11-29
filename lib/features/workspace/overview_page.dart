@@ -41,11 +41,41 @@ class _Data {
 }
 
 /// F-12: ringkasan workspace.
-class OverviewPage extends StatelessWidget {
+class OverviewPage extends StatefulWidget {
   const OverviewPage({super.key, required this.id});
   final String id;
 
+  @override
+  State<OverviewPage> createState() => _OverviewPageState();
+}
+
+class _OverviewPageState extends State<OverviewPage>
+    with WidgetsBindingObserver {
+  bool _google = false;
+  VoidCallback? _reload;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_google && mounted) {
+      pageCache.remove('overview-v2-${widget.id}');
+      _reload?.call();
+    }
+  }
+
   Future<_Data> _load(CooraApi api) async {
+    final id = widget.id;
     final w = await api.workspace(id);
     final r = await Future.wait<Object>([
       api.members(id),
@@ -60,10 +90,15 @@ class OverviewPage extends StatelessWidget {
       files = (await api.googleFiles(id))
           .where((f) => !isHiddenFileType(f.type))
           .toList();
+    } on ApiError {
+      // Tetap lanjut agar ringkasan workspace tidak gagal dimuat.
+    }
+    try {
       google = await api.googleConnected();
     } on ApiError {
-      // Kartu file menampilkan keadaan belum terhubung.
+      // Status koneksi Google opsional.
     }
+    _google = google;
     final tasks = r[1] as List<Task>;
     final progress = await fetchTaskProgressBatch(
       workspaceId: id,
@@ -84,6 +119,7 @@ class OverviewPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final id = widget.id;
     final api = AppScope.of(context).session.api;
     return Loader<_Data>(
       cacheKey: 'overview-v2-$id',
@@ -94,6 +130,8 @@ class OverviewPage extends StatelessWidget {
         return d;
       },
       builder: (context, d, reload) {
+        _reload = reload;
+        _google = d.google;
         final scope = AppScope.of(context);
         return ListenableBuilder(
           listenable: Listenable.merge([scope.onlinePresence, scope.session]),
@@ -119,12 +157,7 @@ class OverviewPage extends StatelessWidget {
                   names: names,
                 ),
                 const SizedBox(height: S.s4),
-                _FilesCard(
-                  id: id,
-                  files: d.files,
-                  google: d.google,
-                  reload: reload,
-                ),
+                _FilesCard(id: id, files: d.files),
               ],
             );
 
@@ -1075,7 +1108,7 @@ class _WorkloadState extends State<_Workload> {
               Text(
                 tr(
                   '$unassigned tugas belum punya pemilik',
-                  '$unassigned unassigned tasks',
+                  enCount(unassigned, 'unassigned task'),
                 ),
                 style: T.smallStrong.copyWith(color: C.warning),
               ),
@@ -1134,23 +1167,21 @@ class _GoogleBanner extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          fileCount > 0
-              ? tr('File kelompok butuh akses', 'Group files need access')
-              : tr(
-                  'Hubungkan Google untuk file kelompok',
-                  'Connect Google for group files',
-                ),
+          tr(
+            'Hubungkan Google Drive untuk buat file baru',
+            'Connect Google Drive to create new files',
+          ),
           style: T.bodyStrong,
         ),
         Text(
           fileCount > 0
               ? tr(
-                  'Hubungkan akun Google untuk membuka $fileCount file kelompok. Tugas tetap bisa dipakai.',
-                  'Connect your Google account to open $fileCount group files. Tasks still work without this.',
+                  '$fileCount file kelompok terdaftar. File yang sudah dibagikan bisa langsung dibuka di Coora. Hubungkan Google agar kamu bisa membuat Docs, Sheets, dan Slides baru langsung dari workspace.',
+                  'This workspace has ${enCount(fileCount, 'group file')}. Shared group files open right here in Coora. Connect Google so you can create new Docs, Sheets, and Slides directly from this workspace.',
                 )
               : tr(
-                  'Docs, Sheets, dan Slides kelompok bisa dibuka dari sini. Tugas tetap bisa dipakai tanpa ini.',
-                  'Group Docs, Sheets, and Slides open right here. Tasks still work without this.',
+                  'File yang sudah dibagikan bisa langsung dibuka di Coora. Hubungkan Google agar kamu bisa membuat Docs, Sheets, dan Slides baru langsung dari workspace.',
+                  'Shared group files open right here in Coora. Connect Google so you can create new Docs, Sheets, and Slides directly from this workspace.',
                 ),
           style: T.small,
         ),
@@ -1189,82 +1220,104 @@ class _GoogleBanner extends StatelessWidget {
 }
 
 class _FilesCard extends StatelessWidget {
-  const _FilesCard({
-    required this.id,
-    required this.files,
-    required this.google,
-    required this.reload,
-  });
+  const _FilesCard({required this.id, required this.files});
   final String id;
   final List<GoogleFile> files;
-  final bool google;
-  final VoidCallback reload;
 
   @override
-  Widget build(BuildContext context) => SectionCard(
-    title: tr('File kelompok', 'Group files'),
-    count: files.isEmpty ? null : files.length,
-    action: TextLink(
-      tr('Kelola file', 'Manage files'),
-      onTap: () => context.go('/w/$id/files'),
-    ),
-    child: files.isEmpty
-        ? EmptyNote(
-            icon: Icons.insert_drive_file_outlined,
-            title: tr('Belum ada file Google', 'No Google files yet'),
-            body: tr(
-              'Tautkan Docs, Sheets, atau Slides yang dipakai kelompok.',
-              'Link Docs, Sheets, or Slides used by your group.',
-            ),
-            action: Btn(
-              tr('Tambah file', 'Add file'),
-              icon: Icons.add,
-              onPressed: () => context.go('/w/$id/files'),
-            ),
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: withDividers(
-              files
-                  .take(4)
-                  .map(
-                    (f) => Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: S.s4 + 4,
-                        vertical: S.s2,
-                      ),
-                      child: Row(
-                        children: [
-                          GoogleFileLogo(type: f.type, size: 24),
-                          const SizedBox(width: S.s3),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  f.title,
-                                  style: T.bodyStrong,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                Text(f.typeLabel, style: T.small),
-                              ],
-                            ),
+  Widget build(BuildContext context) {
+    final compact = isCompact(context);
+    return SectionCard(
+      title: tr('File kelompok', 'Group files'),
+      count: files.isEmpty ? null : files.length,
+      action: TextLink(
+        tr('Kelola file', 'Manage files'),
+        onTap: () => context.go('/w/$id/files'),
+      ),
+      child: files.isEmpty
+          ? EmptyNote(
+              icon: Icons.insert_drive_file_outlined,
+              title: tr('Belum ada file Google', 'No Google files yet'),
+              body: tr(
+                'Tautkan Docs, Sheets, atau Slides yang dipakai kelompok.',
+                'Link Docs, Sheets, or Slides used by your group.',
+              ),
+              action: Btn(
+                tr('Tambah file', 'Add file'),
+                icon: Icons.add,
+                onPressed: () => context.go('/w/$id/files'),
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: withDividers(
+                files
+                    .take(4)
+                    .map(
+                      (f) => InkWell(
+                        onTap: () => context.go('/w/$id/files'),
+                        hoverColor: C.canvas,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: S.s4 + 4,
+                            vertical: S.s2,
                           ),
-                          if (!google)
-                            Chip2(
-                              tr('Butuh akses', 'Needs access'),
-                              tone: Tone.warning,
-                            ),
-                          if (f.webViewUrl.isNotEmpty)
-                            TextLink(
-                              tr('Buka di Google', 'Open in Google'),
-                              onTap: () => openExternalTab(f.webViewUrl),
-                            ),
-                        ],
+                          child: Row(
+                            children: [
+                              GoogleFileLogo(type: f.type, size: 24),
+                              const SizedBox(width: S.s3),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      f.title,
+                                      style: T.bodyStrong,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Text(f.typeLabel, style: T.small),
+                                  ],
+                                ),
+                              ),
+                              if (!f.sharedAnyone) ...[
+                                Tooltip(
+                                  message: tr(
+                                    'File ini mungkin belum dibagikan ke semua orang. Pastikan izin akses di Google Drive jika gagal dibuka.',
+                                    'This file may not be shared with anyone with the link. Check Google Drive sharing permissions if it does not open.',
+                                  ),
+                                  child: Chip2(
+                                    tr('Cek akses Drive', 'Check Drive access'),
+                                  ),
+                                ),
+                                const SizedBox(width: S.s2),
+                              ],
+                              if (f.webViewUrl.isNotEmpty)
+                                compact
+                                    ? IconBtn(
+                                        Icons.open_in_new,
+                                        label: tr(
+                                          'Buka di Google',
+                                          'Open in Google',
+                                        ),
+                                        onTap: () =>
+                                            openExternalTab(f.webViewUrl),
+                                      )
+                                    : TextLink(
+                                        tr(
+                                          'Buka di Google',
+                                          'Open in Google',
+                                        ),
+                                        onTap: () =>
+                                            openExternalTab(f.webViewUrl),
+                                      ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+              ),
             ),
-          ),
-  );
+    );
+  }
 }

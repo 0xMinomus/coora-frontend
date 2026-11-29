@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -101,8 +102,12 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
     return sortWorkspaceFiles(merged, _pinnedIds);
   }
 
+  bool get _isMobilePlatform =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
   bool _defaultPreviewFor(GoogleFile f) =>
-      f.type == 'form' && f.previewUrl.isNotEmpty;
+      (f.type == 'form' || _isMobilePlatform) && f.previewUrl.isNotEmpty;
 
   @override
   void initState() {
@@ -206,12 +211,15 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
         // Status Google opsional; daftar file tetap tampil.
       }
       if (!mounted) return;
+      final compact = MediaQuery.sizeOf(context).width < 1000;
       setState(() {
         _serverFiles = serverFiles;
         _google = google;
         final all = _files;
         final keep = all.where((f) => f.id == _open?.id);
-        _open = keep.isNotEmpty ? keep.first : all.firstOrNull;
+        _open = keep.isNotEmpty
+            ? keep.first
+            : (compact ? null : all.firstOrNull);
         if (_open != null && keep.isEmpty) {
           _preview = _defaultPreviewFor(_open!);
         }
@@ -441,12 +449,15 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
     if (ok != true || !mounted) return;
     try {
       if (f.isLocal) {
+        final compact = MediaQuery.sizeOf(context).width < 1000;
         setState(() {
           _localFiles.removeWhere((x) => x.id == f.id);
           _pinnedIds.remove(f.id);
           _renames.remove(f.id);
           _embedStore.removeFile(f.id);
-          if (_open?.id == f.id) _open = _files.firstOrNull;
+          if (_open?.id == f.id) {
+            _open = compact ? null : _files.firstOrNull;
+          }
         });
         await _saveLocals();
         await _savePinned();
@@ -513,7 +524,7 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
         Text(
           tr(
             '${files.length} file kelompok di Google Workspace (Docs, Sheets, Slides)',
-            '${files.length} group files on Google Workspace (Docs, Sheets, Slides)',
+            '${enCount(files.length, 'group file')} on Google Workspace (Docs, Sheets, Slides)',
           ),
           style: T.body.copyWith(color: C.textSecondary),
         ),
@@ -553,6 +564,7 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
       );
     }
 
+    final desktopOpen = compact ? null : (_open ?? files.firstOrNull);
     final list = Container(
       decoration: BoxDecoration(
         color: C.surface,
@@ -568,7 +580,7 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
           children: [
             for (final f in files)
               ListTile(
-                selected: f.id == _open?.id,
+                selected: !compact && f.id == desktopOpen?.id,
                 selectedTileColor: C.accentSubtle,
                 selectedColor: C.text,
                 contentPadding: const EdgeInsets.symmetric(
@@ -596,92 +608,95 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
                   ],
                 ),
                 subtitle: Text(f.typeLabel, style: T.small),
-                onTap: () {
-                  if (compact) {
-                    openExternalTab(
-                      f.webViewUrl.isNotEmpty
-                          ? f.webViewUrl
-                          : (f.previewUrl.isNotEmpty ? f.previewUrl : f.embedUrl),
-                    );
-                  } else {
-                    _selectFile(f);
-                  }
-                },
-                trailing: PopupMenuButton<String>(
-                  tooltip: tr('Opsi file', 'File options'),
-                  padding: EdgeInsets.zero,
-                  color: C.surface,
-                  elevation: 6,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(S.rMd),
-                    side: BorderSide(color: C.border),
-                  ),
-                  icon: Icon(Icons.more_horiz, size: 18, color: C.icon),
-                  onSelected: (v) {
-                    switch (v) {
-                      case 'rename':
-                        _rename(f);
-                      case 'pin':
-                        _togglePin(f);
-                      case 'delete':
-                        _delete(f);
-                    }
-                  },
-                  itemBuilder: (_) {
-                    final pinned = _pinnedIds.contains(f.id);
-                    return [
-                      PopupMenuItem<String>(
-                        value: 'rename',
-                        height: 36,
-                        child: Row(
-                          children: [
-                            Icon(Icons.edit_outlined, size: 16, color: C.icon),
-                            const SizedBox(width: 10),
-                            Text(tr('Ubah nama', 'Rename'), style: T.body),
-                          ],
-                        ),
+                onTap: () => _selectFile(f),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (compact && f.webViewUrl.isNotEmpty)
+                      IconBtn(
+                        Icons.open_in_new,
+                        label: tr('Buka di Google', 'Open in Google'),
+                        onTap: () => openExternalTab(f.webViewUrl),
                       ),
-                      PopupMenuItem<String>(
-                        value: 'pin',
-                        height: 36,
-                        child: Row(
-                          children: [
-                            Icon(
-                              pinned ? Icons.push_pin_outlined : Icons.push_pin,
-                              size: 16,
-                              color: pinned ? C.icon : C.primary,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              pinned
-                                  ? tr('Lepas sematan', 'Unpin')
-                                  : tr('Sematkan', 'Pin'),
-                              style: T.body,
-                            ),
-                          ],
-                        ),
+                    PopupMenuButton<String>(
+                      tooltip: tr('Opsi file', 'File options'),
+                      padding: EdgeInsets.zero,
+                      color: C.surface,
+                      elevation: 6,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(S.rMd),
+                        side: BorderSide(color: C.border),
                       ),
-                      const PopupMenuDivider(height: 6),
-                      PopupMenuItem<String>(
-                        value: 'delete',
-                        height: 36,
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.delete_outline,
-                              size: 16,
-                              color: C.danger,
+                      icon: Icon(Icons.more_horiz, size: 18, color: C.icon),
+                      onSelected: (v) {
+                        switch (v) {
+                          case 'rename':
+                            _rename(f);
+                          case 'pin':
+                            _togglePin(f);
+                          case 'delete':
+                            _delete(f);
+                        }
+                      },
+                      itemBuilder: (_) {
+                        final pinned = _pinnedIds.contains(f.id);
+                        return [
+                          PopupMenuItem<String>(
+                            value: 'rename',
+                            height: 36,
+                            child: Row(
+                              children: [
+                                Icon(Icons.edit_outlined, size: 16, color: C.icon),
+                                const SizedBox(width: 10),
+                                Text(tr('Ubah nama', 'Rename'), style: T.body),
+                              ],
                             ),
-                            const SizedBox(width: 10),
-                            Text(
-                              tr('Hapus', 'Delete'),
-                              style: T.body.copyWith(color: C.danger),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'pin',
+                            height: 36,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  pinned
+                                      ? Icons.push_pin_outlined
+                                      : Icons.push_pin,
+                                  size: 16,
+                                  color: pinned ? C.icon : C.primary,
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  pinned
+                                      ? tr('Lepas sematan', 'Unpin')
+                                      : tr('Sematkan', 'Pin'),
+                                  style: T.body,
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                      ),
-                    ];
-                  },
+                          ),
+                          const PopupMenuDivider(height: 6),
+                          PopupMenuItem<String>(
+                            value: 'delete',
+                            height: 36,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.delete_outline,
+                                  size: 16,
+                                  color: C.danger,
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  tr('Hapus', 'Delete'),
+                                  style: T.body.copyWith(color: C.danger),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ];
+                      },
+                    ),
+                  ],
                 ),
               ),
           ],
@@ -695,6 +710,18 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
           if (mounted && widget.full) widget.onFullChanged(false);
         });
       }
+      final selected = _open;
+      if (selected != null) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              key: const ValueKey('files-viewer'),
+              child: _buildViewer(selected, compact: true),
+            ),
+          ],
+        );
+      }
       return ListView(
         children: [
           head,
@@ -704,139 +731,15 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
       );
     }
 
-    final f = _open;
+    final f = desktopOpen;
     if (f == null && widget.full) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.full) widget.onFullChanged(false);
       });
     }
-    final activeKey = f == null ? null : _embedStore.open(f, preview: _preview);
     final viewer = f == null
         ? const SizedBox.shrink()
-        : Container(
-            clipBehavior: Clip.antiAlias,
-            decoration: widget.full
-                ? BoxDecoration(color: C.surface)
-                : BoxDecoration(
-                    color: C.surface,
-                    borderRadius: BorderRadius.circular(S.rMd),
-                    border: Border.all(color: C.border),
-                  ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(S.s4, S.s2, S.s2, S.s2),
-                  child: Row(
-                    children: [
-                      GoogleFileLogo(type: f.type, size: 24),
-                      const SizedBox(width: S.s2),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              f.title,
-                              style: T.bodyStrong,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              widget.full
-                                  ? tr(
-                                      '${f.typeLabel}. Tekan Esc untuk keluar dari layar penuh.',
-                                      '${f.typeLabel}. Press Esc to exit fullscreen.',
-                                    )
-                                  : f.typeLabel,
-                              style: T.small,
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (f.embedUrl.isNotEmpty && f.previewUrl.isNotEmpty)
-                        TextLink(
-                          _preview
-                              ? tr('Mode edit', 'Edit mode')
-                              : tr('Baca saja', 'Read only'),
-                          onTap: () => setState(() {
-                            _preview = !_preview;
-                            _embedStore.open(f, preview: _preview);
-                          }),
-                        ),
-                      if (f.webViewUrl.isNotEmpty) ...[
-                        const SizedBox(width: S.s2),
-                        Btn(
-                          tr('Buka di Google', 'Open in Google'),
-                          onPressed: () => openExternalTab(f.webViewUrl),
-                        ),
-                      ],
-                      IconBtn(
-                        widget.full ? Icons.fullscreen_exit : Icons.fullscreen,
-                        label: widget.full
-                            ? tr('Kecilkan', 'Exit fullscreen')
-                            : tr('Layar penuh', 'Fullscreen'),
-                        onTap: () => widget.onFullChanged(!widget.full),
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-                if (f.shareError.isNotEmpty)
-                  Container(
-                    color: C.warningBg,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: S.s4,
-                      vertical: S.s2,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          size: 16,
-                          color: C.warning,
-                        ),
-                        const SizedBox(width: S.s2),
-                        Expanded(
-                          child: Text(
-                            tr(
-                              'Izin berbagi otomatis gagal diatur. Pastikan akses file di Google Workspace atau klik "Buka di Google".',
-                              'Could not set automatic share permissions. Check Google Workspace sharing or click "Open in Google".',
-                            ),
-                            style: T.small.copyWith(color: C.warning),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                Expanded(
-                  key: const ValueKey('files-embed-area'),
-                  child: FileEmbedKeepAliveStack(
-                    slots: _embedStore.slots.toList(growable: false),
-                    activeKey: activeKey,
-                    itemBuilder: (_, slot) => _Embed(
-                      key: _embedKey(slot.key),
-                      file: slot.file,
-                      url: slot.url,
-                    ),
-                  ),
-                ),
-                if (!widget.full)
-                  Container(
-                    color: C.canvas,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: S.s4,
-                      vertical: 6,
-                    ),
-                    child: Text(
-                      tr(
-                        'Editor tidak muncul? Pakai Chrome atau Buka di Google. Isinya tetap tersimpan di Google Workspace.',
-                        'Editor not loading? Try Chrome or Open in Google. Content stays saved on Google Workspace.',
-                      ),
-                      style: T.small,
-                    ),
-                  ),
-              ],
-            ),
-          );
+        : _buildViewer(f, compact: false);
 
     return CallbackShortcuts(
       bindings: widget.active && widget.full
@@ -872,15 +775,254 @@ class _FilesState extends State<_Files> with WidgetsBindingObserver {
       ),
     );
   }
+
+  Widget _buildViewer(GoogleFile f, {required bool compact}) {
+    final activeKey = _embedStore.open(f, preview: _preview);
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: widget.full && !compact
+          ? BoxDecoration(color: C.surface)
+          : BoxDecoration(
+              color: C.surface,
+              borderRadius: BorderRadius.circular(S.rMd),
+              border: Border.all(color: C.border),
+            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              compact ? S.s1 : S.s4,
+              S.s2,
+              S.s2,
+              S.s2,
+            ),
+            child: Row(
+              children: [
+                if (compact) ...[
+                  IconBtn(
+                    Icons.arrow_back,
+                    label: tr('Kembali ke daftar file', 'Back to file list'),
+                    onTap: () => setState(() => _open = null),
+                  ),
+                  const SizedBox(width: S.s1),
+                ],
+                GoogleFileLogo(type: f.type, size: compact ? 22 : 24),
+                const SizedBox(width: S.s2),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        f.title,
+                        style: T.bodyStrong,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        !compact && widget.full
+                            ? tr(
+                                '${f.typeLabel}. Tekan Esc untuk keluar dari layar penuh.',
+                                '${f.typeLabel}. Press Esc to exit fullscreen.',
+                              )
+                            : f.typeLabel,
+                        style: T.small,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                if (f.embedUrl.isNotEmpty && f.previewUrl.isNotEmpty)
+                  TextLink(
+                    _preview
+                        ? tr('Mode edit', 'Edit mode')
+                        : tr('Baca saja', 'Read only'),
+                    onTap: () => setState(() {
+                      _preview = !_preview;
+                      _embedStore.open(f, preview: _preview);
+                    }),
+                  ),
+                if (f.webViewUrl.isNotEmpty) ...[
+                  const SizedBox(width: S.s1),
+                  if (compact)
+                    IconBtn(
+                      Icons.open_in_new,
+                      label: tr('Buka di Google', 'Open in Google'),
+                      onTap: () => openExternalTab(f.webViewUrl),
+                    )
+                  else
+                    Btn(
+                      tr('Buka di Google', 'Open in Google'),
+                      onPressed: () => openExternalTab(f.webViewUrl),
+                    ),
+                ],
+                if (!compact)
+                  IconBtn(
+                    widget.full ? Icons.fullscreen_exit : Icons.fullscreen,
+                    label: widget.full
+                        ? tr('Kecilkan', 'Exit fullscreen')
+                        : tr('Layar penuh', 'Fullscreen'),
+                    onTap: () => widget.onFullChanged(!widget.full),
+                  ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          if (f.shareError.isNotEmpty)
+            Container(
+              color: C.warningBg,
+              padding: const EdgeInsets.symmetric(
+                horizontal: S.s4,
+                vertical: S.s2,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 16,
+                    color: C.warning,
+                  ),
+                  const SizedBox(width: S.s2),
+                  Expanded(
+                    child: Text(
+                      tr(
+                        'Izin berbagi otomatis gagal diatur. Pastikan akses file di Google Workspace atau klik "Buka di Google".',
+                        'Could not set automatic share permissions. Check Google Workspace sharing or click "Open in Google".',
+                      ),
+                      style: T.small.copyWith(color: C.warning),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (!f.sharedAnyone)
+            Container(
+              color: C.subtle,
+              padding: const EdgeInsets.symmetric(
+                horizontal: S.s4,
+                vertical: S.s2,
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, size: 16, color: C.icon),
+                  const SizedBox(width: S.s2),
+                  Expanded(
+                    child: Text(
+                      tr(
+                        'Jika dokumen tampak kosong atau meminta izin, minta pemilik file membagikannya atau klik "Buka di Google".',
+                        'If the document looks empty or asks for permission, the file owner can share it or you can click "Open in Google".',
+                      ),
+                      style: T.small.copyWith(color: C.textSecondary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            key: const ValueKey('files-embed-area'),
+            child: FileEmbedKeepAliveStack(
+              slots: _embedStore.slots.toList(growable: false),
+              activeKey: activeKey,
+              itemBuilder: (_, slot) => _Embed(
+                key: _embedKey(slot.key),
+                file: slot.file,
+                url: slot.url,
+                onTryPreview:
+                    slot.key.endsWith(':edit') &&
+                        slot.file.previewUrl.isNotEmpty
+                    ? () => setState(() {
+                        _preview = true;
+                        _embedStore.open(slot.file, preview: true);
+                      })
+                    : null,
+              ),
+            ),
+          ),
+          if (!widget.full && !compact)
+            Container(
+              color: C.canvas,
+              padding: const EdgeInsets.symmetric(
+                horizontal: S.s4,
+                vertical: 6,
+              ),
+              child: Text(
+                tr(
+                  'Editor tidak muncul? Pakai Chrome atau Buka di Google. Isinya tetap tersimpan di Google Workspace.',
+                  'Editor not loading? Try Chrome or Open in Google. Content stays saved on Google Workspace.',
+                ),
+                style: T.small,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
-class _Embed extends StatelessWidget {
-  const _Embed({super.key, required this.file, required this.url});
+class _Embed extends StatefulWidget {
+  const _Embed({
+    super.key,
+    required this.file,
+    required this.url,
+    this.onTryPreview,
+  });
   final GoogleFile file;
   final String url;
+  final VoidCallback? onTryPreview;
+
+  @override
+  State<_Embed> createState() => _EmbedState();
+}
+
+class _EmbedState extends State<_Embed> {
+  web.HTMLIFrameElement? _frame;
+  StreamSubscription<web.Event>? _loadSub;
+  Timer? _bootTimer;
+  bool _loaded = false;
+  bool _timedOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _startBootTimer();
+  }
+
+  @override
+  void didUpdateWidget(_Embed oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _bootTimer?.cancel();
+      _loaded = false;
+      _timedOut = false;
+      if (isAllowedGoogleEmbedUrl(widget.url)) {
+        _frame?.src = widget.url;
+        _startBootTimer();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _bootTimer?.cancel();
+    _loadSub?.cancel();
+    super.dispose();
+  }
+
+  void _startBootTimer() {
+    _bootTimer?.cancel();
+    if (!isAllowedGoogleEmbedUrl(widget.url)) return;
+    _bootTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted && !_loaded) {
+        setState(() => _timedOut = true);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final file = widget.file;
+    final url = widget.url;
     final embedAllowed = url.isNotEmpty && isAllowedGoogleEmbedUrl(url);
     if (!embedAllowed) {
       if (file.type == 'keep' || file.type == 'note') {
@@ -987,18 +1129,133 @@ class _Embed extends StatelessWidget {
             : null,
       );
     }
-    return HtmlElementView.fromTagName(
-      tagName: 'iframe',
-      onElementCreated: (e) {
-        final f = e as web.HTMLIFrameElement;
-        f.src = url;
-        f.title = tr('Editor file Google', 'Google file editor');
-        f.style
-          ..border = '0'
-          ..width = '100%'
-          ..height = '100%';
-        f.setAttribute('allow', 'clipboard-read; clipboard-write');
-      },
+    return ColoredBox(
+      color: Colors.white,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          HtmlElementView.fromTagName(
+            tagName: 'iframe',
+            onElementCreated: (e) {
+              final f = e as web.HTMLIFrameElement;
+              _frame = f;
+              _loadSub?.cancel();
+              _loadSub = f.onLoad.listen((_) {
+                _bootTimer?.cancel();
+                if (mounted && (!_loaded || _timedOut)) {
+                  setState(() {
+                    _loaded = true;
+                    _timedOut = false;
+                  });
+                }
+              });
+              f.src = url;
+              f.title = tr('Editor file Google', 'Google file editor');
+              f.style
+                ..border = '0'
+                ..width = '100%'
+                ..height = '100%'
+                ..backgroundColor = '#ffffff'
+                ..colorScheme = 'light';
+              f.setAttribute('allow', 'clipboard-read; clipboard-write');
+            },
+          ),
+          if (!_loaded && !_timedOut)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    LinearProgressIndicator(
+                      minHeight: 2,
+                      color: C.primary,
+                      backgroundColor: C.subtle,
+                    ),
+                    const SizedBox(height: S.s2),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: S.s3,
+                        vertical: S.s1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: C.surface.withValues(alpha: .94),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: C.border),
+                      ),
+                      child: Text(
+                        tr('Memuat dokumen…', 'Loading document…'),
+                        style: T.small.copyWith(color: C.textSecondary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (!_loaded && _timedOut)
+            Positioned(
+              top: S.s3,
+              left: S.s3,
+              right: S.s3,
+              child: Center(
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: S.s3,
+                    vertical: S.s2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: C.surface,
+                    borderRadius: BorderRadius.circular(S.rMd),
+                    border: Border.all(color: C.border),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: .08),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Wrap(
+                    spacing: S.s2,
+                    runSpacing: S.s2,
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.info_outline,
+                        size: 16,
+                        color: C.textSecondary,
+                      ),
+                      Text(
+                        tr(
+                          'Dokumen belum tampil di frame?',
+                          'Document not showing in frame?',
+                        ),
+                        style: T.smallStrong,
+                      ),
+                      if (widget.onTryPreview != null)
+                        Btn(
+                          tr('Coba mode Baca saja', 'Try Read-only mode'),
+                          kind: BtnKind.secondary,
+                          onPressed: widget.onTryPreview,
+                        ),
+                      if (file.webViewUrl.isNotEmpty)
+                        Btn(
+                          tr('Buka di Google', 'Open in Google'),
+                          kind: BtnKind.primary,
+                          icon: Icons.open_in_new,
+                          onPressed: () => openExternalTab(file.webViewUrl),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

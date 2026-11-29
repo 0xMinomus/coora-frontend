@@ -66,8 +66,6 @@ class _SettingsState extends State<_Settings> {
   @override
   void initState() {
     super.initState();
-    _name.addListener(() => setState(() {}));
-    _desc.addListener(() => setState(() {}));
     if (_canManage) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _loadInvites();
@@ -339,7 +337,7 @@ class _SettingsState extends State<_Settings> {
           : (activeInviteCount > 0
                 ? tr(
                     '${m.displayName} tidak bisa lagi membuka workspace ini. Pengingat: masih ada $activeInviteCount link undangan terbuka — cabut link di bawah agar mantan anggota tidak bisa masuk kembali.',
-                    '${m.displayName} will no longer be able to access this workspace. Reminder: $activeInviteCount active invite link(s) remain open — revoke them below so they cannot rejoin.',
+                    '${m.displayName} will no longer be able to access this workspace. Reminder: ${enCount(activeInviteCount, 'active invite link')} ${activeInviteCount == 1 ? 'remains' : 'remain'} open — revoke them below so they cannot rejoin.',
                   )
                 : tr(
                     '${m.displayName} tidak bisa lagi membuka workspace ini.',
@@ -453,10 +451,15 @@ class _SettingsState extends State<_Settings> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                WorkspaceMark(
-                  _name.text.trim().isEmpty ? widget.w.name : _name.text.trim(),
-                  size: 56,
-                  url: _avatarUrl,
+                ListenableBuilder(
+                  listenable: _name,
+                  builder: (context, _) => WorkspaceMark(
+                    _name.text.trim().isEmpty
+                        ? widget.w.name
+                        : _name.text.trim(),
+                    size: 56,
+                    url: _avatarUrl,
+                  ),
                 ),
                 const SizedBox(width: S.s3),
                 if (_canManage)
@@ -519,11 +522,14 @@ class _SettingsState extends State<_Settings> {
               const SizedBox(height: S.s4),
               Align(
                 alignment: Alignment.centerRight,
-                child: Btn(
-                  tr('Simpan perubahan', 'Save changes'),
-                  kind: BtnKind.primary,
-                  busy: _saving,
-                  onPressed: _dirty ? _save : null,
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([_name, _desc]),
+                  builder: (context, _) => Btn(
+                    tr('Simpan perubahan', 'Save changes'),
+                    kind: BtnKind.primary,
+                    busy: _saving,
+                    onPressed: _dirty ? _save : null,
+                  ),
                 ),
               ),
             ],

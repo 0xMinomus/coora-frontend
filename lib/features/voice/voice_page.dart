@@ -171,7 +171,7 @@ class _RoomState extends State<_Room> {
                     here
                         ? tr(
                             '${voice.peers.length} peserta',
-                            '${voice.peers.length} participants',
+                            enCount(voice.peers.length, 'participant'),
                           )
                         : tr('Voice room', 'Voice room'),
                     style: T.bodyStrong,

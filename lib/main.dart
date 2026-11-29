@@ -25,26 +25,47 @@ Future<void> main() async {
   // undangan serta callback Google bergantung padanya.
   usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
-  // Pada iOS dan macOS WebKit, memaksa pohon semantik di awal bisa menahan
-  // fokus keyboard input teks; biarkan aktif sesuai permintaan aksesibilitas.
-  final isApple =
-      defaultTargetPlatform == TargetPlatform.iOS ||
-      defaultTargetPlatform == TargetPlatform.macOS;
-  if (!isApple) {
-    // Aktifkan pohon semantik saat ada interaksi awal atau setelah batas aman Lighthouse.
-    _scheduleDeferredSemantics();
-  }
   InputMode.install();
   installNotificationSoundUnlocker();
   await Prefs.load();
   final session = await Session.load();
+  if (shouldScheduleDeferredSemantics(defaultTargetPlatform)) {
+    // Aktifkan pohon semantik saat navigasi Tab atau audit pasif di landing tamu.
+    _scheduleDeferredSemantics(
+      enablePassiveTimer:
+          !session.isSignedIn && isGuestLandingPath(currentBrowserPath()),
+    );
+  }
   if (session.isSignedIn) {
     unawaited(session.refreshProfile());
   }
   runApp(CooraApp(session: session));
 }
 
-void _scheduleDeferredSemantics() {
+/// Menentukan apakah path browser saat ini adalah halaman landing tamu (`/` atau `/welcome`).
+bool isGuestLandingPath(String path) {
+  var normalized = path.trim();
+  while (normalized.length > 1 && normalized.endsWith('/')) {
+    normalized = normalized.substring(0, normalized.length - 1);
+  }
+  return normalized == '/' || normalized == '/welcome';
+}
+
+/// Pada iOS, macOS WebKit, dan Android Chrome, memaksa pohon semantik di awal
+/// mengganggu input teks/IME; biarkan aktif sesuai permintaan screen reader.
+bool shouldScheduleDeferredSemantics(TargetPlatform platform) =>
+    platform != TargetPlatform.iOS &&
+    platform != TargetPlatform.macOS &&
+    platform != TargetPlatform.android;
+
+/// Hanya aktifkan pohon semantik lewat keyboard saat pengguna menekan Tab di desktop.
+bool shouldActivateSemanticsOnKey(KeyEvent event, TargetPlatform platform) =>
+    platform != TargetPlatform.android &&
+    event is KeyDownEvent &&
+    event.logicalKey == LogicalKeyboardKey.tab;
+
+void _scheduleDeferredSemantics({required bool enablePassiveTimer}) {
+  if (!shouldScheduleDeferredSemantics(defaultTargetPlatform)) return;
   var activated = false;
   Timer? fallbackTimer;
   void Function(PointerEvent)? pointerRoute;
@@ -57,23 +78,27 @@ void _scheduleDeferredSemantics() {
     GestureBinding.instance.pointerRouter.removeGlobalRoute(route);
   }
 
+  void removeKeyHandler() {
+    final handler = keyHandler;
+    if (handler == null) return;
+    keyHandler = null;
+    HardwareKeyboard.instance.removeHandler(handler);
+  }
+
   void activate() {
     if (activated) return;
     activated = true;
     fallbackTimer?.cancel();
     fallbackTimer = null;
     removePointerRoute();
-    if (keyHandler != null) {
-      HardwareKeyboard.instance.removeHandler(keyHandler!);
-      keyHandler = null;
-    }
+    removeKeyHandler();
     SemanticsBinding.instance.ensureSemantics();
   }
 
-  // Jangan paksa pohon semantik dari sentuhan layar (Android) maupun klik/scroll
+  // Jangan paksa pohon semantik dari sentuhan layar maupun klik/scroll
   // desktop nyata: membangun ratusan node DOM <flt-semantics> menjatuhkan FPS.
-  // Screen reader tetap bisa mengaktifkan semantik lewat placeholder atau keyboard,
-  // dan timer 6500ms tetap berjalan untuk audit pasif (Lighthouse).
+  // Screen reader tetap bisa mengaktifkan semantik lewat placeholder atau Tab,
+  // dan timer 6500ms hanya berjalan di landing tamu untuk audit pasif (Lighthouse).
   pointerRoute = (PointerEvent event) {
     if (event.kind == PointerDeviceKind.touch ||
         event is PointerDownEvent ||
@@ -81,19 +106,24 @@ void _scheduleDeferredSemantics() {
       fallbackTimer?.cancel();
       fallbackTimer = null;
       removePointerRoute();
+      removeKeyHandler();
     }
   };
-  keyHandler = (KeyEvent _) {
-    activate();
+  keyHandler = (KeyEvent event) {
+    if (shouldActivateSemanticsOnKey(event, defaultTargetPlatform)) {
+      activate();
+    }
     return false;
   };
 
   GestureBinding.instance.pointerRouter.addGlobalRoute(pointerRoute!);
   HardwareKeyboard.instance.addHandler(keyHandler!);
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (activated || pointerRoute == null) return;
-    fallbackTimer = Timer(const Duration(milliseconds: 6500), activate);
-  });
+  if (enablePassiveTimer) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (activated || pointerRoute == null) return;
+      fallbackTimer = Timer(const Duration(milliseconds: 6500), activate);
+    });
+  }
 }
 
 class CooraApp extends StatefulWidget {
