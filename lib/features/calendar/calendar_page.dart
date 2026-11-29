@@ -526,50 +526,58 @@ class _WeekState extends State<_Week> {
           );
           body = bounded ? err : SizedBox(height: 280, child: err);
         } else if (_view == _CalView.availability) {
-          body = _AvailabilityView(
-            availabilities: _availabilities,
-            members: widget.members,
-            currentUserId: AppScope.of(context).session.user?.id ?? '',
-            shrinkWrap: !bounded,
-            onAdd: _openAvailability,
-            onScheduleSlot: (start, end) => _open(at: start, endAt: end),
-            onDeleteSlot: _deleteAvailability,
+          body = RepaintBoundary(
+            child: _AvailabilityView(
+              availabilities: _availabilities,
+              members: widget.members,
+              currentUserId: AppScope.of(context).session.user?.id ?? '',
+              shrinkWrap: !bounded,
+              onAdd: _openAvailability,
+              onScheduleSlot: (start, end) => _open(at: start, endAt: end),
+              onDeleteSlot: _deleteAvailability,
+            ),
           );
         } else if (_monthView) {
-          body = _MonthGrid(
-            month: DateTime(_start.year, _start.month, 1),
-            items: _items,
-            tasks: _tasks,
-            compact: compactMonth,
-            selectedDay: _selectedDay,
-            onSelectDay: (d) => setState(() => _selectedDay = d),
-            onOpen: (s) => _open(s: s),
-            onDayTap: (d) => _open(at: DateTime(d.year, d.month, d.day, 19)),
-            onTaskTap: (t) => context.go('/w/${t.workspaceId}/tasks?t=${t.id}'),
+          body = RepaintBoundary(
+            child: _MonthGrid(
+              month: DateTime(_start.year, _start.month, 1),
+              items: _items,
+              tasks: _tasks,
+              compact: compactMonth,
+              selectedDay: _selectedDay,
+              onSelectDay: (d) => setState(() => _selectedDay = d),
+              onOpen: (s) => _open(s: s),
+              onDayTap: (d) => _open(at: DateTime(d.year, d.month, d.day, 19)),
+              onTaskTap: (t) => context.go('/w/${t.workspaceId}/tasks?t=${t.id}'),
+            ),
           );
         } else if (compactWidth) {
-          body = _Agenda(
-            start: _start,
-            selectedDay: _selectedDay,
-            shrinkWrap: !bounded,
-            items: _items,
-            tasks: _tasks,
-            onSelectDay: (d) => setState(() => _selectedDay = d),
-            onOpen: (s) => _open(s: s),
-            onCreateAt: (d) => _open(at: d),
-            workspaceId: widget.w.id,
+          body = RepaintBoundary(
+            child: _Agenda(
+              start: _start,
+              selectedDay: _selectedDay,
+              shrinkWrap: !bounded,
+              items: _items,
+              tasks: _tasks,
+              onSelectDay: (d) => setState(() => _selectedDay = d),
+              onOpen: (s) => _open(s: s),
+              onCreateAt: (d) => _open(at: d),
+              workspaceId: widget.w.id,
+            ),
           );
         } else {
-          final grid = _Grid(
-            start: _start,
-            items: _items,
-            tasks: _tasks,
-            onOpen: (s) => _open(s: s),
-            onSlot: (t) => _open(at: t),
-            onMove: _reschedule,
-            onMoveBatch: _rescheduleBatch,
-            onCreate: () => _open(),
-            workspaceId: widget.w.id,
+          final grid = RepaintBoundary(
+            child: _Grid(
+              start: _start,
+              items: _items,
+              tasks: _tasks,
+              onOpen: (s) => _open(s: s),
+              onSlot: (t) => _open(at: t),
+              onMove: _reschedule,
+              onMoveBatch: _rescheduleBatch,
+              onCreate: () => _open(),
+              workspaceId: widget.w.id,
+            ),
           );
           body = bounded ? grid : SizedBox(height: 520, child: grid);
         }

@@ -39,9 +39,10 @@ class HomeStore extends ChangeNotifier {
     final future = () async {
       final d = await session.api.home();
       if (seq != _reqSeq || _disposed) return data ?? d;
+      final changed = !_sameHomeData(data, d);
       data = d;
       pageCache['home'] = d;
-      notifyListeners();
+      if (changed) notifyListeners();
       return d;
     }();
     late Future<HomeData> tracked;
@@ -136,3 +137,71 @@ class HomeStore extends ChangeNotifier {
     super.dispose();
   }
 }
+
+bool _sameHomeData(HomeData? a, HomeData b) {
+  if (a == null) return false;
+  if (identical(a, b)) return true;
+  return a.hasWorkspace == b.hasWorkspace &&
+      a.hasInvited == b.hasInvited &&
+      a.googleConnected == b.googleConnected &&
+      a.hasTask == b.hasTask &&
+      a.unread == b.unread &&
+      _sameList(a.workspaces, b.workspaces, _sameWorkspaceSummary) &&
+      _sameList(a.myTasks, b.myTasks, _sameHomeTask) &&
+      _sameList(a.schedules, b.schedules, _sameSchedule) &&
+      _sameList(a.voice, b.voice, _sameVoiceNow) &&
+      _sameList(a.attention, b.attention, _sameAttentionItem);
+}
+
+bool _sameList<T>(List<T> a, List<T> b, bool Function(T, T) eq) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!eq(a[i], b[i])) return false;
+  }
+  return true;
+}
+
+bool _sameWorkspaceSummary(WorkspaceSummary a, WorkspaceSummary b) =>
+    a.id == b.id &&
+    a.name == b.name &&
+    a.avatarUrl == b.avatarUrl &&
+    a.memberCount == b.memberCount &&
+    a.totalTasks == b.totalTasks &&
+    a.completedTasks == b.completedTasks &&
+    a.progress == b.progress &&
+    a.openBlockers == b.openBlockers &&
+    a.activeVoice == b.activeVoice &&
+    a.myRole == b.myRole;
+
+bool _sameHomeTask(HomeTask a, HomeTask b) =>
+    a.id == b.id &&
+    a.workspaceId == b.workspaceId &&
+    a.workspaceName == b.workspaceName &&
+    a.title == b.title &&
+    a.status == b.status &&
+    a.dueAt == b.dueAt &&
+    a.urgency == b.urgency;
+
+bool _sameSchedule(Schedule a, Schedule b) =>
+    a.id == b.id &&
+    a.workspaceId == b.workspaceId &&
+    a.workspaceName == b.workspaceName &&
+    a.title == b.title &&
+    a.startsAt == b.startsAt &&
+    a.endsAt == b.endsAt &&
+    a.location == b.location &&
+    a.color == b.color;
+
+bool _sameVoiceNow(VoiceNow a, VoiceNow b) =>
+    a.workspaceId == b.workspaceId &&
+    a.workspaceName == b.workspaceName &&
+    a.count == b.count;
+
+bool _sameAttentionItem(AttentionItem a, AttentionItem b) =>
+    a.kind == b.kind &&
+    a.workspaceId == b.workspaceId &&
+    a.workspaceName == b.workspaceName &&
+    a.taskId == b.taskId &&
+    a.taskTitle == b.taskTitle &&
+    a.detail == b.detail;

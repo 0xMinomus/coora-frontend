@@ -84,11 +84,13 @@ class _LandingPageState extends State<LandingPage> {
   @override
   void dispose() {
     if (!_full) _stopListening();
+    _wheelState.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
   Future<void> _jump(GlobalKey key) async {
+    _wheelState.cancel();
     // Pointer-down dari klik ini sudah membuka section, tapi frame yang
     // membangunnya belum jalan: tunggu sampai target ada.
     if (!_full || !_eagerJump) {
@@ -220,7 +222,9 @@ class _LandingPageState extends State<LandingPage> {
         controller: _scroll,
         child: CustomScrollView(
           controller: _scroll,
-          scrollCacheExtent: ScrollCacheExtent.pixels(_eagerJump ? 12000 : 450),
+          scrollCacheExtent: ScrollCacheExtent.pixels(
+            _eagerJump ? 12000 : (isCompact(context) ? 450 : 950),
+          ),
           slivers: [
             SliverToBoxAdapter(
               child: _sliverItem(

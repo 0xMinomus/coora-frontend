@@ -65,20 +65,10 @@ class OverviewPage extends StatelessWidget {
       // Kartu file menampilkan keadaan belum terhubung.
     }
     final tasks = r[1] as List<Task>;
-    final progress = <String, int?>{};
-    await Future.wait(
-      _openSorted(tasks).take(6).map((t) async {
-        try {
-          final list = await api.checkins(id, t.id);
-          progress[t.id] = list.isEmpty
-              ? null
-              : list
-                    .reduce((a, b) => a.createdAt.isAfter(b.createdAt) ? a : b)
-                    .progress;
-        } on ApiError {
-          // Rail tetap tampil tanpa angka progres.
-        }
-      }),
+    final progress = await fetchTaskProgressBatch(
+      workspaceId: id,
+      tasks: _openSorted(tasks).take(6).toList(),
+      fetchCheckins: api.checkins,
     );
     return _Data(
       w,
@@ -225,56 +215,69 @@ class OverviewPage extends StatelessWidget {
             return _OverviewRealtime(
               workspaceId: id,
               onEvent: reload,
-              child: SingleChildScrollView(
-                padding: pagePadding(context),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    WorkspaceHeader(w: d.w, members: d.members),
-                    const SizedBox(height: S.s5),
-                    if (!d.google) ...[
-                      Reveal(
-                        child: _GoogleBanner(
-                          fileCount: d.files.length,
-                          reload: reload,
+              child: CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: pagePadding(context),
+                    sliver: SliverList.list(
+                      children: [
+                        RepaintBoundary(
+                          child: WorkspaceHeader(w: d.w, members: d.members),
                         ),
-                      ),
-                      const SizedBox(height: S.s4),
-                    ],
-                    Reveal(
-                      child: _TaskRail(
-                        id: id,
-                        open: open,
-                        total: d.tasks.length,
-                        names: names,
-                        avatars: avatars,
-                        progress: d.progress,
-                        blocked: blocked,
-                      ),
-                    ),
-                    const SizedBox(height: S.s4),
-                    Reveal(
-                      order: 1,
-                      child: wide
-                          ? Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(flex: 17, child: main),
-                                const SizedBox(width: S.s4),
-                                Expanded(flex: 10, child: side),
-                              ],
-                            )
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                main,
-                                const SizedBox(height: S.s4),
-                                side,
-                              ],
+                        const SizedBox(height: S.s5),
+                        if (!d.google) ...[
+                          RepaintBoundary(
+                            child: Reveal(
+                              child: _GoogleBanner(
+                                fileCount: d.files.length,
+                                reload: reload,
+                              ),
                             ),
+                          ),
+                          const SizedBox(height: S.s4),
+                        ],
+                        RepaintBoundary(
+                          child: Reveal(
+                            child: _TaskRail(
+                              id: id,
+                              open: open,
+                              total: d.tasks.length,
+                              names: names,
+                              avatars: avatars,
+                              progress: d.progress,
+                              blocked: blocked,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: S.s4),
+                        RepaintBoundary(
+                          child: Reveal(
+                            order: 1,
+                            child: wide
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(flex: 17, child: main),
+                                      const SizedBox(width: S.s4),
+                                      Expanded(flex: 10, child: side),
+                                    ],
+                                  )
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      main,
+                                      const SizedBox(height: S.s4),
+                                      side,
+                                    ],
+                                  ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             );
           },

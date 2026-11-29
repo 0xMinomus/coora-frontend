@@ -70,11 +70,14 @@ void _scheduleDeferredSemantics() {
     SemanticsBinding.instance.ensureSemantics();
   }
 
-  // Jangan paksa pohon semantik dari sentuhan layar (Android): membangun ratusan
-  // node DOM <flt-semantics> saat scroll menjatuhkan FPS. Screen reader tetap
-  // bisa mengaktifkan semantik lewat placeholder bawaan atau keyboard.
+  // Jangan paksa pohon semantik dari sentuhan layar (Android) maupun klik/scroll
+  // desktop nyata: membangun ratusan node DOM <flt-semantics> menjatuhkan FPS.
+  // Screen reader tetap bisa mengaktifkan semantik lewat placeholder atau keyboard,
+  // dan timer 6500ms tetap berjalan untuk audit pasif (Lighthouse).
   pointerRoute = (PointerEvent event) {
-    if (event.kind == PointerDeviceKind.touch) {
+    if (event.kind == PointerDeviceKind.touch ||
+        event is PointerDownEvent ||
+        event is PointerScrollEvent) {
       fallbackTimer?.cancel();
       fallbackTimer = null;
       removePointerRoute();

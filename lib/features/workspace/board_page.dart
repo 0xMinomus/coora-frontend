@@ -133,38 +133,21 @@ class _BoardPageState extends State<BoardPage> {
     );
   }
 
-  // Backend belum punya ringkasan progres, jadi diambil per tugas.
-  // Satu tugas gagal tidak boleh menjatuhkan papan.
+  // Backend belum punya ringkasan progres, jadi diambil per tugas dengan cache
+  // bersama dan batas konkurensi. Satu tugas gagal tidak menjatuhkan papan.
   Future<void> _loadProgress() async {
     final run = ++_progressRun;
-    final tasks = _tasks;
-    final next = <String, int?>{};
-    final pending = <Task>[];
-    for (final t in tasks) {
-      if (t.status == TaskStatus.completed) {
-        next[t.id] = 100;
-      } else {
-        pending.add(t);
-      }
-    }
-    await Future.wait(
-      pending.map((t) async {
-        try {
-          final list = await _api.checkins(widget.id, t.id);
-          if (list.isEmpty) {
-            next[t.id] = null;
-          } else {
-            final latest = list.reduce(
-              (a, b) => a.createdAt.isAfter(b.createdAt) ? a : b,
-            );
-            next[t.id] = latest.progress;
-          }
-        } on ApiError {
-          if (_progress.containsKey(t.id)) next[t.id] = _progress[t.id];
-        }
-      }),
+    final next = await fetchTaskProgressBatch(
+      workspaceId: widget.id,
+      tasks: _tasks,
+      fetchCheckins: _api.checkins,
     );
     if (!mounted || run != _progressRun) return;
+    for (final t in _tasks) {
+      if (!next.containsKey(t.id) && _progress.containsKey(t.id)) {
+        next[t.id] = _progress[t.id];
+      }
+    }
     setState(() => _progress = next);
     _remember();
   }
