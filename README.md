@@ -45,7 +45,6 @@
   - [Known browser caveats](#known-browser-caveats)
 - [Project structure](#project-structure)
 - [Provenance and AI Disclosure](#provenance-and-ai-disclosure)
-- [Contributing](#contributing)
 - [Code of Conduct](#code-of-conduct)
 - [Security](#security)
 - [License](#license)
@@ -231,7 +230,6 @@ coora-frontend/
 ├── test/                    # 18 Flutter VM and Chrome browser test suites
 ├── web/                     # index.html, sw.js, vercel.json, og-image.png, vendor JS wrappers
 ├── CODE_OF_CONDUCT.md
-├── CONTRIBUTING.md
 ├── LICENSE                  # Apache License 2.0
 ├── NOTICE
 └── SECURITY.md
@@ -243,10 +241,6 @@ coora-frontend/
 - **v0.4 Core Integration (23-26 Nov 2026):** Application code in `lib/`, JS wrappers in `web/vendor/`, Web Push service worker in `web/sw.js`, and tests in `test/` were built by A.A. Anggra Krishna Dananjaya (`@NeffexRa`) with AI coding assistance (Claude / Antigravity) under direct team review (`dcf3111` onward).
 - **Semifinal Performance, QA, and Triage Fixes (27-30 Nov 2026):** Workspace member pagination (`eb7fa0f`), `api.coora.tech` cutover (`cd8d561`), Android FPS and lazy sliver tuning (`50ad5b4`, PR #7), Kanban progress caching and desktop scroll smoothing (`f4ff552`, PR #8), landing `ScrollReveal` (`09f3adf`, PR #9), `6 P0` fixes (`f1d559e`), and `9 P1` fixes (`d2fd19e`) were verified by the team using `flutter analyze`, `101` VM tests, `31` Chrome browser tests, WASM builds, and live production checks.
 - **Reference Checksums:** `references/0xAlpha_Abstract.pdf` and `references/Handbook STACK 2026.pdf` are read-only snapshots matching `coora-knowledge`, verified via `references/SHA256SUMS`.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). During STACK 2026 (November to December 2026), commits are restricted to the 4 registered members of Team `0xAlpha` per competition originality rules.
 
 ## Code of Conduct
 
