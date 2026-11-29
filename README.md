@@ -2,12 +2,13 @@
   <img src="web/og-image.png" alt="Coora Student Space" width="760" />
 </p>
 
-<h3 align="center">The workspace for student group projects: tasks, schedules, Drive files, chat, and voice in one tab.</h3>
+<h3 align="center">Coora Student Space: the workspace for student group projects, bringing tasks, schedules, Drive files, chat, and voice into one tab.</h3>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-green.svg" alt="License: Apache-2.0" /></a>
   <img src="https://img.shields.io/badge/flutter-web_%2B_wasm-blue.svg" alt="Flutter Web + WASM" />
   <img src="https://img.shields.io/badge/dart-%5E3.14-0175C2.svg" alt="Dart ^3.14" />
+  <a href="https://drive.google.com/file/d/1GSLH2XDq0W08hIcj3gD82PB-VDPrDKUG/view"><img src="https://img.shields.io/badge/registered_users-350%2B_live-0EA5E9.svg" alt="350+ Registered Users" /></a>
   <img src="https://img.shields.io/badge/tests-101_VM_%2B_31_Chrome-brightgreen.svg" alt="Tests: 101 VM + 31 Chrome" />
   <a href="#stack-2026-and-team-0xalpha"><img src="https://img.shields.io/badge/GDGoC_ITB-STACK_2026_Semifinalist-2563EB.svg" alt="GDGoC ITB STACK 2026 Semifinalist" /></a>
 </p>
@@ -51,7 +52,7 @@
 
 ## About
 
-University coursework groups normally split across four disconnected apps: messaging threads, a calendar or availability poll, a task tracker, and Google Docs. Coora puts those daily workflows into a single browser workspace so every task keeps a clear owner, deadline, and blocker status alongside live files and group voice rooms.
+University coursework groups normally split across four disconnected apps: messaging threads, a calendar or availability poll, a task tracker, and Google Docs. **Coora Student Space** puts those daily workflows into a single browser workspace so every task keeps a clear owner, deadline, and blocker status alongside live files and group voice rooms. During our Semifinal public testing period, the live deployment at `https://www.coora.tech` reached **350+ registered users** (`382` registered accounts total / `373` active non-deleted accounts in our [30 Nov 2026 live database snapshot](https://drive.google.com/file/d/1GSLH2XDq0W08hIcj3gD82PB-VDPrDKUG/view)).
 
 Coora runs across three coordinated repositories:
 
@@ -86,22 +87,40 @@ To report progress accurately under competition guidelines:
 
 ## Screenshots
 
+Every core Semifinal workflow captured directly from the live Coora web application:
+
 <p align="center">
   <img src="assets/landing/overview-en-light.webp" alt="Coora workspace overview (light mode)" width="900" />
 </p>
 
-| Kanban Board | Calendar and Deadlines |
+| Cross-Workspace Home | Kanban Board |
 |---|---|
-| ![Kanban Board](assets/landing/board-en-light.webp) | ![Calendar](assets/landing/calendar-en-light.webp) |
+| ![Cross-Workspace Home](docs/screenshots/03_Cross_Workspace_Home.png) | ![Kanban Board](assets/landing/board-en-light.webp) |
+
+| Task Detail, Check-ins, and Problem Flags | Real-Time Group Chat and Media |
+|---|---|
+| ![Task Check-in and Problem Flags](docs/screenshots/06_Task_Checkin_Problem.png) | ![Real-Time Group Chat](docs/screenshots/10_Group_Chat.png) |
+
+| Calendar Week View | Group Availability Intersection (FR-19) |
+|---|---|
+| ![Calendar Week View](assets/landing/calendar-en-light.webp) | ![Group Availability](docs/screenshots/16_Calendar_Availability.png) |
+
+| Keep-Alive Google Docs Embed | Voice Room and YouTube Music Jam |
+|---|---|
+| ![Google Docs Embed](docs/screenshots/07_Google_Docs_Embed.png) | ![Voice Room and Music Jam](docs/screenshots/17_Voice_Room_YouTube_Music_Jam.png) |
+
+| Paginated Member Management | Notifications and Web Push |
+|---|---|
+| ![Member Management](docs/screenshots/12_Workspace_Manage_Pagination.png) | ![Notifications](docs/screenshots/13_Notifications.png) |
 
 <details>
-<summary>Dark mode preview and full live gallery</summary>
+<summary>Dark mode overview and full live gallery</summary>
 
 <p align="center">
   <img src="assets/landing/overview-en-dark.webp" alt="Coora workspace overview (dark mode)" width="900" />
 </p>
 
-Full QA and live-session screenshots are archived in the public [Google Drive Screenshots Folder](https://drive.google.com/drive/folders/1fWxvbUeUnuXVsB0xnOVbVnyhI3I7-6T6).
+All `19` live and QA screenshots (including auth flow, settings, account deletion, and database snapshot proof) are archived in the public [Google Drive Screenshots Folder](https://drive.google.com/drive/folders/1fWxvbUeUnuXVsB0xnOVbVnyhI3I7-6T6).
 
 </details>
 
@@ -123,7 +142,7 @@ Every test number below was observed directly on this repository and linked logs
 - **Static analysis:** `flutter analyze` passes with `No issues found!`.
 - **Automated tests:** `18` test suites pass cleanly: `101` Dart VM unit/widget tests (`flutter test -r compact`) plus `31` headless Chrome browser tests covering `P0` and `P1` regressions (`test/p0_*.dart` and `test/p1_*.dart`).
 - **Scripted Two-User QA (26 Nov 2026):** `10/10` end-to-end cases passed across macOS, Linux, and Windows on Safari and Chrome, logged in the [QA Log Sheet](https://docs.google.com/spreadsheets/d/1y-TBDJ3jktmKYRJ3drRd7oOPcBsDioP-0gcoWA2aeSQ/edit). This verifies functional flow rather than external usability.
-- **Exploratory Public Usability Test (27-29 Nov 2026):** `200` valid self-reported responses (`350+` live accounts on dummy workspaces) scored overall ease `4.41/5` and Kanban clarity `95%`. Because participants were self-selected and offered an optional Google AI Pro invite, these figures are exploratory rather than causal proof of time saved.
+- **Exploratory Public Usability Test (27-29 Nov 2026):** `200` valid self-reported responses across **350+ registered users** (`382` registered accounts / `373` active in our [30 Nov 2026 live database snapshot](https://drive.google.com/file/d/1GSLH2XDq0W08hIcj3gD82PB-VDPrDKUG/view) across `152` dummy workspaces) scored overall ease `4.41/5` and Kanban clarity `95%`. Because participants were self-selected and offered an optional Google AI Pro invite, these figures are exploratory rather than causal proof of time saved.
 - **Semifinal Triage Resolution:** All `17` `Semifinal Freeze (29-30 Nov)` backlog items (`6 P0`, `11 P1`) are closed (`14 Fixed`, `3 Improved`) in the public [Improvement_Backlog](https://docs.google.com/spreadsheets/d/1uayOfMc37_R8AMjUISCHCv_kG3CkYfFlu0mCPVlzy2A/edit#gid=512864113). One honest caveat remains on `DRV-03`: client validation blocks invalid/spoofed Google links, whereas live HTTP 404 probing of well-formed forged Drive IDs requires a server-side check in `coora-backend`.
 
 ## Tech stack
@@ -211,6 +230,8 @@ coora-frontend/
 ├── assets/
 │   ├── fonts/               # Instrument Sans weights + OFL.txt
 │   └── landing/             # 12 WebP screenshots (EN/ID, light/dark)
+├── docs/
+│   └── screenshots/         # Core feature PNG captures from live QA
 ├── lib/
 │   ├── app/                 # go_router routes, AppScope, theme tokens
 │   ├── core/                # API client, models, PKCE, page cache, Web Push, web media helpers
