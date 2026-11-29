@@ -328,4 +328,68 @@ void main() {
       expect(fetchCalls, 6);
     },
   );
+
+  testWidgets(
+    'ScrollReveal uses FadeTransition, reveals on scroll into viewport, and stays visible when re-mounted',
+    (tester) async {
+      _setViewport(tester, const Size(1280, 800));
+      final controller = ScrollController();
+      final revealed = <Object>{};
+      addTearDown(controller.dispose);
+
+      Widget buildView() => MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            controller: controller,
+            child: Column(
+              children: [
+                const SizedBox(height: 950),
+                ScrollReveal(
+                  controller: controller,
+                  revealed: revealed,
+                  revealId: 'card-1',
+                  delay: const Duration(milliseconds: 50),
+                  child: const Text('Revealed section'),
+                ),
+                const SizedBox(height: 900),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildView());
+      await tester.pump();
+
+      final fade = tester.widget<FadeTransition>(
+        find.descendant(
+          of: find.byType(ScrollReveal),
+          matching: find.byType(FadeTransition),
+        ),
+      );
+      expect(fade.opacity.value, 0.0);
+      expect(revealed, isEmpty);
+
+      controller.jumpTo(400);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpAndSettle();
+
+      expect(revealed.contains('card-1'), isTrue);
+      expect(fade.opacity.value, 1.0);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(buildView());
+      await tester.pump();
+
+      final remountedFade = tester.widget<FadeTransition>(
+        find.descendant(
+          of: find.byType(ScrollReveal),
+          matching: find.byType(FadeTransition),
+        ),
+      );
+      expect(remountedFade.opacity.value, 1.0);
+    },
+  );
 }

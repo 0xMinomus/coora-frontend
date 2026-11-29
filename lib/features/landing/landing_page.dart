@@ -33,6 +33,7 @@ String _shot(String name) {
 class _LandingPageState extends State<LandingPage> {
   final _scroll = ScrollController();
   final _wheelState = SmoothWheelState();
+  final _revealed = <Object>{};
   final _features = GlobalKey();
   final _steps = GlobalKey();
   final _faq = GlobalKey();
@@ -139,6 +140,8 @@ class _LandingPageState extends State<LandingPage> {
     0 => _StatementSection(controller: _scroll, minHeight: screenH),
     1 => _FeatureSection(
       key: _features,
+      controller: _scroll,
+      revealed: _revealed,
       minHeight: screenH,
       question: tr(
         'Bagian query jadi siapa yang pegang?',
@@ -175,6 +178,8 @@ class _LandingPageState extends State<LandingPage> {
       imageFirst: false,
     ),
     2 => _FeatureSection(
+      controller: _scroll,
+      revealed: _revealed,
       minHeight: screenH,
       question: tr(
         'Rapat progresnya jadi jam berapa?',
@@ -207,10 +212,27 @@ class _LandingPageState extends State<LandingPage> {
       ),
       imageFirst: true,
     ),
-    3 => _TogetherSection(minHeight: screenH),
-    4 => _StepsSection(key: _steps, onStart: _start),
-    5 => _FaqSection(key: _faq),
-    _ => _CloseSection(onStart: _start),
+    3 => _TogetherSection(
+      controller: _scroll,
+      revealed: _revealed,
+      minHeight: screenH,
+    ),
+    4 => _StepsSection(
+      key: _steps,
+      controller: _scroll,
+      revealed: _revealed,
+      onStart: _start,
+    ),
+    5 => _FaqSection(
+      key: _faq,
+      controller: _scroll,
+      revealed: _revealed,
+    ),
+    _ => _CloseSection(
+      controller: _scroll,
+      revealed: _revealed,
+      onStart: _start,
+    ),
   };
 
   @override
@@ -919,6 +941,8 @@ class _StatementSection extends StatelessWidget {
 class _FeatureSection extends StatelessWidget {
   const _FeatureSection({
     super.key,
+    required this.controller,
+    required this.revealed,
     required this.minHeight,
     required this.question,
     required this.asker,
@@ -929,6 +953,8 @@ class _FeatureSection extends StatelessWidget {
     required this.shotLabel,
     required this.imageFirst,
   });
+  final ScrollController controller;
+  final Set<Object> revealed;
   final double minHeight;
   final String question, asker, title, body, shot, shotLabel;
   final List<String> points;
@@ -937,37 +963,51 @@ class _FeatureSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final compact = isCompact(context);
-    final text = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _ChatAsk(name: asker, text: question),
-        const SizedBox(height: S.s5),
-        Semantics(header: true, child: Text(title, style: _h2(context))),
-        const SizedBox(height: S.s4),
-        Text(body, style: _lead),
-        const SizedBox(height: S.s5),
-        for (final p in points)
-          Padding(
-            padding: const EdgeInsets.only(bottom: S.s3),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Icon(Icons.check, size: 18, color: C.primaryText),
-                ),
-                const SizedBox(width: S.s3),
-                Expanded(child: Text(p, style: T.body.copyWith(fontSize: 16))),
-              ],
+    final text = ScrollReveal(
+      controller: controller,
+      revealed: revealed,
+      revealId: '$shot-text',
+      rise: 20,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ChatAsk(name: asker, text: question),
+          const SizedBox(height: S.s5),
+          Semantics(header: true, child: Text(title, style: _h2(context))),
+          const SizedBox(height: S.s4),
+          Text(body, style: _lead),
+          const SizedBox(height: S.s5),
+          for (final p in points)
+            Padding(
+              padding: const EdgeInsets.only(bottom: S.s3),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Icon(Icons.check, size: 18, color: C.primaryText),
+                  ),
+                  const SizedBox(width: S.s3),
+                  Expanded(child: Text(p, style: T.body.copyWith(fontSize: 16))),
+                ],
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
-    final image = _ProductShot(
-      asset: shot,
-      label: shotLabel,
-      cropSidebar: true,
+    final image = ScrollReveal(
+      controller: controller,
+      revealed: revealed,
+      revealId: '$shot-img',
+      delay: const Duration(milliseconds: 90),
+      duration: const Duration(milliseconds: 460),
+      rise: 24,
+      child: _ProductShot(
+        asset: shot,
+        label: shotLabel,
+        cropSidebar: true,
+      ),
     );
     return Container(
       color: imageFirst ? C.page : C.canvas,
@@ -1040,35 +1080,62 @@ class _ChatAsk extends StatelessWidget {
 // Chat, voice, file
 
 class _TogetherSection extends StatelessWidget {
-  const _TogetherSection({required this.minHeight});
+  const _TogetherSection({
+    required this.controller,
+    required this.revealed,
+    required this.minHeight,
+  });
+  final ScrollController controller;
+  final Set<Object> revealed;
   final double minHeight;
 
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 1000;
-    final chat = _Card(
-      title: tr('Chat kelompok', 'Group chat'),
-      body: tr(
-        'Mention @username, voice note, dan tanda sedang mengetik. Dua centang jadi biru saat semua anggota sudah membaca.',
-        'Mention @username, voice notes, and typing indicators. Two ticks turn blue once every member has read.',
+    final chat = ScrollReveal(
+      controller: controller,
+      revealed: revealed,
+      revealId: 'together-chat',
+      delay: const Duration(milliseconds: 60),
+      rise: 20,
+      child: _Card(
+        title: tr('Chat kelompok', 'Group chat'),
+        body: tr(
+          'Mention @username, voice note, dan tanda sedang mengetik. Dua centang jadi biru saat semua anggota sudah membaca.',
+          'Mention @username, voice notes, and typing indicators. Two ticks turn blue once every member has read.',
+        ),
+        child: const _ChatFragment(),
       ),
-      child: const _ChatFragment(),
     );
-    final voice = _Card(
-      title: tr('Voice room', 'Voice room'),
-      body: tr(
-        'Diskusi cepat tanpa pindah aplikasi, dan putar musik YouTube bareng. Audio tidak direkam.',
-        'Quick calls without switching apps, plus YouTube music together. Audio is not recorded.',
+    final voice = ScrollReveal(
+      controller: controller,
+      revealed: revealed,
+      revealId: 'together-voice',
+      delay: const Duration(milliseconds: 130),
+      rise: 20,
+      child: _Card(
+        title: tr('Voice room', 'Voice room'),
+        body: tr(
+          'Diskusi cepat tanpa pindah aplikasi, dan putar musik YouTube bareng. Audio tidak direkam.',
+          'Quick calls without switching apps, plus YouTube music together. Audio is not recorded.',
+        ),
+        child: const _VoiceFragment(),
       ),
-      child: const _VoiceFragment(),
     );
-    final files = _Card(
-      title: tr('File Google', 'Google files'),
-      body: tr(
-        'Buat atau tautkan Docs, Sheets, dan Slides. File tetap di Drive pemiliknya.',
-        'Create or link Docs, Sheets, and Slides. Files stay in their owner\'s Drive.',
+    final files = ScrollReveal(
+      controller: controller,
+      revealed: revealed,
+      revealId: 'together-files',
+      delay: const Duration(milliseconds: 190),
+      rise: 20,
+      child: _Card(
+        title: tr('File Google', 'Google files'),
+        body: tr(
+          'Buat atau tautkan Docs, Sheets, dan Slides. File tetap di Drive pemiliknya.',
+          'Create or link Docs, Sheets, and Slides. Files stay in their owner\'s Drive.',
+        ),
+        child: const _FilesFragment(),
       ),
-      child: const _FilesFragment(),
     );
     return Container(
       color: C.canvas,
@@ -1078,25 +1145,36 @@ class _TogetherSection extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                tr(
-                  'Ngobrol, rapat, dan berbagi file di workspace yang sama.',
-                  'Talk, meet, and share files in the same workspace.',
-                ),
-                style: _h2(context),
-              ),
-            ),
-            const SizedBox(height: S.s4),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: Text(
-                tr(
-                  'Keputusan dari chat langsung terhubung ke tugas, jadwal, dan file kelompok.',
-                  'What the group decides in chat sits right next to its tasks, schedule, and files.',
-                ),
-                style: _lead,
+            ScrollReveal(
+              controller: controller,
+              revealed: revealed,
+              revealId: 'together-head',
+              rise: 18,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      tr(
+                        'Ngobrol, rapat, dan berbagi file di workspace yang sama.',
+                        'Talk, meet, and share files in the same workspace.',
+                      ),
+                      style: _h2(context),
+                    ),
+                  ),
+                  const SizedBox(height: S.s4),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 640),
+                    child: Text(
+                      tr(
+                        'Keputusan dari chat langsung terhubung ke tugas, jadwal, dan file kelompok.',
+                        'What the group decides in chat sits right next to its tasks, schedule, and files.',
+                      ),
+                      style: _lead,
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: S.s6),
@@ -1350,7 +1428,14 @@ class _FilesFragment extends StatelessWidget {
 // Cara mulai
 
 class _StepsSection extends StatelessWidget {
-  const _StepsSection({super.key, required this.onStart});
+  const _StepsSection({
+    super.key,
+    required this.controller,
+    required this.revealed,
+    required this.onStart,
+  });
+  final ScrollController controller;
+  final Set<Object> revealed;
   final VoidCallback onStart;
 
   @override
@@ -1426,11 +1511,20 @@ class _StepsSection extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                tr('Mulai dalam tiga langkah.', 'Get started in three steps.'),
-                style: _h2(context),
+            ScrollReveal(
+              controller: controller,
+              revealed: revealed,
+              revealId: 'steps-head',
+              rise: 18,
+              child: Semantics(
+                header: true,
+                child: Text(
+                  tr(
+                    'Mulai dalam tiga langkah.',
+                    'Get started in three steps.',
+                  ),
+                  style: _h2(context),
+                ),
               ),
             ),
             const SizedBox(height: S.s6),
@@ -1438,7 +1532,17 @@ class _StepsSection extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final s in steps) ...[s, const SizedBox(height: S.s4)],
+                  for (var i = 0; i < steps.length; i++) ...[
+                    ScrollReveal(
+                      controller: controller,
+                      revealed: revealed,
+                      revealId: 'step-$i',
+                      delay: Duration(milliseconds: 60 + i * 70),
+                      rise: 20,
+                      child: steps[i],
+                    ),
+                    const SizedBox(height: S.s4),
+                  ],
                 ],
               )
             else
@@ -1458,17 +1562,33 @@ class _StepsSection extends StatelessWidget {
                             ),
                           ),
                         ),
-                      Expanded(child: steps[i]),
+                      Expanded(
+                        child: ScrollReveal(
+                          controller: controller,
+                          revealed: revealed,
+                          revealId: 'step-$i',
+                          delay: Duration(milliseconds: 60 + i * 70),
+                          rise: 20,
+                          child: steps[i],
+                        ),
+                      ),
                     ],
                   ],
                 ),
               ),
             const SizedBox(height: S.s6),
-            Btn(
-              tr('Buat workspace pertamamu', 'Create your first workspace'),
-              kind: BtnKind.primary,
-              expand: isCompact(context),
-              onPressed: onStart,
+            ScrollReveal(
+              controller: controller,
+              revealed: revealed,
+              revealId: 'steps-cta',
+              delay: const Duration(milliseconds: 240),
+              rise: 14,
+              child: Btn(
+                tr('Buat workspace pertamamu', 'Create your first workspace'),
+                kind: BtnKind.primary,
+                expand: isCompact(context),
+                onPressed: onStart,
+              ),
             ),
           ],
         ),
@@ -1541,7 +1661,13 @@ class _GoogleG extends StatelessWidget {
 // FAQ
 
 class _FaqSection extends StatelessWidget {
-  const _FaqSection({super.key});
+  const _FaqSection({
+    super.key,
+    required this.controller,
+    required this.revealed,
+  });
+  final ScrollController controller;
+  final Set<Object> revealed;
 
   @override
   Widget build(BuildContext context) {
@@ -1583,16 +1709,32 @@ class _FaqSection extends StatelessWidget {
         ),
       ),
     ];
-    final heading = Semantics(
-      header: true,
-      child: Text(
-        tr('Pertanyaan yang sering muncul.', 'Questions people ask.'),
-        style: _h2(context),
+    final heading = ScrollReveal(
+      controller: controller,
+      revealed: revealed,
+      revealId: 'faq-head',
+      rise: 18,
+      child: Semantics(
+        header: true,
+        child: Text(
+          tr('Pertanyaan yang sering muncul.', 'Questions people ask.'),
+          style: _h2(context),
+        ),
       ),
     );
     final list = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [for (final (q, a) in items) _FaqItem(q: q, a: a)],
+      children: [
+        for (var i = 0; i < items.length; i++)
+          ScrollReveal(
+            controller: controller,
+            revealed: revealed,
+            revealId: 'faq-$i',
+            delay: Duration(milliseconds: 45 * i),
+            rise: 14,
+            child: _FaqItem(q: items[i].$1, a: items[i].$2),
+          ),
+      ],
     );
     return Container(
       color: C.canvas,
@@ -1687,7 +1829,13 @@ class _FaqItemState extends State<_FaqItem> {
 // Penutup
 
 class _CloseSection extends StatelessWidget {
-  const _CloseSection({required this.onStart});
+  const _CloseSection({
+    required this.controller,
+    required this.revealed,
+    required this.onStart,
+  });
+  final ScrollController controller;
+  final Set<Object> revealed;
   final VoidCallback onStart;
 
   @override
@@ -1702,30 +1850,50 @@ class _CloseSection extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    tr(
-                      'Ajak kelompokmu keluar dari tumpukan grup chat.',
-                      'Bring your group out of the group-chat pile.',
+                ScrollReveal(
+                  controller: controller,
+                  revealed: revealed,
+                  revealId: 'close-title',
+                  rise: 18,
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      tr(
+                        'Ajak kelompokmu keluar dari tumpukan grup chat.',
+                        'Bring your group out of the group-chat pile.',
+                      ),
+                      style: _h2(context).copyWith(color: Colors.white),
                     ),
-                    style: _h2(context).copyWith(color: Colors.white),
                   ),
                 ),
                 const SizedBox(height: S.s4),
-                Text(
-                  tr(
-                    'Buat workspace, bagikan link, dan semua langsung tahu tugasnya.',
-                    'Create a workspace, share the link, and everyone knows their task.',
+                ScrollReveal(
+                  controller: controller,
+                  revealed: revealed,
+                  revealId: 'close-body',
+                  delay: const Duration(milliseconds: 60),
+                  rise: 18,
+                  child: Text(
+                    tr(
+                      'Buat workspace, bagikan link, dan semua langsung tahu tugasnya.',
+                      'Create a workspace, share the link, and everyone knows their task.',
+                    ),
+                    style: T.body.copyWith(fontSize: 18, color: Colors.white),
                   ),
-                  style: T.body.copyWith(fontSize: 18, color: Colors.white),
                 ),
                 const SizedBox(height: S.s5),
-                Btn(
-                  tr('Coba Coora gratis', 'Try Coora free'),
-                  kind: BtnKind.onAccent,
-                  expand: compact,
-                  onPressed: onStart,
+                ScrollReveal(
+                  controller: controller,
+                  revealed: revealed,
+                  revealId: 'close-cta',
+                  delay: const Duration(milliseconds: 120),
+                  rise: 18,
+                  child: Btn(
+                    tr('Coba Coora gratis', 'Try Coora free'),
+                    kind: BtnKind.onAccent,
+                    expand: compact,
+                    onPressed: onStart,
+                  ),
                 ),
               ],
             ),

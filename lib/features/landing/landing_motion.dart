@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../shared/ui.dart';
 
 /// Target scroll bersama untuk [SmoothWheelScroll] di beberapa sliver anak.
 class SmoothWheelState {
@@ -274,4 +276,117 @@ class FloatCard extends StatelessWidget {
       child: child,
     ),
   );
+}
+
+/// Animasi masuk ringan (fade + geser vertikal) saat section/kartu memasuki
+/// viewport, sekali saja per elemen. Mengikuti preferensi reduced motion.
+class ScrollReveal extends StatefulWidget {
+  const ScrollReveal({
+    super.key,
+    required this.controller,
+    required this.child,
+    this.delay = Duration.zero,
+    this.duration = const Duration(milliseconds: 420),
+    this.rise = 18,
+    this.revealed,
+    this.revealId,
+  });
+
+  final ScrollController controller;
+  final Widget child;
+  final Duration delay;
+  final Duration duration;
+  final double rise;
+  final Set<Object>? revealed;
+  final Object? revealId;
+
+  @override
+  State<ScrollReveal> createState() => _ScrollRevealState();
+}
+
+class _ScrollRevealState extends State<ScrollReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+  );
+  late final CurvedAnimation _curve = CurvedAnimation(
+    parent: _c,
+    curve: kEaseOut,
+  );
+  Timer? _timer;
+  bool _shown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final id = widget.revealId;
+    if (id != null && (widget.revealed?.contains(id) ?? false)) {
+      _shown = true;
+      _c.value = 1;
+      return;
+    }
+    widget.controller.addListener(_check);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+  }
+
+  void _check() {
+    if (_shown || !mounted) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _markShown(instant: true);
+      return;
+    }
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return;
+    final viewH = MediaQuery.sizeOf(context).height;
+    final top = box.localToGlobal(Offset.zero).dy;
+    if (top < 0) {
+      _markShown(instant: true);
+    } else if (top <= viewH * 0.92) {
+      _markShown(instant: false);
+    }
+  }
+
+  void _markShown({required bool instant}) {
+    _shown = true;
+    widget.controller.removeListener(_check);
+    final id = widget.revealId;
+    if (id != null) widget.revealed?.add(id);
+    if (instant) {
+      _c.value = 1;
+      return;
+    }
+    if (widget.delay == Duration.zero) {
+      _c.forward();
+    } else {
+      _timer = Timer(widget.delay, () {
+        if (mounted) _c.forward();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    widget.controller.removeListener(_check);
+    _curve.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    return FadeTransition(
+      opacity: _curve,
+      child: AnimatedBuilder(
+        animation: _curve,
+        child: RepaintBoundary(child: widget.child),
+        builder: (context, child) => Transform.translate(
+          offset: Offset(0, widget.rise * (1 - _curve.value)),
+          child: child,
+        ),
+      ),
+    );
+  }
 }
