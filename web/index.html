@@ -6,22 +6,37 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#3D63DD">
-  <meta name="description" content="Student group workspace: tasks, schedules, chat, voice, and Google files in one place.">
+  <title>Coora Student Space: Workspace for Student Group Projects</title>
+  <meta name="description" content="Free web workspace for university student group projects: Kanban tasks, shared availability calendar, group chat, voice rooms, and live Google Docs embeds.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="geo.region" content="ID-BA">
+  <meta name="geo.placename" content="Badung, Bali, Indonesia">
+
+  <link rel="canonical" href="https://www.coora.tech/">
+  <link rel="alternate" hreflang="en" href="https://www.coora.tech/">
+  <link rel="alternate" hreflang="id" href="https://www.coora.tech/">
+  <link rel="alternate" hreflang="x-default" href="https://www.coora.tech/">
+  <link rel="alternate" type="text/plain" title="AI Guide" href="/llms.txt">
+  <link rel="ai-catalog" href="/.well-known/ai-catalog.json">
+  <link rel="preload" as="image" href="icons/coora-mark.svg" fetchpriority="high">
 
   <!-- Pratinjau saat link dibagikan (WhatsApp, LINE, Discord, X, LinkedIn).
        Crawler tidak menjalankan JS, jadi tag ini harus statis di sini. -->
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Coora">
-  <meta property="og:title" content="Coora: Student Group Workspace">
-  <meta property="og:description" content="Tasks, schedules, files, chat, and voice in one place, so nobody has to ask twice in the group chat.">
+  <meta property="og:site_name" content="Coora Student Space">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="id_ID">
+  <meta property="og:url" content="https://www.coora.tech/">
+  <meta property="og:title" content="Coora Student Space: Workspace for Student Group Projects">
+  <meta property="og:description" content="Free web workspace uniting Kanban tasks, shared availability scheduling, real-time chat, voice rooms, and live Google Docs, Sheets, and Slides embeds.">
   <meta property="og:image" content="https://www.coora.tech/og-image.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Coora logo, the tagline The workspace for student group projects, and a screenshot of a group workspace.">
+  <meta property="og:image:alt" content="Coora Student Space logo, tagline, and collaborative student group workspace preview.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Coora: Student Group Workspace">
-  <meta name="twitter:description" content="Tasks, schedules, files, chat, and voice in one place, so nobody has to ask twice in the group chat.">
+  <meta name="twitter:title" content="Coora Student Space: Workspace for Student Group Projects">
+  <meta name="twitter:description" content="Free web workspace uniting Kanban tasks, shared availability scheduling, real-time chat, voice rooms, and live Google Docs, Sheets, and Slides embeds.">
   <meta name="twitter:image" content="https://www.coora.tech/og-image.png">
 
   <!-- iOS meta tags & icons -->
@@ -34,8 +49,162 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" type="image/png" sizes="48x48" href="favicon.png">
 
-  <title>Coora: Student Group Workspace</title>
   <link rel="manifest" href="manifest.json">
+
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://www.coora.tech/#organization",
+          "name": "Coora Student Space (Team 0xAlpha)",
+          "url": "https://www.coora.tech/",
+          "logo": {
+            "@type": "ImageObject",
+            "url": "https://www.coora.tech/og-image.png",
+            "width": 1200,
+            "height": 630
+          },
+          "areaServed": "ID",
+          "sameAs": [
+            "https://github.com/0xMinomus/coora-frontend",
+            "https://github.com/0xMinomus/coora-backend",
+            "https://github.com/0xMinomus/coora-knowledge"
+          ]
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://www.coora.tech/#website",
+          "url": "https://www.coora.tech/",
+          "name": "Coora Student Space",
+          "description": "Free web workspace for university student group projects with Kanban tasks, shared availability, group chat, voice rooms, and Google Docs embeds.",
+          "publisher": { "@id": "https://www.coora.tech/#organization" },
+          "inLanguage": ["en", "id"]
+        },
+        {
+          "@type": "SoftwareApplication",
+          "@id": "https://www.coora.tech/#app",
+          "name": "Coora Student Space",
+          "applicationCategory": "EducationalApplication",
+          "operatingSystem": "Web Browser",
+          "url": "https://www.coora.tech/",
+          "screenshot": "https://www.coora.tech/og-image.png",
+          "publisher": { "@id": "https://www.coora.tech/#organization" },
+          "isAccessibleForFree": true,
+          "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "USD"
+          }
+        },
+        {
+          "@type": "WebPage",
+          "@id": "https://www.coora.tech/#webpage",
+          "url": "https://www.coora.tech/",
+          "name": "Coora Student Space: Workspace for Student Group Projects",
+          "isPartOf": { "@id": "https://www.coora.tech/#website" },
+          "about": { "@id": "https://www.coora.tech/#app" },
+          "primaryImageOfPage": {
+            "@type": "ImageObject",
+            "url": "https://www.coora.tech/og-image.png",
+            "width": 1200,
+            "height": 630
+          },
+          "breadcrumb": { "@id": "https://www.coora.tech/#breadcrumb" }
+        },
+        {
+          "@type": "BreadcrumbList",
+          "@id": "https://www.coora.tech/#breadcrumb",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://www.coora.tech/"
+            }
+          ]
+        },
+        {
+          "@type": "ItemList",
+          "@id": "https://www.coora.tech/#sitenav",
+          "name": "Primary Navigation",
+          "itemListElement": [
+            {
+              "@type": "SiteNavigationElement",
+              "position": 1,
+              "name": "Overview",
+              "url": "https://www.coora.tech/welcome"
+            },
+            {
+              "@type": "SiteNavigationElement",
+              "position": 2,
+              "name": "Sign In and Interactive Demo",
+              "url": "https://www.coora.tech/login"
+            },
+            {
+              "@type": "SiteNavigationElement",
+              "position": 3,
+              "name": "Privacy Policy",
+              "url": "https://www.coora.tech/privacy"
+            },
+            {
+              "@type": "SiteNavigationElement",
+              "position": 4,
+              "name": "Terms of Service",
+              "url": "https://www.coora.tech/terms"
+            }
+          ]
+        },
+        {
+          "@type": "FAQPage",
+          "@id": "https://www.coora.tech/#faq",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Is Coora free?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Yes. Coora is free for student groups."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What account do I need?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "A Google account. Google Drive access is asked for separately, only when you create or link a file. Visitors can also explore the pre-seeded Continue as Demo workspace locally in the browser."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Where are group files stored?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "In the file owner's Google Drive. Coora links the file and shares it with workspace members."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Is the voice room recorded?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "No. Voice rooms do not record audio in the live Semifinal workspace."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Does it work on a phone?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Yes, in your phone's browser. The layout adapts to the screen."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  </script>
 
   <style>
     *, *::before, *::after { box-sizing: border-box; }
@@ -105,6 +274,17 @@
     @media (prefers-reduced-motion: reduce) {
       #coora-shell { transition: none; }
       .coora-spinner { animation: none; border-color: #3D63DD; }
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
     }
   </style>
 </head>
@@ -178,12 +358,23 @@
   <main id="coora-shell" aria-label="Loading Coora">
     <div class="coora-splash">
       <div class="coora-brand">
-        <img class="coora-mark" src="icons/coora-mark.svg" alt="" aria-hidden="true">
+        <img class="coora-mark" src="icons/coora-mark.svg" alt="" width="15" height="32" role="presentation" decoding="async" fetchpriority="high">
         <span class="coora-name">coora</span>
       </div>
       <div class="coora-spinner" aria-hidden="true"></div>
       <div class="coora-status" role="status">Loading Coora...</div>
     </div>
+    <section class="sr-only" aria-label="About Coora Student Space">
+      <h1>Coora Student Space: One Web Workspace for Student Group Projects</h1>
+      <p>Coora Student Space is a free web workspace for university student groups combining Kanban task tracking, shared availability scheduling, real-time chat, LiveKit voice rooms, and live Google Docs, Sheets, and Slides embeds in one browser tab.</p>
+      <nav aria-label="Public Coora links">
+        <a href="/">Home</a>
+        <a href="/welcome">Overview</a>
+        <a href="/login">Sign In and Demo</a>
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/terms">Terms of Service</a>
+      </nav>
+    </section>
   </main>
   <noscript>
     <p style="padding:24px;text-align:center;color:#1B1B1A;">

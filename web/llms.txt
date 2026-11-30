@@ -1,0 +1,26 @@
+# Coora Student Space
+
+> Coora Student Space is a free web workspace for university student group projects built by Team 0xAlpha for GDGoC ITB STACK 2026. It brings Kanban task tracking, shared availability scheduling, real-time group chat, voice rooms, and live Google Docs, Sheets, and Slides embeds together in one browser tab.
+
+## Public Pages
+
+- [Coora Home](https://www.coora.tech/): Landing entry point for students and group coordinators.
+- [Product Overview](https://www.coora.tech/welcome): Feature walkthrough, workflow steps, and factual FAQ.
+- [Sign In and Interactive Demo](https://www.coora.tech/login): Sign in with Google or explore Coora via the browser-local "Continue as Demo" workspace (`SE Group 3`) without a backend account.
+- [Privacy Policy](https://www.coora.tech/privacy): Data minimization practices, Google `drive.file` scope boundaries, AES-256-GCM OAuth token encryption, unrecorded voice rooms, and self-service account deletion.
+- [Terms of Service](https://www.coora.tech/terms): Usage terms for the free student workspace and Demo mode.
+
+## Core Capabilities (Live)
+
+- **Kanban Task Board with Blocker Flags:** Tracks task owners, deadlines, progress percentages, concurrent edit conflict protection, and check-ins.
+- **Shared Calendar and Group Availability:** Weekly/monthly group schedules paired with intersection logic to find free meeting slots across teammates.
+- **Real-Time Workspace Chat:** WebSocket messaging with `@all` and member mentions, voice notes, and image/document attachments.
+- **Keep-Alive Google Workspace Embeds:** Authorized Docs, Sheets, and Slides (`drive.file` scope only) stay open inside tabs alongside an Open in Google fallback.
+- **Voice Rooms and YouTube Music Jam:** Browser WebRTC audio powered by LiveKit without audio recording, plus optional per-user synchronized YouTube Music playback.
+- **Browser-Local Demo Mode:** Interactive `Continue as Demo` mode pre-seeded with `SE Group 3` data persisted locally in the browser with instant Reset Demo and Exit Demo controls.
+
+## Public Repositories
+
+- [Frontend (Flutter Web + WASM)](https://github.com/0xMinomus/coora-frontend): Apache-2.0 licensed web client deployed on Vercel.
+- [Backend API (Go + PostgreSQL)](https://github.com/0xMinomus/coora-backend): Apache-2.0 licensed REST API and WebSocket hub.
+- [Knowledge Vault](https://github.com/0xMinomus/coora-knowledge): Apache-2.0 licensed PRD, TRD, roadmap, and public session logs.

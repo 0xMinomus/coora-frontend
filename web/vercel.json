@@ -1,8 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": false,
+  "redirects": [
+    { "source": "/sitemap.xml", "destination": "/sitemap-index.xml", "permanent": true }
+  ],
   "rewrites": [
-    { "source": "/((?!assets/|canvaskit/|icons/|.*\\.[a-zA-Z0-9]+$).*)", "destination": "/index.html" }
+    {
+      "source": "/(welcome|login|masuk|complete-profile|lengkapi-profil|join|gabung|invite|undangan|privacy|privasi|terms|ketentuan|calendar|kalender|notifications|notifikasi|settings|akun|workspace)",
+      "destination": "/index.html"
+    },
+    { "source": "/auth/callback", "destination": "/index.html" },
+    { "source": "/w/(.*)", "destination": "/index.html" },
+    { "source": "/workspaces/(.*)", "destination": "/index.html" }
   ],
   "headers": [
     {
@@ -28,6 +37,28 @@
     {
       "source": "/index.html",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+    },
+    {
+      "source": "/llms.txt",
+      "headers": [
+        { "key": "Content-Type", "value": "text/markdown; charset=utf-8" },
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/.well-known/ai-catalog.json",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json; charset=utf-8" },
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/og-image.png",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }
+      ]
     },
     {
       "source": "/(login|join|invite|complete-profile|calendar|notifications|settings|masuk|gabung|undangan|lengkapi-profil|kalender|notifikasi|akun)",

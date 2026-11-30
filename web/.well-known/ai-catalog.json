@@ -1,0 +1,60 @@
+{
+  "specVersion": "1.0",
+  "entries": [
+    {
+      "identifier": "urn:air:www.coora.tech:site:home",
+      "displayName": "Coora Student Space Workspace Overview",
+      "type": "WebApplication",
+      "url": "https://www.coora.tech/",
+      "representativeQueries": [
+        "What is Coora Student Space?",
+        "Web workspace for student group projects with Kanban and Google Docs",
+        "Student collaboration app with shared availability calendar and voice room"
+      ],
+      "trustManifest": {
+        "identity": "www.coora.tech"
+      }
+    },
+    {
+      "identifier": "urn:air:www.coora.tech:site:demo",
+      "displayName": "Sign In and Interactive Browser Demo",
+      "type": "WebPage",
+      "url": "https://www.coora.tech/login",
+      "representativeQueries": [
+        "Try Coora Student Space without an account",
+        "Interactive frontend demo for student group project workspace",
+        "Continue as Demo Coora Student Space"
+      ],
+      "trustManifest": {
+        "identity": "www.coora.tech"
+      }
+    },
+    {
+      "identifier": "urn:air:www.coora.tech:legal:privacy",
+      "displayName": "Coora Privacy Policy",
+      "type": "WebPage",
+      "url": "https://www.coora.tech/privacy",
+      "representativeQueries": [
+        "Coora Student Space privacy policy",
+        "How does Coora handle Google Drive drive.file permissions and voice audio?",
+        "How does Coora self-service account deletion work?"
+      ],
+      "trustManifest": {
+        "identity": "www.coora.tech"
+      }
+    },
+    {
+      "identifier": "urn:air:www.coora.tech:legal:terms",
+      "displayName": "Coora Terms of Service",
+      "type": "WebPage",
+      "url": "https://www.coora.tech/terms",
+      "representativeQueries": [
+        "Coora Student Space terms of service",
+        "Rules for using Coora workspace and Demo mode"
+      ],
+      "trustManifest": {
+        "identity": "www.coora.tech"
+      }
+    }
+  ]
+}
