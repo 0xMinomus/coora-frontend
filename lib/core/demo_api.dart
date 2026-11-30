@@ -31,24 +31,44 @@ class DemoApi implements CooraApi {
         _extra.clear();
       }
     }
-    final now = DateTime.now();
+    _seedDefaultData(DateTime.now());
+  }
+
+  /// Reset data simulasi ke kondisi awal (atau kosong bila `empty: true`).
+  Future<void> resetDemo({bool empty = false}) async {
+    await _prefs.remove(_kState);
+    _extra.clear();
+    _tasks.clear();
+    _checkins.clear();
+    _schedules.clear();
+    _availabilities.clear();
+    _messages.clear();
+    _messageWorkspace.clear();
+    _notifications.clear();
+    _files.clear();
+    _fileWorkspace.clear();
+    _invites.clear();
+    _mainDeleted = empty;
+    _invited = !empty;
+    if (!empty) {
+      _seedDefaultData(DateTime.now());
+    }
+    _save();
+  }
+
+  void _seedDefaultData(DateTime now) {
     DateTime d(int days) =>
         DateTime(now.year, now.month, now.day + days, 23, 59);
     _tasks.addAll([
-      _t('Susun ERD awal', TaskStatus.notStarted, 'raka', d(4)),
-      _t('Rangkum kebutuhan sistem', TaskStatus.notStarted, 'bayu', d(4)),
-      _t('Desain mockup halaman utama', TaskStatus.notStarted, 'sinta', d(7)),
-      _t('Rencana pengujian', TaskStatus.notStarted, null, d(11)),
-      _t('Daftar aktor dan use case', TaskStatus.inProgress, 'dewi', d(1)),
-      _t('Slide presentasi bagian 1', TaskStatus.inProgress, 'sinta', d(-1)),
-      _t(
-        'Analisis kebutuhan nonfungsional',
-        TaskStatus.inProgress,
-        'raka',
-        d(2),
-      ),
-      _t('Kumpulkan referensi jurnal', TaskStatus.completed, 'sinta', d(-5)),
-      _t('Tentukan topik proyek', TaskStatus.completed, 'dewi', d(-7)),
+      _t('Draft the initial ERD', TaskStatus.notStarted, 'raka', d(4)),
+      _t('Summarize system requirements', TaskStatus.notStarted, 'bayu', d(4)),
+      _t('Design the home page mockup', TaskStatus.notStarted, 'sinta', d(7)),
+      _t('Write the test plan', TaskStatus.notStarted, null, d(11)),
+      _t('List actors and use cases', TaskStatus.inProgress, 'dewi', d(1)),
+      _t('Presentation slides, part 1', TaskStatus.inProgress, 'sinta', d(-1)),
+      _t('Non-functional requirements', TaskStatus.inProgress, 'raka', d(2)),
+      _t('Collect journal references', TaskStatus.completed, 'sinta', d(-5)),
+      _t('Choose the project topic', TaskStatus.completed, 'dewi', d(-7)),
     ]);
     _checkins.add(
       Checkin(
@@ -58,17 +78,17 @@ class DemoApi implements CooraApi {
         authorId: 'raka',
         authorName: 'Raka',
         progress: 0,
-        note: 'Belum bisa mulai, butuh contoh ERD dulu.',
+        note: 'Cannot start yet, need an ERD example first.',
         hasBlocker: true,
         needsHelp: true,
-        blockerText: 'Butuh contoh ERD dari kelas lalu',
+        blockerText: 'Need an ERD example from last class',
         blockerStatus: 'open',
         createdAt: now.subtract(const Duration(hours: 2)),
       ),
     );
     for (final (index, author, id, percent, note) in const [
-      (5, 'Sinta', 'sinta', 60, 'Slide pembuka dan latar belakang selesai.'),
-      (6, 'Raka', 'raka', 35, 'Kebutuhan performa sudah dirangkum.'),
+      (5, 'Sinta', 'sinta', 60, 'Opening slides and background are done.'),
+      (6, 'Raka', 'raka', 35, 'Performance requirements are summarized.'),
     ]) {
       final task = _tasks[index];
       _checkins.add(
@@ -89,7 +109,7 @@ class DemoApi implements CooraApi {
         id: 's1',
         workspaceId: _wsId,
         workspaceName: _ws.name,
-        title: 'Rapat pembagian tugas',
+        title: 'Task assignment meeting',
         startsAt: DateTime(now.year, now.month, now.day + 1, 19),
         endsAt: DateTime(now.year, now.month, now.day + 1, 20),
         location: 'voice room',
@@ -123,99 +143,6 @@ class DemoApi implements CooraApi {
     _seedFiles();
   }
 
-  /// Reset data simulasi ke kondisi awal (atau kosong bila `empty: true`).
-  Future<void> resetDemo({bool empty = false}) async {
-    await _prefs.remove(_kState);
-    _extra.clear();
-    _tasks.clear();
-    _checkins.clear();
-    _schedules.clear();
-    _availabilities.clear();
-    _messages.clear();
-    _messageWorkspace.clear();
-    _notifications.clear();
-    _files.clear();
-    _fileWorkspace.clear();
-    _invites.clear();
-    _mainDeleted = empty;
-    _invited = !empty;
-    if (!empty) {
-      final now = DateTime.now();
-      DateTime d(int days) =>
-          DateTime(now.year, now.month, now.day + days, 23, 59);
-      _tasks.addAll([
-        _t('Susun ERD awal', TaskStatus.notStarted, 'raka', d(4)),
-        _t('Rangkum kebutuhan sistem', TaskStatus.notStarted, 'bayu', d(4)),
-        _t('Desain mockup halaman utama', TaskStatus.notStarted, 'sinta', d(7)),
-        _t('Rencana pengujian', TaskStatus.notStarted, null, d(11)),
-        _t('Daftar aktor dan use case', TaskStatus.inProgress, 'dewi', d(1)),
-        _t('Slide presentasi bagian 1', TaskStatus.inProgress, 'sinta', d(-1)),
-        _t(
-          'Analisis kebutuhan nonfungsional',
-          TaskStatus.inProgress,
-          'raka',
-          d(2),
-        ),
-        _t('Kumpulkan referensi jurnal', TaskStatus.completed, 'sinta', d(-5)),
-        _t('Tentukan topik proyek', TaskStatus.completed, 'dewi', d(-7)),
-      ]);
-      _checkins.add(
-        Checkin(
-          id: 'c1',
-          taskId: _tasks.first.id,
-          taskTitle: _tasks.first.title,
-          authorId: 'raka',
-          authorName: 'Raka',
-          progress: 0,
-          note: 'Belum bisa mulai, butuh contoh ERD dulu.',
-          hasBlocker: true,
-          needsHelp: true,
-          blockerText: 'Butuh contoh ERD dari kelas lalu',
-          blockerStatus: 'open',
-          createdAt: now.subtract(const Duration(hours: 2)),
-        ),
-      );
-      _schedules.add(
-        Schedule(
-          id: 's1',
-          workspaceId: _wsId,
-          workspaceName: _ws.name,
-          title: 'Rapat pembagian tugas',
-          startsAt: DateTime(now.year, now.month, now.day + 1, 19),
-          endsAt: DateTime(now.year, now.month, now.day + 1, 20),
-          location: 'voice room',
-          color: 'biru',
-        ),
-      );
-      _availabilities.addAll([
-        Availability(
-          id: 'av1',
-          workspaceId: _wsId,
-          userId: 'dewi',
-          userName: 'Dewi',
-          slotStart: DateTime(now.year, now.month, now.day + 1, 19),
-          slotEnd: DateTime(now.year, now.month, now.day + 1, 21),
-          status: 'available',
-          createdAt: now.subtract(const Duration(hours: 3)),
-        ),
-        Availability(
-          id: 'av2',
-          workspaceId: _wsId,
-          userId: 'raka',
-          userName: 'Raka',
-          slotStart: DateTime(now.year, now.month, now.day + 1, 19),
-          slotEnd: DateTime(now.year, now.month, now.day + 1, 20, 30),
-          status: 'available',
-          createdAt: now.subtract(const Duration(hours: 2)),
-        ),
-      ]);
-      _seedNotifications(now);
-      _seedChat(now);
-      _seedFiles();
-    }
-    _save();
-  }
-
   void _seedChat(DateTime now) {
     final seeded = [
       ChatMessage(
@@ -223,7 +150,7 @@ class DemoApi implements CooraApi {
         senderId: 'raka',
         senderName: 'Raka',
         content:
-            'Aku masih butuh contoh ERD dari kelas lalu sebelum lanjut skema.',
+            'I still need an ERD example from last class before continuing the schema.',
         createdAt: now.subtract(const Duration(hours: 2)),
       ),
       ChatMessage(
@@ -231,14 +158,14 @@ class DemoApi implements CooraApi {
         senderId: 'sinta',
         senderName: 'Sinta',
         content:
-            'Slide pembuka sudah beres, nanti malam kita review bareng di voice ya.',
+            'Opening slides are done, let\'s review together in the voice room tonight.',
         createdAt: now.subtract(const Duration(minutes: 45)),
       ),
       ChatMessage(
         id: 'm-seed-3',
         senderId: 'bayu',
         senderName: 'Bayu',
-        content: 'Siap, aku sudah tandai jam kosongku di tab Availability.',
+        content: 'Got it, I already marked my free slots in the Availability tab.',
         createdAt: now.subtract(const Duration(minutes: 18)),
       ),
     ];
@@ -252,13 +179,13 @@ class DemoApi implements CooraApi {
     final seeded = [
       GoogleFile(
         id: 'f-seed-1',
-        title: 'Laporan Akhir RPL Kelompok 3',
+        title: 'SE Group 3 Final Report',
         type: 'doc',
         webViewUrl: '',
       ),
       GoogleFile(
         id: 'f-seed-2',
-        title: 'Deck Presentasi Sprint 1',
+        title: 'Sprint 1 Presentation Deck',
         type: 'slide',
         webViewUrl: '',
       ),
@@ -269,14 +196,14 @@ class DemoApi implements CooraApi {
     }
   }
 
-  /// Notifikasi contoh yang sesuai dengan tugas, check-in, dan hambatan di atas.
+  /// Sample notifications aligned with the default tasks, check-ins, and blockers.
   void _seedNotifications(DateTime now) {
-    final erd = _tasks.firstWhere((t) => t.title == 'Susun ERD awal');
+    final erd = _tasks.firstWhere((t) => t.title == 'Draft the initial ERD');
     final aktor = _tasks.firstWhere(
-      (t) => t.title == 'Daftar aktor dan use case',
+      (t) => t.title == 'List actors and use cases',
     );
     final slide = _tasks.firstWhere(
-      (t) => t.title == 'Slide presentasi bagian 1',
+      (t) => t.title == 'Presentation slides, part 1',
     );
     _notifications.addAll([
       AppNotification(
@@ -284,8 +211,8 @@ class DemoApi implements CooraApi {
         workspaceId: _wsId,
         taskId: erd.id,
         kind: 'blocker',
-        title: 'Raka butuh bantuan di Susun ERD awal',
-        body: 'Butuh contoh ERD dari kelas lalu.',
+        title: 'Raka needs help on Draft the initial ERD',
+        body: 'Need an ERD example from last class.',
         isRead: false,
         createdAt: now.subtract(const Duration(hours: 2)),
       ),
@@ -294,8 +221,8 @@ class DemoApi implements CooraApi {
         workspaceId: _wsId,
         taskId: aktor.id,
         kind: 'deadline',
-        title: 'Tenggat besok: Daftar aktor dan use case',
-        body: 'Tugas ini atas namamu dan jatuh tempo besok pukul 23.59.',
+        title: 'Due tomorrow: List actors and use cases',
+        body: 'Assigned to you, due tomorrow at 23:59.',
         isRead: false,
         createdAt: now.subtract(const Duration(hours: 4)),
       ),
@@ -304,8 +231,8 @@ class DemoApi implements CooraApi {
         workspaceId: _wsId,
         taskId: slide.id,
         kind: 'checkin',
-        title: 'Sinta memperbarui Slide presentasi bagian 1',
-        body: 'Progres 60 persen. Slide pembuka dan latar belakang selesai.',
+        title: 'Sinta updated Presentation slides, part 1',
+        body: 'Progress 60%. Opening slides and background are done.',
         isRead: true,
         createdAt: now.subtract(const Duration(hours: 5)),
       ),
@@ -314,17 +241,17 @@ class DemoApi implements CooraApi {
 
   static const _wsId = 'demo-rpl';
   static const validInvite = 'demo-undangan';
-  static const _kState = 'coora.static_state.v1';
+  static const _kState = 'coora.static_state.v2';
   final SharedPreferences _prefs;
   User _user = User(
     id: 'dewi',
-    email: 'dewi@contoh.example',
+    email: 'dewi@example.com',
     displayName: 'Dewi',
   );
   Workspace _ws = Workspace(
     id: _wsId,
-    name: 'RPL Kelompok 3',
-    description: 'Rekayasa Perangkat Lunak, kelas B',
+    name: 'SE Group 3',
+    description: 'Software Engineering, class B',
     createdBy: 'dewi',
     myRole: 'owner',
   );
@@ -535,28 +462,28 @@ class DemoApi implements CooraApi {
     Member(
       userId: 'dewi',
       displayName: 'Dewi',
-      email: 'dewi@contoh.example',
+      email: 'dewi@example.com',
       role: 'owner',
       joinedAt: DateTime.utc(2026, 1, 1, 8, 0),
     ),
     Member(
       userId: 'raka',
       displayName: 'Raka',
-      email: 'raka@contoh.example',
+      email: 'raka@example.com',
       role: 'member',
       joinedAt: DateTime.utc(2026, 1, 1, 8, 5),
     ),
     Member(
       userId: 'sinta',
       displayName: 'Sinta',
-      email: 'sinta@contoh.example',
+      email: 'sinta@example.com',
       role: 'member',
       joinedAt: DateTime.utc(2026, 1, 1, 8, 10),
     ),
     Member(
       userId: 'bayu',
       displayName: 'Bayu',
-      email: 'bayu@contoh.example',
+      email: 'bayu@example.com',
       role: 'member',
       joinedAt: DateTime.utc(2026, 1, 1, 8, 15),
     ),
@@ -581,8 +508,7 @@ class DemoApi implements CooraApi {
     if (id == _wsId && !_mainDeleted) return _ws;
     return _extra.firstWhere(
       (w) => w.id == id,
-      orElse: () =>
-          throw ApiError(404, 'not_found', 'Workspace tidak ditemukan.'),
+      orElse: () => throw ApiError(404, 'not_found', 'Workspace not found.'),
     );
   }
 
@@ -832,7 +758,7 @@ class DemoApi implements CooraApi {
   ) {
     final stored = _mediaStore[urlOrPath];
     if (stored == null) {
-      throw ApiError(404, 'not_found', 'Lampiran tidak ditemukan.');
+      throw ApiError(404, 'not_found', 'Attachment not found.');
     }
     return _later(stored);
   }
@@ -1020,7 +946,7 @@ class DemoApi implements CooraApi {
   Future<VoiceToken> voiceToken(String id, {String? displayName}) => throw ApiError(
     503,
     'livekit_unconfigured',
-    'Voice belum tersedia di versi uji.',
+    'Voice is not available in preview mode.',
   );
   @override
   Future<void> voiceLeave(String id) => _later(null);
@@ -1059,19 +985,19 @@ class DemoApi implements CooraApi {
       throw ApiError(
         400,
         'validation_error',
-        'Tempel link Google Workspace yang lengkap.',
+        'Paste a full Google Workspace link.',
       );
     }
     final first = uri.pathSegments.firstOrNull;
     final (inferredType, fallbackTitle) = switch (first) {
-      'spreadsheets' => ('sheet', 'Google Sheets tertaut'),
-      'presentation' => ('slide', 'Google Slides tertaut'),
-      'forms' => ('form', 'Google Forms tertaut'),
+      'spreadsheets' => ('sheet', 'Linked Google Sheets'),
+      'presentation' => ('slide', 'Linked Google Slides'),
+      'forms' => ('form', 'Linked Google Forms'),
       _ => host == 'keep.google.com'
-          ? ('note', 'Google Keep tertaut')
+          ? ('note', 'Linked Google Keep')
           : host == 'forms.gle'
-          ? ('form', 'Google Forms tertaut')
-          : ('doc', 'Google Docs tertaut'),
+          ? ('form', 'Linked Google Forms')
+          : ('doc', 'Linked Google Docs'),
     };
     final effectiveType = (type != null && type.isNotEmpty) ? type : inferredType;
     final f = GoogleFile(
@@ -1248,7 +1174,7 @@ class DemoApi implements CooraApi {
         InvitePreview(status: 'expired', valid: false, workspaceName: _ws.name),
       );
     }
-    throw ApiError(404, 'invalid_invitation', 'Undangan tidak ditemukan.');
+    throw ApiError(404, 'invalid_invitation', 'Invitation not found.');
   }
 
   @override
@@ -1259,7 +1185,7 @@ class DemoApi implements CooraApi {
     const GoogleOAuthStatus(
       connected: true,
       configured: true,
-      googleEmail: 'dewi@contoh.example',
+      googleEmail: 'dewi@example.com',
       hasDriveScope: true,
     ),
   );
@@ -1314,13 +1240,13 @@ class DemoApi implements CooraApi {
     bool clearDueAt = false,
   }) async {
     final i = _tasks.indexWhere((t) => t.id == task.id);
-    if (i < 0) throw ApiError(404, 'not_found', 'Tugas tidak ditemukan.');
+    if (i < 0) throw ApiError(404, 'not_found', 'Task not found.');
     final c = _tasks[i];
     if (c.version != task.version) {
       throw ApiError(
         409,
         'version_conflict',
-        'Tugas sudah diubah anggota lain.',
+        'This task was updated by another member.',
       );
     }
     final u = Task(

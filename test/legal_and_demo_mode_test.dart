@@ -68,7 +68,9 @@ void main() {
       expect(session.isSignedIn, isTrue);
       expect(session.isDemo, isTrue);
       expect(session.api, isA<DemoApi>());
-      expect(find.text('RPL Kelompok 3'), findsWidgets);
+      expect(find.text('SE Group 3'), findsWidgets);
+      expect(find.text('Draft the initial ERD'), findsWidgets);
+      expect(find.text('RPL Kelompok 3'), findsNothing);
       expect(find.textContaining('Demo mode'), findsOneWidget);
       expect(find.text('Exit demo'), findsOneWidget);
 

@@ -113,7 +113,8 @@
     (function () {
       try {
         var access = localStorage.getItem('flutter.coora.access') || '';
-        if (access.indexOf('demo-access') !== -1) {
+        var demoActive = localStorage.getItem('flutter.coora.demo_active') === 'true';
+        if (access.indexOf('demo-access') !== -1 && !demoActive) {
           localStorage.removeItem('flutter.coora.access');
           localStorage.removeItem('flutter.coora.refresh');
           localStorage.removeItem('flutter.coora.user');
