@@ -314,7 +314,9 @@ class _BtnState extends State<Btn> {
           return BorderSide(color: C.text, width: 2);
         }
         return switch (k) {
-          BtnKind.secondary => BorderSide(color: C.borderStrong),
+          BtnKind.secondary => BorderSide(
+            color: s.contains(WidgetState.disabled) ? C.border : C.borderStrong,
+          ),
           BtnKind.danger => BorderSide(color: C.danger),
           _ => BorderSide.none,
         };

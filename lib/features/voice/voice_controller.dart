@@ -41,6 +41,17 @@ class VoiceController extends ChangeNotifier {
       inCall && jam != null && jam!.isActive && _isJamController(jam!);
 
   List<VoicePeer> get peers {
+    if (demoMode && inCall) {
+      return [
+        VoicePeer(
+          session.user?.id ?? 'dewi',
+          _localHostName(),
+          muted: !micOn,
+          speaking: micOn,
+        ),
+        VoicePeer('raka', 'Raka', muted: false, speaking: false),
+      ];
+    }
     final s = _session;
     if (s == null) return const [];
     return s.peers(session.user?.displayName, micOn);
@@ -56,6 +67,13 @@ class VoiceController extends ChangeNotifier {
     audioBlocked = false;
     micOn = true;
     _clearJamLocal();
+    if (demoMode) {
+      phase = VoicePhase.connected;
+      notifyListeners();
+      onPresenceDirty?.call(id);
+      onPeersChanged?.call();
+      return;
+    }
     phase = VoicePhase.connecting;
     notifyListeners();
 
@@ -167,6 +185,13 @@ class VoiceController extends ChangeNotifier {
   }
 
   Future<void> toggleMic() async {
+    if (demoMode && inCall) {
+      micOn = !micOn;
+      micBlocked = false;
+      notifyListeners();
+      onPeersChanged?.call();
+      return;
+    }
     final s = _session;
     if (s == null || !s.hasLocal) return;
     final next = !micOn;

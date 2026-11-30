@@ -1906,17 +1906,38 @@ class _CloseSection extends StatelessWidget {
               ),
             ),
             child: _Wrap(
-              child: SizedBox(
-                height: 64,
-                child: Row(
-                  children: [
-                    const _WhiteLogo(),
-                    const Spacer(),
-                    Text(
-                      '© 2026 Coora',
-                      style: T.small.copyWith(color: Colors.white),
-                    ),
-                  ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: S.s5),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: S.s5,
+                    runSpacing: S.s3,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const _WhiteLogo(),
+                      Wrap(
+                        spacing: S.s4,
+                        runSpacing: S.s2,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _FooterLink(
+                            label: 'Privacy Policy',
+                            onTap: () => context.push('/privacy'),
+                          ),
+                          _FooterLink(
+                            label: 'Terms of Service',
+                            onTap: () => context.push('/terms'),
+                          ),
+                          Text(
+                            '© 2026 Coora',
+                            style: T.small.copyWith(color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1925,4 +1946,27 @@ class _CloseSection extends StatelessWidget {
       ),
     );
   }
+}
+
+class _FooterLink extends StatelessWidget {
+  const _FooterLink({required this.label, required this.onTap});
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    mouseCursor: SystemMouseCursors.click,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Text(
+        label,
+        style: T.small.copyWith(
+          color: Colors.white,
+          decoration: TextDecoration.underline,
+          decorationColor: Colors.white.withValues(alpha: .6),
+        ),
+      ),
+    ),
+  );
 }

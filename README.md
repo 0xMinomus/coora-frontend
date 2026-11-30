@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/flutter-web_%2B_wasm-blue.svg" alt="Flutter Web + WASM" />
   <img src="https://img.shields.io/badge/dart-%5E3.14-0175C2.svg" alt="Dart ^3.14" />
   <a href="https://drive.google.com/file/d/1GSLH2XDq0W08hIcj3gD82PB-VDPrDKUG/view"><img src="https://img.shields.io/badge/registered_users-350%2B_live-0EA5E9.svg" alt="350+ Registered Users" /></a>
-  <img src="https://img.shields.io/badge/tests-101_VM_%2B_31_Chrome-brightgreen.svg" alt="Tests: 101 VM + 31 Chrome" />
+  <img src="https://img.shields.io/badge/tests-101_VM_%2B_34_Chrome-brightgreen.svg" alt="Tests: 101 VM + 34 Chrome" />
   <a href="#stack-2026-and-team-0xalpha"><img src="https://img.shields.io/badge/GDGoC_ITB-STACK_2026_Semifinalist-2563EB.svg" alt="GDGoC ITB STACK 2026 Semifinalist" /></a>
 </p>
 
@@ -126,7 +126,7 @@ All `19` live and QA screenshots (including auth flow, settings, account deletio
 
 ## Features
 
-- **Google Sign-In with PKCE S256 (`lib/core/pkce.dart`, `lib/core/session.dart`):** Password login is retired. Refresh rotation, one-time WebSocket tickets (`/auth/ws-ticket`), and full stream teardown (`voice.leave()`, `realtime.closeAll()`, `unsubscribeWebPush()`) trigger automatically on logout or `401`.
+- **Google Sign-In with PKCE S256, Legal Consent, and Interactive Demo Mode (`lib/core/pkce.dart`, `lib/core/session.dart`, `lib/core/demo_api.dart`, `lib/features/legal/`):** Password login is retired. Login gates both Google Sign-In and **Continue as Demo** behind mandatory Privacy Policy (`/privacy`) and Terms of Service (`/terms`) agreement, while Demo Mode runs 100% locally in the browser against pre-seeded workspace data with interactive tasks, chat, files, calendar, notifications, and simulated voice room state without backend or database calls. Refresh rotation, one-time WebSocket tickets (`/auth/ws-ticket`), and full stream teardown (`voice.leave()`, `realtime.closeAll()`, `unsubscribeWebPush()`) trigger automatically on logout or `401`.
 - **Home, Command Search, and Notifications (`lib/features/home/`, `lib/features/notifications/`, `lib/shared/shell.dart`, `web/sw.js`):** Cross-workspace task/schedule feed, `Ctrl+K` live task search backed by synced workspace caches, OS Web Push via `/sw.js`, and cross-browser WAV PCM + Web Audio chimes.
 - **Kanban Tasks and Check-ins (`lib/features/workspace/`):** Structured cards with owner picker prioritizing the signed-in member as `(You)`, progress sliders, `Problem` blocker flags, and instant switching when creating unassigned tasks.
 - **Workspace Chat (`lib/features/chat/`):** Real-time WebSocket messaging, `@all` and member mentions, normalized image/JPEG/document multipart uploads, and playable voice notes.
@@ -140,7 +140,7 @@ All `19` live and QA screenshots (including auth flow, settings, account deletio
 Every test number below was observed directly on this repository and linked logs:
 
 - **Static analysis:** `flutter analyze` passes with `No issues found!`.
-- **Automated tests:** `18` test suites pass cleanly: `101` Dart VM unit/widget tests (`flutter test -r compact`) plus `31` headless Chrome browser tests covering `P0` and `P1` regressions (`test/p0_*.dart` and `test/p1_*.dart`).
+- **Automated tests:** `19` test suites pass cleanly: `101` Dart VM unit/widget tests (`flutter test -r compact`) plus `34` headless Chrome browser tests covering `P0` and `P1` regressions (`test/p0_*.dart`, `test/p1_*.dart`) and Privacy Policy, Terms of Service, consent gating, and Demo Mode (`test/legal_and_demo_mode_test.dart`).
 - **Scripted Two-User QA (26 Nov 2026):** `10/10` end-to-end cases passed across macOS, Linux, and Windows on Safari and Chrome, logged in the [QA Log Sheet](https://docs.google.com/spreadsheets/d/1y-TBDJ3jktmKYRJ3drRd7oOPcBsDioP-0gcoWA2aeSQ/edit). This verifies functional flow rather than external usability.
 - **Exploratory Public Usability Test (27-29 Nov 2026):** `200` valid self-reported responses across **350+ registered users** (`382` registered accounts / `373` active in our [30 Nov 2026 live database snapshot](https://drive.google.com/file/d/1GSLH2XDq0W08hIcj3gD82PB-VDPrDKUG/view) across `152` dummy workspaces) scored overall ease `4.41/5` and Kanban clarity `95%`. Because participants were self-selected and offered an optional Google AI Pro invite, these figures are exploratory rather than causal proof of time saved.
 - **Semifinal Triage Resolution:** All `17` `Semifinal Freeze (29-30 Nov)` backlog items (`6 P0`, `11 P1`) are closed (`14 Fixed`, `3 Improved`) in the public [Improvement_Backlog](https://docs.google.com/spreadsheets/d/1uayOfMc37_R8AMjUISCHCv_kG3CkYfFlu0mCPVlzy2A/edit#gid=512864113). One honest caveat remains on `DRV-03`: client validation blocks invalid/spoofed Google links, whereas live HTTP 404 probing of well-formed forged Drive IDs requires a server-side check in `coora-backend`.
@@ -195,7 +195,7 @@ flutter analyze
 flutter test -r compact
 ```
 
-Run the `31` Chrome browser regression tests (`P0` and `P1` suites):
+Run the `34` Chrome browser tests (`P0`, `P1`, and Legal/Demo Mode suites):
 
 ```sh
 flutter test --platform chrome -r compact \
@@ -206,7 +206,8 @@ flutter test --platform chrome -r compact \
   test/p1_shell_search_and_drawer_test.dart \
   test/p1_calendar_fixes_test.dart \
   test/p1_files_validation_and_modal_test.dart \
-  test/p1_task_owner_and_chat_jpg_test.dart
+  test/p1_task_owner_and_chat_jpg_test.dart \
+  test/legal_and_demo_mode_test.dart
 ```
 
 ### Production WASM build
@@ -242,13 +243,14 @@ coora-frontend/
 │   │   ├── files/           # Keep-alive Google Workspace iframe embed + URL validator
 │   │   ├── home/            # Cross-workspace overview
 │   │   ├── landing/         # Public guest landing page + ScrollReveal
+│   │   ├── legal/           # Privacy Policy (/privacy) and Terms of Service (/terms) pages
 │   │   ├── notifications/   # Notification center
 │   │   ├── settings/        # Language, theme, and account deletion
 │   │   ├── voice/           # LiveKit voice room + YouTube Music Jam panel
 │   │   └── workspace/       # Workspace overview, Kanban board, task detail panel, members
 │   └── shared/              # Responsive shell, Ctrl+K search modal, UI primitives, URL guard
 ├── references/              # Read-only competition PDFs verified by SHA256SUMS
-├── test/                    # 18 Flutter VM and Chrome browser test suites
+├── test/                    # 19 Flutter VM and Chrome browser test suites
 ├── web/                     # index.html, sw.js, vercel.json, og-image.png, vendor JS wrappers
 ├── CODE_OF_CONDUCT.md
 ├── LICENSE                  # Apache License 2.0
@@ -260,7 +262,7 @@ coora-frontend/
 
 - **Bootstrap (19 Nov 2026):** Repository layout and instruction files (`AGENTS.md`, reference manifest) were scaffolded with assistance from OpenAI Codex under direction of `@0xMinomus` (initial baseline `a974717`).
 - **v0.4 Core Integration (23-26 Nov 2026):** Application code in `lib/`, JS wrappers in `web/vendor/`, Web Push service worker in `web/sw.js`, and tests in `test/` were built by A.A. Anggra Krishna Dananjaya (`@NeffexRa`) with AI coding assistance (Google Gemini and Claude) under direct team review (`dcf3111` onward).
-- **Semifinal Performance, QA, and Triage Fixes (27-30 Nov 2026):** Workspace member pagination (`eb7fa0f`), `api.coora.tech` cutover (`cd8d561`), Android FPS and lazy sliver tuning (`50ad5b4`, PR #7), Kanban progress caching and desktop scroll smoothing (`f4ff552`, PR #8), landing `ScrollReveal` (`09f3adf`, PR #9), `6 P0` fixes (`f1d559e`), and `9 P1` fixes (`d2fd19e`) were verified by the team using `flutter analyze`, `101` VM tests, `31` Chrome browser tests, WASM builds, and live production checks.
+- **Semifinal Performance, QA, Triage, and Legal/Demo Polish (27-30 Nov 2026):** Workspace member pagination (`eb7fa0f`), `api.coora.tech` cutover (`cd8d561`), Android FPS and lazy sliver tuning (`50ad5b4`, PR #7), Kanban progress caching and desktop scroll smoothing (`f4ff552`, PR #8), landing `ScrollReveal` (`09f3adf`, PR #9), `6 P0` fixes (`f1d559e`), `9 P1` fixes (`d2fd19e`), and public Privacy Policy (`/privacy`), Terms of Service (`/terms`), mandatory login consent checkbox, and full frontend interactive Demo Mode were verified using `flutter analyze`, `101` VM tests, `34` Chrome browser tests across `19` suites, WASM builds, and live production checks.
 - **Reference Checksums:** `references/0xAlpha_Abstract.pdf` and `references/Handbook STACK 2026.pdf` are read-only snapshots matching `coora-knowledge`, verified via `references/SHA256SUMS`.
 
 ## Code of Conduct

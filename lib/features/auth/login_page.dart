@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/scope.dart';
 import '../../app/theme.dart';
 import '../../shared/ui.dart';
+import '../legal/legal_pages.dart';
 import 'auth_form.dart';
 
 class LoginPage extends StatelessWidget {
@@ -129,7 +130,22 @@ class _FormSide extends StatelessWidget {
           ),
           Align(
             alignment: Alignment.centerLeft,
-            child: Text('© 2026 Coora', style: T.small),
+            child: Wrap(
+              spacing: S.s4,
+              runSpacing: S.s2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('© 2026 Coora', style: T.small),
+                LegalLink(
+                  'Privacy Policy',
+                  onTap: () => context.push('/privacy'),
+                ),
+                LegalLink(
+                  'Terms of Service',
+                  onTap: () => context.push('/terms'),
+                ),
+              ],
+            ),
           ),
         ],
       ),

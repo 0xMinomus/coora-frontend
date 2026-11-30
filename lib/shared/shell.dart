@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/scope.dart';
 import '../app/theme.dart';
+import '../core/demo_api.dart';
 import '../core/models.dart';
 import '../core/models_collab.dart';
 import '../core/page_cache.dart';
@@ -525,6 +526,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
     final body = ListenableBuilder(
       listenable: Listenable.merge([
+        AppScope.of(context).session,
         Prefs.darkMode,
         Prefs.language,
         fileWorkspaces,
@@ -774,17 +776,72 @@ class _DemoBanner extends StatelessWidget {
   const _DemoBanner();
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    color: C.warningBg,
-    padding: const EdgeInsets.symmetric(horizontal: S.s4, vertical: 6),
-    child: Text(
-      tr(
-        'Versi uji: data hanya tersimpan di browser ini. Jangan pakai sandi asli.',
-        'Demo mode: data is only stored in this browser. Do not use a real password.',
+  Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    final compact = isCompact(context);
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? S.s3 : S.s4,
+        vertical: 6,
       ),
-      style: T.smallStrong.copyWith(color: C.warning),
-      textAlign: TextAlign.center,
+      decoration: BoxDecoration(
+        color: C.warningBg,
+        border: Border(bottom: BorderSide(color: C.border)),
+      ),
+      child: Wrap(
+        spacing: S.s3,
+        runSpacing: S.s1,
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            tr(
+              'Mode demo · Data simulasi lokal di browser ini (tanpa backend)',
+              'Demo mode · Simulated local workspace in this browser (no backend)',
+            ),
+            style: T.smallStrong.copyWith(color: C.warning),
+            textAlign: TextAlign.center,
+          ),
+          _BannerAction(
+            label: tr('Reset demo', 'Reset demo'),
+            onTap: () async {
+              final api = scope.session.api;
+              if (api is DemoApi) {
+                await api.resetDemo();
+                pageCache.clear();
+                await scope.home.refresh();
+              }
+            },
+          ),
+          _BannerAction(
+            label: tr('Keluar demo', 'Exit demo'),
+            onTap: () => scope.session.signOut(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BannerAction extends StatelessWidget {
+  const _BannerAction({required this.label, required this.onTap});
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    mouseCursor: SystemMouseCursors.click,
+    borderRadius: BorderRadius.circular(S.rSm),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: S.s2, vertical: 2),
+      decoration: BoxDecoration(
+        color: C.surface,
+        borderRadius: BorderRadius.circular(S.rSm),
+        border: Border.all(color: C.warning.withValues(alpha: .4)),
+      ),
+      child: Text(label, style: T.smallStrong.copyWith(color: C.warning)),
     ),
   );
 }

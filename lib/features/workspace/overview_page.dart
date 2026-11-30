@@ -549,24 +549,33 @@ class _TaskTileState extends State<_TaskTile> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _TilePill(t.status.label, ink: ink),
-                      if (widget.blocked) ...[
-                        const SizedBox(width: S.s1),
-                        _TilePill(
-                          tr('Masalah', 'Problem'),
-                          icon: Icons.flag_outlined,
-                          ink: C.danger,
+                      Expanded(
+                        child: Wrap(
+                          spacing: S.s1,
+                          runSpacing: 4,
+                          children: [
+                            _TilePill(t.status.label, ink: ink),
+                            if (widget.blocked)
+                              _TilePill(
+                                tr('Masalah', 'Problem'),
+                                icon: Icons.flag_outlined,
+                                ink: C.danger,
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (due.isNotEmpty) ...[
+                        const SizedBox(width: S.s2),
+                        Text(
+                          due,
+                          style: tone == Tone.danger
+                              ? T.smallStrong.copyWith(color: C.danger)
+                              : soft,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
-                      const Spacer(),
-                      Text(
-                        due,
-                        style: tone == Tone.danger
-                            ? T.smallStrong.copyWith(color: C.danger)
-                            : soft,
-                        overflow: TextOverflow.ellipsis,
-                      ),
                     ],
                   ),
                   const SizedBox(height: S.s3),
@@ -661,9 +670,13 @@ class _TilePill extends StatelessWidget {
           Icon(icon, size: 12, color: ink),
           const SizedBox(width: 3),
         ],
-        Text(
-          label,
-          style: T.smallStrong.copyWith(color: ink, fontSize: 12),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: T.smallStrong.copyWith(color: ink, fontSize: 12),
+          ),
         ),
       ],
     ),

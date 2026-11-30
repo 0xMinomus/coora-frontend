@@ -10,21 +10,23 @@ import 'models.dart';
 import 'page_cache.dart';
 import 'web_media.dart';
 
-const demoMode = bool.fromEnvironment('COORA_DEMO');
+const compileTimeDemoMode = bool.fromEnvironment('COORA_DEMO');
+bool _runtimeDemoMode = false;
+
+/// Aktif bila aplikasi dibangun dengan `COORA_DEMO=true` atau pengguna masuk
+/// lewat jalur interaktif "Continue as Demo" di browser.
+bool get demoMode => compileTimeDemoMode || _runtimeDemoMode;
 
 /// Sesi login, satu-satunya pemilik token.
 class Session extends ChangeNotifier {
-  Session(this._prefs, {CooraApi? api}) {
-    this.api =
-        api ??
-        (demoMode
-            ? DemoApi(_prefs)
-            : HttpApi(token: () => _access, onRefresh: _refresh));
+  Session(this._prefs, {CooraApi? api}) : _overrideApi = api {
+    _liveApi = HttpApi(token: () => _access, onRefresh: _refresh);
   }
 
   static const _kAccess = 'coora.access';
   static const _kRefresh = 'coora.refresh';
   static const _kUser = 'coora.user';
+  static const _kDemoActive = 'coora.demo_active';
   static const _kInvite = 'coora.pending_invite';
   static const _kUsernamePrefix = 'coora.username.';
   static const _kAvatarPrefix = 'coora.avatar.';
@@ -39,7 +41,14 @@ class Session extends ChangeNotifier {
   static const _kProfileConfirmedPrefix = 'coora.profile_confirmed.';
 
   final SharedPreferences _prefs;
-  late final CooraApi api;
+  final CooraApi? _overrideApi;
+  late final CooraApi _liveApi;
+  DemoApi? _demoApi;
+
+  bool get isDemo => _overrideApi is DemoApi || demoMode;
+
+  CooraApi get api =>
+      _overrideApi ?? (demoMode ? (_demoApi ??= DemoApi(_prefs)) : _liveApi);
 
   String? _access;
   String? _refreshToken;
@@ -121,7 +130,13 @@ class Session extends ChangeNotifier {
   }
 
   static Future<Session> load({CooraApi? api}) async {
-    final s = Session(await SharedPreferences.getInstance(), api: api);
+    final prefs = await SharedPreferences.getInstance();
+    if (api == null) {
+      _runtimeDemoMode = prefs.getBool(_kDemoActive) ?? false;
+    } else {
+      _runtimeDemoMode = false;
+    }
+    final s = Session(prefs, api: api);
     s._access = s._prefs.getString(_kAccess);
     s._refreshToken = s._prefs.getString(_kRefresh);
     if (!demoMode &&
@@ -173,6 +188,15 @@ class Session extends ChangeNotifier {
 
   Future<void> signInWithCode(String code, {String? codeVerifier}) async =>
       _store(await api.exchange(code, codeVerifier: codeVerifier));
+
+  /// Masuk ke mode demo frontend penuh dengan data workspace contoh lokal.
+  Future<void> enterDemo() async {
+    _runtimeDemoMode = true;
+    await _prefs.setBool(_kDemoActive, true);
+    pageCache.clear();
+    _demoApi ??= DemoApi(_prefs);
+    await _store(await api.exchange('demo'));
+  }
 
   Future<void> signIn(String username, String password) async =>
       _store(await api.login(emailFor(username), password));
@@ -375,9 +399,12 @@ class Session extends ChangeNotifier {
     _refreshToken = null;
     user = null;
     this.expired = expired;
+    _runtimeDemoMode = false;
+    _demoApi = null;
     setAuthCookie(false);
     pageCache.clear();
     if (uid != null) await _prefs.remove('$_kNeedsProfilePrefix$uid');
+    await _prefs.remove(_kDemoActive);
     await _prefs.remove(_kInvite);
     await _prefs.remove(_kAccess);
     await _prefs.remove(_kRefresh);

@@ -13,6 +13,7 @@ import '../features/calendar/calendar_page.dart';
 import '../features/chat/chat_page.dart';
 import '../features/home/home_page.dart';
 import '../features/landing/landing_page.dart';
+import '../features/legal/legal_pages.dart';
 import '../features/notifications/notifications_page.dart';
 import '../features/settings/account_page.dart';
 import '../features/settings/workspace_settings_page.dart';
@@ -29,6 +30,10 @@ const _public = {
   '/invite',
   '/undangan',
   '/auth/callback',
+  '/privacy',
+  '/privasi',
+  '/terms',
+  '/ketentuan',
 };
 
 String _withQuery(String target, Uri uri) =>
@@ -118,6 +123,16 @@ GoRouter buildRouter(Session session) => GoRouter(
     GoRoute(
       path: '/undangan',
       redirect: (_, s) => _withQuery('/invite', s.uri),
+    ),
+    GoRoute(path: '/privacy', builder: (_, _) => const PrivacyPolicyPage()),
+    GoRoute(
+      path: '/privasi',
+      redirect: (_, s) => _withQuery('/privacy', s.uri),
+    ),
+    GoRoute(path: '/terms', builder: (_, _) => const TermsOfServicePage()),
+    GoRoute(
+      path: '/ketentuan',
+      redirect: (_, s) => _withQuery('/terms', s.uri),
     ),
     GoRoute(
       path: '/kalender',

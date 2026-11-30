@@ -119,6 +119,8 @@ class DemoApi implements CooraApi {
       ),
     ]);
     _seedNotifications(now);
+    _seedChat(now);
+    _seedFiles();
   }
 
   /// Reset data simulasi ke kondisi awal (atau kosong bila `empty: true`).
@@ -208,8 +210,63 @@ class DemoApi implements CooraApi {
         ),
       ]);
       _seedNotifications(now);
+      _seedChat(now);
+      _seedFiles();
     }
     _save();
+  }
+
+  void _seedChat(DateTime now) {
+    final seeded = [
+      ChatMessage(
+        id: 'm-seed-1',
+        senderId: 'raka',
+        senderName: 'Raka',
+        content:
+            'Aku masih butuh contoh ERD dari kelas lalu sebelum lanjut skema.',
+        createdAt: now.subtract(const Duration(hours: 2)),
+      ),
+      ChatMessage(
+        id: 'm-seed-2',
+        senderId: 'sinta',
+        senderName: 'Sinta',
+        content:
+            'Slide pembuka sudah beres, nanti malam kita review bareng di voice ya.',
+        createdAt: now.subtract(const Duration(minutes: 45)),
+      ),
+      ChatMessage(
+        id: 'm-seed-3',
+        senderId: 'bayu',
+        senderName: 'Bayu',
+        content: 'Siap, aku sudah tandai jam kosongku di tab Availability.',
+        createdAt: now.subtract(const Duration(minutes: 18)),
+      ),
+    ];
+    for (final m in seeded) {
+      _messages.add(m);
+      _messageWorkspace[m.id] = _wsId;
+    }
+  }
+
+  void _seedFiles() {
+    final seeded = [
+      GoogleFile(
+        id: 'f-seed-1',
+        title: 'Laporan Akhir RPL Kelompok 3',
+        type: 'doc',
+        webViewUrl: '',
+      ),
+      GoogleFile(
+        id: 'f-seed-2',
+        title: 'Deck Presentasi Sprint 1',
+        type: 'slide',
+        webViewUrl: '',
+      ),
+    ];
+    for (final f in seeded) {
+      _files.add(f);
+      _fileWorkspace[f.id] = _wsId;
+    }
   }
 
   /// Notifikasi contoh yang sesuai dengan tugas, check-in, dan hambatan di atas.
@@ -958,7 +1015,7 @@ class DemoApi implements CooraApi {
 
   @override
   Future<VoiceStatus> voiceStatus(String id) =>
-      _later(VoiceStatus(configured: false, participants: const []));
+      _later(VoiceStatus(configured: true, participants: const []));
   @override
   Future<VoiceToken> voiceToken(String id, {String? displayName}) => throw ApiError(
     503,
@@ -1202,7 +1259,7 @@ class DemoApi implements CooraApi {
     const GoogleOAuthStatus(
       connected: true,
       configured: true,
-      googleEmail: 'dewi.demo@gmail.com',
+      googleEmail: 'dewi@contoh.example',
       hasDriveScope: true,
     ),
   );
